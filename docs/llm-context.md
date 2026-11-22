@@ -151,6 +151,7 @@ Where:
 | `mem_or_num` | number, stack, packet, shared |
 | `stack_or_shared` | stack, shared (memory arguments of helpers that may reallocate the packet) |
 | `stack_or_shared_or_num` | number, stack, shared |
+| `plain_mem` | stack, packet, shared, alloc_mem (base of an atomic where the runtime lowers context accesses) |
 | `ptr_or_num` | number, ctx, stack, packet, shared (excluding map FD types) |
 
 ### Common Assertions
