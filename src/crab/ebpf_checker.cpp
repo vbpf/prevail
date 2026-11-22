@@ -187,7 +187,52 @@ class EbpfChecker final {
 
     const EbpfDomain& dom;
     const AnalysisContext& context;
+
+  public:
+    /// The types that `reg` may have in any of `states`.
+    static TypeSet types_over(const std::vector<const EbpfDomain*>& states, const Reg& reg) {
+        TypeSet types;
+        for (const EbpfDomain* state : states) {
+            for (const TypeEncoding type : state->state.enumerate_types(reg)) {
+                types |= TypeSet{type};
+            }
+        }
+        return types;
+    }
 };
+
+/// The base register of an instruction that accesses memory through one, if it is such an instruction.
+static std::optional<Reg> memory_base(const Instruction& ins) {
+    if (const auto* mem = std::get_if<Mem>(&ins)) {
+        return mem->access.basereg;
+    }
+    if (const auto* atomic = std::get_if<Atomic>(&ins)) {
+        return atomic->access.basereg;
+    }
+    return {};
+}
+
+std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
+                                                               const Instruction& ins, const AnalysisContext& context) {
+    // A runtime that lowers context and socket fields per instruction (see
+    // ebpf_platform_t::context_access_requires_zero_offset) lowers each load or store once, whatever state
+    // it runs in. So a base that is such a structure in one state must be the same kind of pointer in all
+    // of them. ValidAccess accepts each possible type of a base on its own, and sees one state of one copy.
+    const auto* platform = context.program_info().platform;
+    if (!platform || !platform->context_access_requires_zero_offset) {
+        return {};
+    }
+    const auto base = memory_base(ins);
+    if (!base) {
+        return {};
+    }
+    const TypeSet lowered{T_CTX, T_SOCKET};
+    const TypeSet base_types = EbpfChecker::types_over(states, *base);
+    if ((base_types & lowered).is_empty() || base_types.is_singleton()) {
+        return {};
+    }
+    return VerificationError{"Same instruction cannot be used with base pointers of types " + base_types.to_string()};
+}
 
 std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
                                                    const Label& where, const AnalysisContext& context) {
@@ -585,6 +630,9 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                 // offset alone. A shifted base would select a different runtime
                 // field than the total offset used by our abstract transformer.
                 require_value(dom.state, reg.ctx_offset == 0, "Nonzero context offset");
+                // The rewrite also needs the base to be the context in every state in which
+                // the instruction runs. One state cannot show that: see
+                // ebpf_domain_check_instruction().
             }
             const auto* desc = context.program_info().type.ctx_descriptor;
             const auto [lb, ub] = lb_ub_access_pair(s, reg.ctx_offset);

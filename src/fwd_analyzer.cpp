@@ -1,6 +1,7 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: Apache-2.0
 #include <cassert>
+#include <map>
 #include <ranges>
 #include <set>
 #include <utility>
@@ -132,6 +133,32 @@ class InterleavedFwdFixpointIterator final {
         }
     }
 
+    // Some rules are about an instruction, not about one state of it (ebpf_domain_check_instruction).
+    // This gathers, for each instruction, the reachable states of all its copies: the labels that differ
+    // only in the call sites their subprogram was inlined at.
+    void find_instruction_errors(const Program& prog) {
+        std::map<std::pair<int, int>, std::vector<Label>> copies;
+        for (const auto& [label, inv_pair] : result.invariants) {
+            if (!inv_pair.pre.is_bottom()) {
+                copies[{label.from, label.to}].push_back(label);
+            }
+        }
+        for (const auto& labels : copies | std::views::values) {
+            std::vector<const EbpfDomain*> states;
+            for (const Label& label : labels) {
+                states.push_back(&result.invariants.at(label).pre);
+            }
+            if (const auto error =
+                    ebpf_domain_check_instruction(states, prog.instruction_at(labels.front()), context)) {
+                for (const Label& label : labels) {
+                    VerificationError at_label = *error;
+                    at_label.where = label;
+                    set_error(label, std::move(at_label));
+                }
+            }
+        }
+    }
+
     int max_loop_count() const {
         ExtendedNumber loop_count{0};
         for (const auto& inv_pair : std::views::values(result.invariants)) {
@@ -255,6 +282,9 @@ AnalysisResult InterleavedFwdFixpointIterator::run(const AnalysisContext& contex
     analyzer.set_pre(prog.cfg().entry_label(), std::move(entry_inv));
     for (const auto& component : analyzer._wto) {
         std::visit(analyzer, component);
+    }
+    if (!result.failed) {
+        analyzer.find_instruction_errors(prog);
     }
     if (!result.failed && context.runtime().check_for_termination) {
         analyzer.find_termination_errors(prog);
