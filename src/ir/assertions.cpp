@@ -339,6 +339,12 @@ class AssertExtractor {
             Assertion{make_valid_access(ins.access.basereg, ins.access.offset, width, false, AccessType::write)},
             Assertion{make_valid_access(ins.access.basereg, ins.access.offset, width, false, AccessType::read)},
         };
+        if (info.platform && info.platform->context_access_requires_zero_offset) {
+            // A runtime that lowers context accesses rewrites plain loads and stores only. An atomic
+            // executes as written, on the object the context register really points to, whose layout
+            // is not the one the context descriptor describes: it must not target the context.
+            res.emplace_back(TypeConstraint{ins.access.basereg, TypeGroup::plain_mem});
+        }
         if (ins.op == Atomic::Op::CMPXCHG) {
             // R0 is an implicit operand: compared with the old value, then replaced by it.
             res.emplace_back(TypeConstraint{Reg{R0_RETURN_VALUE}, TypeGroup::number});

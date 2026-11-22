@@ -141,6 +141,20 @@ TEST_CASE("Linux context accesses require an unshifted base", "[context][platfor
         CHECK_FALSE(accepts_context_program(platform, {"r1 += 16", "r2 = 1", "lock *(u32 *)(r1 + 0) += r2"},
                                             writable_ctx_section));
     }
+    SECTION("atomic through an unshifted base") {
+        // Only plain loads and stores are lowered: an atomic would run on the runtime object itself.
+        CHECK_FALSE(accepts_context_program(platform, {"r2 = 1", "lock *(u32 *)(r1 + 8) += r2"}, writable_ctx_section));
+        CHECK_FALSE(
+            accepts_context_program(platform, {"r2 = 0", "lock *(u64 *)(r1 + 48) += r2 fetch"}, writable_ctx_section));
+        CHECK_FALSE(
+            accepts_context_program(platform, {"r2 = 1", "lock *(u64 *)(r1 + 48) x= r2"}, writable_ctx_section));
+        CHECK_FALSE(accepts_context_program(platform, {"r0 = 0", "r2 = 1", "lock *(u64 *)(r1 + 48) cx= r2"},
+                                            writable_ctx_section));
+    }
+    SECTION("atomic on memory that is not lowered") {
+        CHECK(accepts_context_program(platform, {"r2 = 1", "*(u64 *)(r10 - 8) = r2", "lock *(u64 *)(r10 - 8) += r2"},
+                                      writable_ctx_section));
+    }
     SECTION("constant instruction offset") { CHECK(accepts_context_program(platform, {"r3 = *(u32 *)(r1 + 8)"})); }
     SECTION("unshifted store") {
         CHECK(accepts_context_program(platform, {"*(u32 *)(r1 + 12) = 0"}, writable_ctx_section));
@@ -163,7 +177,9 @@ TEST_CASE("Linux context accesses require a context base in every state", "[cont
         CHECK(rejects_mixed_bases(platform, through_ctx_or("r5", "*(u32 *)(r2 + 8) = 0"), writable_ctx_section));
     }
     SECTION("atomic through context or stack") {
-        CHECK(rejects_mixed_bases(platform, through_ctx_or("r5", "lock *(u32 *)(r2 + 8) += r3"), writable_ctx_section));
+        // An atomic may not target the context at all, so this one is rejected by its base type first.
+        CHECK_FALSE(
+            accepts_program(platform, through_ctx_or("r5", "lock *(u32 *)(r2 + 8) += r3"), writable_ctx_section));
     }
     SECTION("load through socket or stack") { CHECK(rejects_mixed_bases(platform, load_through_socket_or_stack())); }
     SECTION("one load in a subprogram called with context and with stack") {
@@ -202,6 +218,8 @@ TEST_CASE("Flat context platforms retain shifted base accesses", "[context][plat
     flat.context_access_requires_zero_offset = false;
     CHECK(accepts_context_program(flat, {"r2 = 8", "r1 += r2", "r3 = *(u32 *)(r1 + 0)"}));
     CHECK(accepts_context_program(flat, {"r1 += 12", "*(u32 *)(r1 + 0) = 0"}, writable_ctx_section));
+    // A flat context is laid out as described, so an atomic may target it like any other store.
+    CHECK(accepts_context_program(flat, {"r2 = 1", "lock *(u32 *)(r1 + 8) += r2"}, writable_ctx_section));
 }
 
 namespace {
