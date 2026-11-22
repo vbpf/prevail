@@ -43,6 +43,16 @@ void ebpf_domain_transform(EbpfDomain& inv, const Instruction& ins, const Analys
 std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
                                                    const Label& where, const AnalysisContext& context);
 
+/// Checks what must hold of one instruction over all the states in which it runs, taken together.
+///
+/// ebpf_domain_check() judges one state. A rule that relates states is out of its reach: one instruction
+/// runs in the states of every path that reaches it, and, since a subprogram is analyzed once per call
+/// site, in those of every copy that inlining makes of it. `states` are the reachable pre-states of all
+/// the copies of `ins`.
+[[nodiscard]]
+std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
+                                                               const Instruction& ins, const AnalysisContext& context);
+
 // TODO: make this an explicit instruction
 void ebpf_domain_initialize_loop_counter(EbpfDomain& dom, const Label& label, const AnalysisContext& context);
 
