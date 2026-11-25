@@ -71,6 +71,7 @@ RegPack reg_pack(const Location& location) {
         .shared_region_size = location[DataKind::shared_region_sizes],
         .shared_access = location[DataKind::shared_accesses],
         .stack_numeric_size = location[DataKind::stack_numeric_sizes],
+        .stack_frame_top = location[DataKind::stack_frame_tops],
         .socket_offset = location[DataKind::socket_offsets],
         .btf_id_offset = location[DataKind::btf_id_offsets],
         .alloc_mem_offset = location[DataKind::alloc_mem_offsets],

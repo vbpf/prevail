@@ -21,7 +21,7 @@ Variable position_of(const Location& location, TypeEncoding type);
 struct PositionBound {
     LinearExpression value;
     /// What to call it in error messages, if not by its value.
-    const char* name{};
+    std::string name{};
 };
 std::string to_string(const PositionBound& bound);
 
@@ -37,6 +37,15 @@ struct RegionExtent {
 
 /// The region of the pointer at `location` when it is a `type`, or nothing if a value of that type has no region of
 /// known extent.
+///
+/// The region of a stack pointer is the call frame that it was derived from. The frames of a program share one axis of
+/// stack_offsets, a frame apart, but that is bookkeeping: where a runtime puts a callee's frame relative to its
+/// caller's is its own choice. So the bytes just above a function's r10 are not known to be its caller's, and a pointer
+/// moved out of its frame is not a pointer into the next one.
 std::optional<RegionExtent> region_extent(const AnalysisContext& context, const Location& location, TypeEncoding type);
+
+/// The part of the stack that is there at all for the pointer at `location`: the frames of the running function and of
+/// its callers. This contains the region of every stack pointer.
+RegionExtent live_stack_extent(const AnalysisContext& context, const Location& location);
 
 } // namespace prevail

@@ -3,7 +3,7 @@
 ---
 test-case: stack load 16 bits little-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=1", "s[504...504].uvalue=1",
       "s[505...505].type=number", "s[505...505].svalue=2", "s[505...505].uvalue=2"]
 
@@ -16,6 +16,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...505].type=number
   - s[504].svalue=1
   - s[504].uvalue=1
@@ -27,7 +28,7 @@ post:
 ---
 test-case: stack load 16 bits big-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=2", "s[504...504].uvalue=2",
       "s[505...505].type=number", "s[505...505].svalue=1", "s[505...505].uvalue=1"]
 
@@ -40,6 +41,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...505].type=number
   - s[504].svalue=2
   - s[504].uvalue=2
@@ -51,7 +53,7 @@ post:
 ---
 test-case: stack load 32 bits little-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=120", "s[504...504].uvalue=120",
       "s[505...505].type=number", "s[505...505].svalue=86", "s[505...505].uvalue=86",
       "s[506...506].type=number", "s[506...506].svalue=52", "s[506...506].uvalue=52",
@@ -66,6 +68,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
   - s[504].svalue=120
   - s[504].uvalue=120
@@ -81,7 +84,7 @@ post:
 ---
 test-case: stack load 32 bits big-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=18", "s[504...504].uvalue=18",
       "s[505...505].type=number", "s[505...505].svalue=52", "s[505...505].uvalue=52",
       "s[506...506].type=number", "s[506...506].svalue=86", "s[506...506].uvalue=86",
@@ -96,6 +99,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
   - s[504].svalue=18
   - s[504].uvalue=18
@@ -111,7 +115,7 @@ post:
 ---
 test-case: stack load 64 bits little-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=240", "s[504...504].uvalue=240",
       "s[505...505].type=number", "s[505...505].svalue=222", "s[505...505].uvalue=222",
       "s[506...506].type=number", "s[506...506].svalue=188", "s[506...506].uvalue=188",
@@ -130,6 +134,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504].svalue=240
   - s[504].uvalue=240
@@ -153,7 +158,7 @@ post:
 ---
 test-case: stack load 64 bits big-endian across multiple variables
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...504].type=number", "s[504...504].svalue=18", "s[504...504].uvalue=18",
       "s[505...505].type=number", "s[505...505].svalue=52", "s[505...505].uvalue=52",
       "s[506...506].type=number", "s[506...506].svalue=86", "s[506...506].uvalue=86",
@@ -172,6 +177,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504].svalue=18
   - s[504].uvalue=18
@@ -195,7 +201,7 @@ post:
 ---
 test-case: stack re-assign little-endian immediate first
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["!big_endian"]
@@ -207,6 +213,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=0
   - s[504...507].uvalue=0
@@ -215,7 +222,7 @@ post:
 ---
 test-case: stack re-assign big-endian immediate first
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["big_endian"]
@@ -227,6 +234,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=0
   - s[504...507].uvalue=0
@@ -235,7 +243,7 @@ post:
 ---
 test-case: stack re-assign little-endian immediate middle
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["!big_endian"]
@@ -247,6 +255,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...505].svalue=57072
   - s[504...505].uvalue=57072
@@ -257,7 +266,7 @@ post:
 ---
 test-case: stack re-assign big-endian immediate middle
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["big_endian"]
@@ -269,6 +278,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...505].svalue=4660
   - s[504...505].uvalue=4660
@@ -279,7 +289,7 @@ post:
 ---
 test-case: stack re-assign little-endian immediate last
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["!big_endian"]
@@ -291,6 +301,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=2596069104
   - s[504...507].uvalue=2596069104
@@ -299,7 +310,7 @@ post:
 ---
 test-case: stack re-assign big-endian immediate last
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=1311768467463790320", "s[504...511].uvalue=1311768467463790320"]
 
 options: ["big_endian"]
@@ -311,6 +322,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=305419896
   - s[504...507].uvalue=305419896
@@ -320,8 +332,8 @@ post:
 test-case: set numeric size
 
 pre: ["r1.type=number",
-      "r2.type=stack", "r2.stack_offset=512",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r2.type=stack", "r2.stack_offset=512", "r2.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -334,16 +346,18 @@ post:
   - s[504...511].uvalue=r1.uvalue
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
 
 ---
 test-case: havoc numeric size r10
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
-      "r10.type=stack", "r10.stack_offset=512", "r3.type in {ctx,packet}",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r3.type in {ctx,packet}",
       "s[504...511].type=number"]
 
 code:
@@ -353,17 +367,19 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r3.type in {ctx, packet}
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[505...511].type=number
 ---
 test-case: havoc numeric size r6
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
-      "r6.type=stack", "r6.stack_offset=506", "r3.type in {ctx,packet}",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
+      "r6.type=stack", "r6.stack_offset=506", "r6.stack_frame_top=512", "r3.type in {ctx,packet}",
       "s[504...511].type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -372,6 +388,7 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - s[498...505].type=r3.type
   - s[498...505].ctx_offset=r3.ctx_offset
   - s[498...505].packet_offset=r3.packet_offset
@@ -379,20 +396,22 @@ post:
   - r3.type in {ctx, packet}
   - r6.type=stack
   - r6.stack_offset=506
+  - r6.stack_frame_top=512
   - r6.stack_numeric_size=6
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: stack_numeric_size facts persist across 4-byte store
 
 pre: ["r1.type=stack",
-      "r1.stack_offset=[4032, 4088]",
+      "r1.stack_offset=[4032, 4088]", "r1.stack_frame_top=4096",
       "r1.stack_numeric_size=[-24, 4]",
       "r7.type=stack",
-      "r7.stack_offset=[4032, 4060]",
+      "r7.stack_offset=[4032, 4060]", "r7.stack_frame_top=4096",
       "r7.stack_numeric_size=4",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -402,13 +421,16 @@ post:
   # whitelist stable facts
   - r1.type=stack
   - r1.stack_offset=[4032, 4088]
+  - r1.stack_frame_top=4096
   - r7.type=stack
   - r7.stack_offset=[4032, 4060]
+  - r7.stack_frame_top=4096
   - r2.type=number
   - r2.svalue=0
   - r2.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 
   # numeric-size descriptors must remain
   - r7.stack_numeric_size=4
@@ -416,8 +438,8 @@ post:
 ---
 test-case: shorten numeric size from int64* to int32*
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
-      "r10.type=stack", "r10.stack_offset=512", "r3.type in {ctx,packet}",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r3.type in {ctx,packet}",
       "s[504...511].type=number"]
 
 code:
@@ -427,18 +449,20 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=4
   - r3.type in {ctx, packet}
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
 
 ---
 test-case: lengthen numeric size from int32* to int64*
 
 pre: ["r1.type=number",
-      "r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=4",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=4",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...507].type=number"]
 
 code:
@@ -449,17 +473,19 @@ post:
   - r1.type=number
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
 
 ---
 test-case: join two stack ranges
 
 pre: ["r0.type=number",
-      "r2.type=stack", "r2.stack_offset=512",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r2.type=stack", "r2.stack_offset=512", "r2.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[496...511].type=number"]
 
 code:
@@ -479,17 +505,19 @@ post:
   - r1.type=number
   - r2.type=stack
   - r2.stack_offset=[496, 504]
+  - r2.stack_frame_top=512
   - r2.stack_offset-r0.uvalue<=503
   - r2.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...511].type=number
 ---
 test-case: havoc if clobber stack bytes
 
 pre: ["r0.type in {ctx, packet}",
-      "r2.type=stack", "r2.stack_offset=[496, 504]", "r2.stack_numeric_size=[8, 16]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r2.type=stack", "r2.stack_offset=[496, 504]", "r2.stack_frame_top=512", "r2.stack_numeric_size=[8, 16]",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[496...511].type=number"]
 
 code:
@@ -500,15 +528,17 @@ post:
   - r0.type in {ctx, packet}
   - r2.type=stack
   - r2.stack_offset=[496, 504]
+  - r2.stack_frame_top=512
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[497...511].type=number
 
 ---
 test-case: store and load stack pointer from stack
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
-      "r10.type=stack", "r10.stack_offset=512",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -519,21 +549,25 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=8
   - r3.type=stack
   - r3.stack_offset=504
+  - r3.stack_frame_top=512
   - r3.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...503].type=stack
   - s[496...503].stack_offset=504
+  - s[496...503].stack_frame_top=512
   - s[496...503].stack_numeric_size=r3.stack_numeric_size
   - s[504...511].type=number
 ---
 test-case: subtract stack pointers
 
-pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_numeric_size=8",
-      "r10.type=stack", "r10.stack_offset=512",
+pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_frame_top=512", "r1.stack_numeric_size=8",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[500...511].type=number"]
 
 code:
@@ -545,14 +579,15 @@ post:
   - r1.svalue=[-12, -8]
   - r1.uvalue=[18446744073709551604, 18446744073709551608]
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - s[500...511].type=number
 ---
 test-case: advance stack pointer
 
-pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_numeric_size=8",
+pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_frame_top=512", "r1.stack_numeric_size=8",
       "r2.type=number", "r2.svalue=2", "r2.uvalue=2",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[500...511].type=number"]
 
 code:
@@ -562,6 +597,7 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[502, 506]
+  - r1.stack_frame_top=512
   - r1.stack_numeric_size=6
   - r1.stack_offset-r2.svalue<=504
   - r2.type=number
@@ -569,14 +605,15 @@ post:
   - r2.uvalue=2
   - r2.svalue-r1.stack_offset<=-500
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - s[500...511].type=number
 ---
 test-case: retreat stack pointer
 
-pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_numeric_size=8",
+pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_frame_top=512", "r1.stack_numeric_size=8",
       "r2.type=number", "r2.svalue=-2", "r2.uvalue=18446744073709551614",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[500...511].type=number"]
 
 code:
@@ -586,20 +623,22 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[498, 502]
+  - r1.stack_frame_top=512
   - r1.stack_offset-r2.svalue<=504
   - r2.type=number
   - r2.svalue=-2
   - r2.uvalue=18446744073709551614
   - r2.svalue-r1.stack_offset<=-500
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - s[500...511].type=number
 ---
 test-case: retreat stack pointer to increase numeric size
 
-pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_numeric_size=8",
+pre: ["r1.type=stack", "r1.stack_offset=[500,504]", "r1.stack_frame_top=512", "r1.stack_numeric_size=8",
       "r2.type=number", "r2.svalue=2", "r2.uvalue=2",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[498...511].type=number"]
 
 code:
@@ -609,11 +648,13 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[498, 502]
+  - r1.stack_frame_top=512
   - r1.stack_numeric_size=10
   - r2.type=number
   - r2.svalue=2
   - r2.uvalue=2
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - s[498...511].type=number
 ---
@@ -623,7 +664,7 @@ test-case: stack pointer whose offset bounds are more than 2^31 apart has no num
 # size used to overflow to INT_MAX, letting later reads through r6 bypass the type check.
 
 pre: ["r2.type=number", "r2.svalue=[-4098, 2147479551]",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -635,13 +676,15 @@ post:
   - r2.svalue=[-4098, 2147479551]
   - r6.type=stack
   - r6.stack_offset=[-2, 2147483647]
+  - r6.stack_frame_top=4096
   - r6.stack_offset=r2.svalue+4096
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - r10.type=stack
 ---
 test-case: invalid stack access
 
-pre: ["r10.type=stack", "r10.stack_offset=1024"]
+pre: ["r10.type=stack", "r10.stack_offset=1024", "r10.stack_frame_top=1024"]
 
 code:
   <start>: |
@@ -658,7 +701,7 @@ messages:
 ---
 test-case: Round trip min int on stack
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -668,6 +711,7 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r0.type=number
   - r0.svalue=-2147483648
@@ -679,7 +723,7 @@ post:
 ---
 test-case: Round trip min int on stack with truncation to 8 bits
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -689,6 +733,7 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r0.type=number
   - r0.svalue=129
@@ -699,7 +744,7 @@ post:
 ---
 test-case: Round trip min int on stack with truncation to 32 bits
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -709,6 +754,7 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r0.type=number
   - r0.svalue=2147483648
@@ -719,8 +765,8 @@ post:
 ---
 test-case: stack load u32 with range yields number when numeric_size>=4
 
-pre: ["r7.type=stack", "r7.stack_offset=[512, 516]", "r7.stack_numeric_size=4",
-      "r10.type=stack", "r10.stack_offset=512"]
+pre: ["r7.type=stack", "r7.stack_offset=[512, 516]", "r7.stack_frame_top=1024", "r7.stack_numeric_size=4",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -729,16 +775,18 @@ code:
 post:
   - r7.type=stack
   - r7.stack_offset=[512, 516]
+  - r7.stack_frame_top=1024
   - r7.stack_numeric_size=4
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r0.type=number
 ---
 test-case: stack store 64bit through r6 records number type
 
-pre: ["r6.type=stack", "r6.stack_offset=0",
+pre: ["r6.type=stack", "r6.stack_offset=0", "r6.stack_frame_top=512",
       "r1.type=number", "r1.svalue=0", "r1.uvalue=0",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -746,12 +794,14 @@ code:
 
 post:
   - r6.stack_offset=0
+  - r6.stack_frame_top=512
   - r6.type=stack
   - r1.type=number
   - r1.svalue=0
   - r1.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r6.stack_numeric_size=8
   - s[0...7].type=number
   - s[0...7].svalue=0
@@ -759,10 +809,10 @@ post:
 ---
 test-case: numeric store through imprecise pointer preserves num_bytes
 
-pre: ["r2.type=stack", "r2.stack_offset=504",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0",
-      "r5.type=stack", "r5.stack_offset=[504, 508]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r5.type=stack", "r5.stack_offset=[504, 508]", "r5.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -771,24 +821,27 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r2.stack_numeric_size=8
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.type=stack
   - r3.svalue=0
   - r3.type=number
   - r3.uvalue=0
   - r5.stack_numeric_size=4
   - r5.stack_offset=[504, 508]
+  - r5.stack_frame_top=512
   - r5.type=stack
   - s[504...511].type=number
 ---
 test-case: non-numeric store through imprecise pointer havocs num_bytes
 
-pre: ["r2.type=stack", "r2.stack_offset=504",
-      "r3.type=stack", "r3.stack_offset=100",
-      "r5.type=stack", "r5.stack_offset=[504, 508]",
-      "r10.type=stack", "r10.stack_offset=512",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r3.type=stack", "r3.stack_offset=100", "r3.stack_frame_top=512",
+      "r5.type=stack", "r5.stack_offset=[500, 504]", "r5.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -797,12 +850,16 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.type=stack
   - r3.stack_offset=100
+  - r3.stack_frame_top=512
   - r3.type=stack
-  - r5.stack_offset=[504, 508]
+  - r5.stack_offset=[500, 504]
+  - r5.stack_frame_top=512
   - r5.type=stack
 ---
 test-case: uninitialized store through imprecise pointer havocs num_bytes
@@ -810,9 +867,9 @@ test-case: uninitialized store through imprecise pointer havocs num_bytes
 # r3 is never written, so it may hold anything, including a pointer. Every byte
 # the store may reach must stop being numeric, exactly as for a constant address.
 
-pre: ["r2.type=stack", "r2.stack_offset=496",
-      "r5.type=stack", "r5.stack_offset=[496, 504]",
-      "r10.type=stack", "r10.stack_offset=512",
+pre: ["r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
+      "r5.type=stack", "r5.stack_offset=[496, 504]", "r5.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[496...511].type=number"]
 
 code:
@@ -821,10 +878,13 @@ code:
 
 post:
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
   - r2.stack_offset=496
+  - r2.stack_frame_top=512
   - r2.type=stack
   - r5.stack_offset=[496, 504]
+  - r5.stack_frame_top=512
   - r5.type=stack
 ---
 test-case: maybe-uninitialized pointer stored through imprecise pointer is not reloaded as a number
@@ -834,8 +894,8 @@ test-case: maybe-uninitialized pointer stored through imprecise pointer is not r
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r3.type=number",
-      "r5.type=stack", "r5.stack_offset=[496, 504]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r5.type=stack", "r5.stack_offset=[496, 504]", "r5.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[496...511].type=number"]
 
 code:
@@ -852,15 +912,17 @@ post:
   - r3.type=number
   - r3.uvalue=[0, +oo]
   - r5.stack_offset=[496, 504]
+  - r5.stack_frame_top=512
   - r5.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r10.type=stack
 ---
 test-case: stack store 32bit records number type
 
-pre: ["r6.type=stack", "r6.stack_offset=0",
+pre: ["r6.type=stack", "r6.stack_offset=0", "r6.stack_frame_top=512",
       "r1.type=number", "r1.svalue=0", "r1.uvalue=0",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -868,12 +930,14 @@ code:
 
 post:
   - r6.stack_offset=0
+  - r6.stack_frame_top=512
   - r6.type=stack
   - r1.type=number
   - r1.svalue=0
   - r1.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - r6.stack_numeric_size=4
   - s[0...3].type=number
   - s[0...3].svalue=0
@@ -887,8 +951,8 @@ test-case: stack_numeric_size join must use minimum (8 bytes read after 4/8 writ
 
 pre: ["r0.type=number",
       "r1.type=number", "r1.svalue=0", "r1.uvalue=0",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -912,8 +976,8 @@ test-case: stack_numeric_size join minimum allows safe read (4 bytes read after 
 
 pre: ["r0.type=number",
       "r1.type=number", "r1.svalue=0", "r1.uvalue=0",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -934,10 +998,12 @@ post:
   - r1.uvalue=0
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=4
   - r3.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
   - s[504...507].svalue=r3.svalue
   - s[504...507].uvalue=r3.uvalue
@@ -955,7 +1021,7 @@ test-case: get_overlap_cells backward scan must not break early
 
 options: ["!big_endian"]
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -977,6 +1043,7 @@ post:
   - r1.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[48...55].type=number
   - s[48...55].svalue=r0.svalue
   - s[48...55].uvalue=r0.uvalue
@@ -996,7 +1063,7 @@ test-case: overwrite exact-match stack cell with uninitialized register havocs s
 # uninitialized register must havoc the cell's value/type. Otherwise a later
 # aligned load reads back the stale known value.
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number", "s[504...511].svalue=42", "s[504...511].uvalue=42"]
 
 code:
@@ -1007,6 +1074,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: narrow stack store over an existing cell keeps both numeric views
 
@@ -1015,7 +1083,7 @@ test-case: narrow stack store over an existing cell keeps both numeric views
 # so both views must be forgotten before either strong update, or the second
 # update erases the svalue just stored (issue #1236).
 
-pre: ["r10.type=stack", "r10.stack_offset=512",
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "r1.type=number", "r1.svalue=[0, 5]", "r1.uvalue=[0, 5]"]
 
 code:
@@ -1030,6 +1098,7 @@ post:
   - r1.uvalue=r1.svalue
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[500...503].type=number
   - s[500...503].svalue=r1.svalue
   - s[500...503].uvalue=r1.svalue
@@ -1042,9 +1111,9 @@ test-case: store away from a spilled stack pointer keeps its numeric size
 # alone (and must not pay for it: checking overlap used to copy the numeric
 # domain twice per stack-typed variable).
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
       "r3.type in {ctx,packet}",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -1055,23 +1124,26 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=8
   - r3.type in {ctx, packet}
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[488...495].type=r3.type
   - s[488...495].ctx_offset=r3.ctx_offset
   - s[488...495].packet_offset=r3.packet_offset
   - s[496...503].type=stack
   - s[496...503].stack_offset=504
+  - s[496...503].stack_frame_top=512
   - s[496...503].stack_numeric_size=8
   - s[504...511].type=number
 ---
 test-case: store into a spilled stack pointer's numeric bytes shrinks its numeric size
 
-pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_numeric_size=8",
+pre: ["r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
       "r3.type in {ctx,packet}",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -1082,21 +1154,24 @@ code:
 post:
   - r2.type=stack
   - r2.stack_offset=504
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=4
   - r3.type in {ctx, packet}
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...503].type=stack
   - s[496...503].stack_offset=504
+  - s[496...503].stack_frame_top=512
   - s[496...503].stack_numeric_size=4
   - s[504...507].type=number
 ---
 test-case: store through stack-or-shared pointer does not let indirect stack read pass ValidAccess
 
-pre: ["r4.type in {stack, shared}", "r4.stack_offset=504",
+pre: ["r4.type in {stack, shared}", "r4.stack_offset=504", "r4.stack_frame_top=512",
       "r4.shared_offset=0", "r4.shared_region_size=8",
-      "r8.type=stack", "r8.stack_offset=504",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r8.type=stack", "r8.stack_offset=504", "r8.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1112,9 +1187,9 @@ messages:
 test-case: store through stack-or-shared pointer does not retype spilled pointer
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r4.type in {stack, shared}", "r4.stack_offset=504",
+      "r4.type in {stack, shared}", "r4.stack_offset=504", "r4.stack_frame_top=512",
       "r4.shared_offset=0", "r4.shared_region_size=8",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1131,9 +1206,9 @@ messages:
 ---
 test-case: store through stack-or-shared pointer over numeric stack joins values
 
-pre: ["r4.type in {stack, shared}", "r4.stack_offset=504",
+pre: ["r4.type in {stack, shared}", "r4.stack_offset=504", "r4.stack_frame_top=512",
       "r4.shared_offset=0", "r4.shared_region_size=8",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1147,11 +1222,13 @@ post:
   - r0.uvalue=r0.svalue
   - r4.type in {stack, shared}
   - r4.stack_offset=504
+  - r4.stack_frame_top=512
   - r4.stack_numeric_size=8
   - r4.shared_offset=0
   - r4.shared_region_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...511].svalue=r0.svalue
   - s[504...511].uvalue=r0.svalue
@@ -1159,7 +1236,7 @@ post:
 test-case: narrow read of a stack cell whose svalue is outside the 64-bit range
 
 pre: ["r6.type=number", "r7.type=number", "r8.type=number",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1190,11 +1267,12 @@ post:
   - r8.type=number
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: partial overwrite of a stack cell whose svalue is outside the 64-bit range
 
 pre: ["r6.type=number", "r7.type=number", "r8.type=number",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1225,11 +1303,12 @@ post:
   - r8.type=number
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: advancing a stack pointer over known-numeric bytes keeps its numeric size exact
 
-pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_numeric_size=16",
-      "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_frame_top=4096", "r1.stack_numeric_size=16",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1239,19 +1318,22 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[3840, 4048]
+  - r1.stack_frame_top=4096
   - r1.stack_numeric_size=16
   - r1.stack_numeric_size=r2.stack_numeric_size+8
   - r2.type=stack
   - r2.stack_offset=[3848, 4056]
+  - r2.stack_frame_top=4096
   - r2.stack_offset=r1.stack_offset+8
   - r2.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: advancing a stack pointer over bytes not known to be numeric forgets its numeric size
 
-pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_numeric_size=4",
-      "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_frame_top=4096", "r1.stack_numeric_size=4",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1261,18 +1343,21 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[3840, 4048]
+  - r1.stack_frame_top=4096
   - r1.stack_numeric_size=4
   - r2.type=stack
   - r2.stack_offset=[3848, 4056]
+  - r2.stack_frame_top=4096
   - r2.stack_offset=r1.stack_offset+8
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: adding a number to a stack pointer over bytes not known to be numeric forgets its numeric size
 
-pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_numeric_size=4",
+pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_frame_top=4096", "r1.stack_numeric_size=4",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1282,9 +1367,11 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[3840, 4048]
+  - r1.stack_frame_top=4096
   - r1.stack_numeric_size=4
   - r2.type=stack
   - r2.stack_offset=[3848, 4056]
+  - r2.stack_frame_top=4096
   - r2.stack_offset=r1.stack_offset+8
   - r2.stack_offset-r3.svalue<=4048
   - r3.svalue-r2.stack_offset<=-3840
@@ -1293,12 +1380,13 @@ post:
   - r3.uvalue=8
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: subtracting a negative number from a stack pointer over bytes not known to be numeric forgets its numeric size
 
-pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_numeric_size=4",
+pre: ["r1.type=stack", "r1.stack_offset=[3840, 4048]", "r1.stack_frame_top=4096", "r1.stack_numeric_size=4",
       "r3.type=number", "r3.svalue=-8", "r3.uvalue=18446744073709551608",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1308,15 +1396,18 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[3840, 4048]
+  - r1.stack_frame_top=4096
   - r1.stack_numeric_size=4
   - r2.type=stack
   - r2.stack_offset=[3848, 4056]
+  - r2.stack_frame_top=4096
   - r2.stack_offset=r1.stack_offset+8
   - r3.type=number
   - r3.svalue=-8
   - r3.uvalue=18446744073709551608
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
 ---
 test-case: a pointer spilled below an advanced copy of a stack pointer is not read as a number
 
@@ -1326,7 +1417,7 @@ test-case: a pointer spilled below an advanced copy of a stack pointer is not re
 # The load in <out> then read the ctx pointer as a number. <near> is reached only once r9 has been widened, which
 # also makes r8 = 64 look feasible, so the stack model proves no size for r6 or r7 there.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -1390,7 +1481,7 @@ messages:
 test-case: a numeric store keeps what is known of a pointer that may point to the stack
 
 pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=16",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1421,12 +1512,14 @@ post:
   - r6.shared_offset=0
   - r6.shared_region_size=16
   - r6.stack_offset=496
+  - r6.stack_frame_top=512
   - r6.stack_numeric_size=16
   - r7.type=shared
   - r7.shared_offset=0
   - r7.shared_region_size=16
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
   - s[504...507].svalue=0
   - s[504...507].uvalue=0
@@ -1435,7 +1528,7 @@ post:
 test-case: a pointer store ends what is known of a pointer that may point to the stack
 
 pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=16",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1464,7 +1557,7 @@ test-case: helper write through a pointer that may point to the stack
 
 pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=8",
       "r8.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1491,6 +1584,7 @@ post:
   - r6.shared_offset=0
   - r6.shared_region_size=8
   - r6.stack_offset=504
+  - r6.stack_frame_top=512
   - r6.stack_numeric_size=8
   - r7.type=shared
   - r7.shared_offset=0
@@ -1498,13 +1592,14 @@ post:
   - r8.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 # As above, but the program reads its own stack: where the helper wrote to shared memory, nothing was written there.
 test-case: helper write through a pointer that may point elsewhere does not initialize the stack
 
 pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=8",
       "r8.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |

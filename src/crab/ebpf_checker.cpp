@@ -248,6 +248,11 @@ void EbpfChecker::operator()(const Comparable& s) const {
         if (!pointer_types.is_subset_of(TS_SINGLETON_PTR) && !pointer_types.is_subset_of(TS_MAP)) {
             throw_fail("Cannot subtract pointers to non-singleton regions");
         }
+        // Two stack pointers must be into the same frame: only then is their distance their offsets'.
+        if (pointer_types.contains(T_STACK)) {
+            require(eq(reg_pack(s.r1).stack_frame_top, reg_pack(s.r2).stack_frame_top),
+                    "Cannot subtract pointers to different stack frames");
+        }
         // And, to avoid wraparound errors, they must be within bounds.
         this->operator()(ValidAccess{context.runtime().max_call_stack_frames, s.r1, 0, Imm{0}, false});
         this->operator()(ValidAccess{context.runtime().max_call_stack_frames, s.r2, 0, Imm{0}, false});
@@ -455,6 +460,9 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
         // must lie inside the region, as for a direct dereference.
         const RegionExtent region = *region_extent(context, s.access_reg, type);
         const Variable lb = region.position;
+        if (type == T_STACK) {
+            require_within(live_stack_extent(context, s.access_reg), lb, lb + *width, false);
+        }
         require_within(region, lb, lb + *width, false);
         require_access_right(s.access_reg, type, s.access_type);
         if (type == T_STACK) {
@@ -614,6 +622,10 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             if (type == T_CTX) {
                 require_ctx_access(s, *region, lb, ub, is_comparison);
                 continue;
+            }
+            if (type == T_STACK) {
+                // Its frame is a part of the stack. An access outside of the stack altogether is reported as that.
+                require_within(live_stack_extent(context, s.reg), lb, ub, is_comparison);
             }
             require_within(*region, lb, ub, is_comparison);
             require_access_right(s.reg, type, s.access_type);

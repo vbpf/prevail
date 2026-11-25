@@ -337,6 +337,7 @@ struct RegPack {
     Var shared_region_size;  // For T_SHARED
     Var shared_access;       // For T_SHARED
     Var stack_numeric_size;  // For T_STACK: numeric bytes from the pointer on
+    Var stack_frame_top;     // For T_STACK: top of the call frame it points into
     Var alloc_mem_size;      // For T_ALLOC_MEM
 
     // Map-related

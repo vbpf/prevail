@@ -17,7 +17,7 @@ Variable position_of(const Location& location, const TypeEncoding type) {
 
 std::string to_string(const PositionBound& bound) {
     std::stringstream ss;
-    if (bound.name) {
+    if (!bound.name.empty()) {
         ss << bound.name;
     } else if (bound.value.is_constant()) {
         ss << bound.value.constant_term();
@@ -35,12 +35,10 @@ std::optional<RegionExtent> region_extent(const AnalysisContext& context, const 
     };
     switch (type) {
     case T_STACK: {
-        // Not all of the stack is there for a program: the frame of the running function ends below r10, and those of
-        // its callers are above it.
-        const auto r10 = reg_pack(R10_STACK_POINTER);
-        return extent(
-            {r10.stack_offset - context.runtime().subprogram_stack_size, "r10.stack_offset - subprogram_stack_size"},
-            {context.runtime().total_stack_size(), "total_stack_size"});
+        const Variable frame_top = location[DataKind::stack_frame_tops];
+        return extent({frame_top - context.runtime().subprogram_stack_size,
+                       variable_registry.name(frame_top) + " - subprogram_stack_size"},
+                      {frame_top});
     }
     case T_CTX: return extent({0}, {context.program_info().type.ctx_descriptor->size});
     case T_PACKET: {
@@ -63,6 +61,17 @@ std::optional<RegionExtent> region_extent(const AnalysisContext& context, const 
     }
     default: return {};
     }
+}
+
+RegionExtent live_stack_extent(const AnalysisContext& context, const Location& location) {
+    using namespace dsl_syntax;
+    // The frame of the running function ends below r10, and those of its callers are above it.
+    const auto r10 = reg_pack(R10_STACK_POINTER);
+    return RegionExtent{
+        position_of(location, T_STACK),
+        {r10.stack_offset - context.runtime().subprogram_stack_size, "r10.stack_offset - subprogram_stack_size"},
+        {context.runtime().total_stack_size(), "total_stack_size"},
+        {}};
 }
 
 } // namespace prevail

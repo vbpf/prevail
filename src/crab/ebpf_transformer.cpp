@@ -77,6 +77,8 @@ class EbpfTransformer final {
     void restore_callee_saved_registers(const std::string& prefix);
 
     void havoc_subprogram_stack();
+    void move_stack_pointer(int distance);
+    void forget_pointers_into_returning_frame();
 
     void forget_packet_pointers();
 
@@ -145,9 +147,35 @@ void EbpfTransformer::havoc_subprogram_stack() {
     }
     const Interval frame_size{context.runtime().subprogram_stack_size};
     const Interval frame_start = Interval{*r10_offset} - frame_size;
-    // A pointer into the frame can outlive it (in r0, in a saved r6-r9, or spilled in a caller's frame) and be in
-    // bounds again in the next callee, which reuses these offsets.
     dom.havoc_stack(frame_start, frame_size, context.runtime().big_endian);
+}
+
+// Move r10 to the frame of the function that runs from here on. r10 is the top of that frame, so the
+// frame it points into moves with it.
+void EbpfTransformer::move_stack_pointer(const int distance) {
+    using namespace dsl_syntax;
+    constexpr Reg r10_reg{R10_STACK_POINTER};
+    const Variable frame_top = reg_pack(r10_reg).stack_frame_top;
+    dom.move_pointer(r10_reg, T_STACK, distance);
+    dom.state.assign(frame_top, frame_top + distance);
+}
+
+// A frame ends when its function returns, and a pointer into it then points nowhere. Such a pointer can
+// outlive the frame: in r0, spilled into a caller's frame through a pointer the caller passed, or in a
+// register the caller gets back. The next callee is given a frame at the same stack_offsets, so the pointer
+// would pass for a pointer into that frame, which need not lie where the old one did. So every location
+// that may hold a pointer into the returning frame, or into one below it, is forgotten.
+// Called while r10 is still the callee's.
+void EbpfTransformer::forget_pointers_into_returning_frame() {
+    using namespace dsl_syntax;
+    constexpr Reg r10_reg{R10_STACK_POINTER};
+    const Variable returning_frame_top = reg_pack(r10_reg).stack_offset;
+    for (const Location& location : dom.state.types().locations_with_type(T_STACK)) {
+        if (location != Location{r10_reg} &&
+            dom.state.intersect(location[DataKind::stack_frame_tops] <= returning_frame_top)) {
+            dom.state.havoc(location);
+        }
+    }
 }
 
 void EbpfTransformer::forget_packet_pointers() {
@@ -176,9 +204,10 @@ static LinearConstraint assume_cst_offsets_reg(const Condition::Op op, const Var
 /// Whether comparing two pointers of type `type` by their positions (the offset in the region,
 /// or the descriptor of a map) decides the comparison.
 ///
-/// It does for the singleton regions only: context, stack and packet each have one base per run, so two
-/// pointers into one of them are ordered, and equal, exactly as their offsets are (while both lie within
-/// the region, see is_within_region()).
+/// It does for the singleton regions only: the context, the packet and a frame of the stack each have one
+/// base per run, so two pointers into one of them are ordered, and equal, exactly as their offsets are
+/// (while both lie within the region, see is_within_region()). Two stack pointers must be into the same
+/// frame: where the frame of a callee lies relative to its caller's is the runtime's choice.
 ///
 /// It decides nothing for any other type, because the position does not say which object is pointed to:
 /// - An offset into a map value, allocated memory, a socket or a kernel object is relative to whichever
@@ -190,7 +219,14 @@ static LinearConstraint assume_cst_offsets_reg(const Condition::Op op, const Var
 ///   descriptor of the inner-map template whichever map the slot holds, so equal descriptors may be
 ///   different maps (or one of them null), and maps looked up in two outer maps with different templates
 ///   may be the same map (or both null).
-static bool offsets_decide_pointer_comparison(const TypeEncoding type) { return TS_SINGLETON_PTR.contains(type); }
+static bool offsets_decide_pointer_comparison(const TypeToNumDomain& state, const TypeEncoding type, const Reg& left,
+                                              const Reg& right) {
+    using namespace dsl_syntax;
+    if (type == T_STACK) {
+        return state.entail(eq(reg_pack(left).stack_frame_top, reg_pack(right).stack_frame_top));
+    }
+    return TS_SINGLETON_PTR.contains(type);
+}
 
 /// Whether the pointer in `reg`, when it is a `type`, is known to lie within its region or one past its end.
 ///
@@ -290,7 +326,8 @@ void EbpfTransformer::operator()(const Assume& s) {
                         state.assume(cst);
                     }
                 } else if (left_type == right_type) {
-                    if (admits_pointer_operands(cond) && offsets_decide_pointer_comparison(left_type) &&
+                    if (admits_pointer_operands(cond) &&
+                        offsets_decide_pointer_comparison(state, left_type, cond.left, *right_reg) &&
                         is_within_region(state, context, cond.left, left_type) &&
                         is_within_region(state, context, *right_reg, right_type)) {
                         state.assume(assume_cst_offsets_reg(cond.op, position_of(cond.left, left_type),
@@ -457,10 +494,11 @@ void EbpfTransformer::operator()(const Exit& a) {
         return;
     }
     havoc_subprogram_stack();
+    forget_pointers_into_returning_frame();
     restore_callee_saved_registers(prefix);
 
     // Restore r10.
-    dom.move_pointer(Reg{R10_STACK_POINTER}, T_STACK, context.runtime().subprogram_stack_size);
+    move_stack_pointer(context.runtime().subprogram_stack_size);
 
     // Scratch r1-r5: the callee may have clobbered them (caller-saved per BPF ABI).
     scratch_caller_saved_registers();
@@ -816,8 +854,8 @@ void EbpfTransformer::operator()(const CallLocal& call) {
     }
     save_callee_saved_registers(call.stack_frame_prefix);
 
-    // Update r10.
-    dom.move_pointer(Reg{R10_STACK_POINTER}, T_STACK, -context.runtime().subprogram_stack_size);
+    // Update r10: the callee runs in a frame of its own, below the caller's.
+    move_stack_pointer(-context.runtime().subprogram_stack_size);
 }
 
 void EbpfTransformer::operator()(const Callx& callx) {

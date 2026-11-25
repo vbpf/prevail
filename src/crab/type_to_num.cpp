@@ -24,7 +24,8 @@ TypeEncoding type_of(const DataKind kind) {
     case DataKind::shared_region_sizes:
     case DataKind::shared_accesses: return T_SHARED;
     case DataKind::stack_offsets:
-    case DataKind::stack_numeric_sizes: return T_STACK;
+    case DataKind::stack_numeric_sizes:
+    case DataKind::stack_frame_tops: return T_STACK;
     case DataKind::socket_offsets: return T_SOCKET;
     case DataKind::btf_id_offsets: return T_BTF_ID;
     case DataKind::alloc_mem_offsets:

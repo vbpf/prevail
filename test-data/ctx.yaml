@@ -266,8 +266,8 @@ post:
 # pointer at offset 0 that compares equal to ctx->data while the runtime value differs.
 test-case: load s32 of a ctx pointer slot through a stack-or-ctx pointer is not a packet pointer
 
-pre: ["r10.type=stack", "r10.stack_offset=4096",
-      "r9.type in {ctx, stack}", "r9.ctx_offset=0", "r9.stack_offset=4088", "r9.stack_numeric_size=8",
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
+      "r9.type in {ctx, stack}", "r9.ctx_offset=0", "r9.stack_offset=4088", "r9.stack_frame_top=4096", "r9.stack_numeric_size=8",
       "s[4088...4095].type=number", "s[4088...4095].svalue=0", "s[4088...4095].uvalue=0"]
 
 code:
@@ -277,9 +277,11 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - r9.type in {ctx, stack}
   - r9.ctx_offset=0
   - r9.stack_offset=4088
+  - r9.stack_frame_top=4096
   - r9.stack_numeric_size=8
   - s[4088...4095].type=number
   - s[4088...4095].svalue=0

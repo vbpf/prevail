@@ -47,7 +47,7 @@ or stack cell is a variable of the numeric domain, such as `r1.packet_offset`:
 |------|--------|
 | `T_NUM` | `svalue`, `uvalue`: the number as a signed and as an unsigned one |
 | `T_CTX` | `ctx_offset` |
-| `T_STACK` | `stack_offset`, `stack_numeric_size` |
+| `T_STACK` | `stack_offset`, `stack_numeric_size`, `stack_frame_top` |
 | `T_PACKET` | `packet_offset` |
 | `T_SHARED` | `shared_offset`, `shared_region_size`, `shared_access` |
 | `T_MAP` | `map_fd` |
