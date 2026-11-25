@@ -53,7 +53,8 @@ bool field_allows_access(EbpfStructFieldDescriptor field, const int offset, cons
     if (access_type == AccessType::write && field.permission == EbpfStructFieldPermission::read_only) {
         return false;
     }
-    if (field.allow_narrow_access) {
+    const bool narrow = access_type == AccessType::write ? field.allow_narrow_store : field.allow_narrow_access;
+    if (narrow) {
         if (size <= field.max_access_width && is_power_of_two(size) && offset >= field.offset &&
             offset + size <= field.offset + field.span) {
             return true;
@@ -61,8 +62,8 @@ bool field_allows_access(EbpfStructFieldDescriptor field, const int offset, cons
     } else if (offset == field.offset && size == field.max_access_width) {
         return true;
     }
-    return access_type == AccessType::read && field.extra_read_width_at_start > 0 &&
-           size == field.extra_read_width_at_start && is_power_of_two(size) && offset == field.offset;
+    return access_type == AccessType::read && is_power_of_two(size) && (field.extra_read_widths_at_start & size) != 0 &&
+           offset == field.offset;
 }
 
 bool is_valid_struct_access(const EbpfStructDescriptor& descriptor, const int offset, const int size,

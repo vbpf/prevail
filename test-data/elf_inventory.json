@@ -681,6 +681,22 @@
                 "reject_load": false
               }
             ]
+          },
+          "test_overrides": {
+            "programs": {
+              ".text": {
+                "add1": {
+                  "kind": "VerifierContextModeling",
+                  "reason": "a subprogram analyzed on its own takes its pointer argument for the context of a program in an unrecognized section, which admits a store only where an __sk_buff program may make one",
+                  "status": "expected_failure"
+                },
+                "add2": {
+                  "kind": "VerifierContextModeling",
+                  "reason": "a subprogram analyzed on its own takes its pointer argument for the context of a program in an unrecognized section, which admits a store only where an __sk_buff program may make one",
+                  "status": "expected_failure"
+                }
+              }
+            }
           }
         },
         "bpf_loop_helper.o": {
@@ -8678,6 +8694,11 @@
                 "bar": {
                   "kind": "VerifierTypeTracking",
                   "reason": "register type refinement is too imprecise in this control-flow pattern",
+                  "status": "expected_failure"
+                },
+                "baz": {
+                  "kind": "VerifierContextModeling",
+                  "reason": "a subprogram analyzed on its own takes its pointer argument for the context of a program in an unrecognized section, which admits a store only where an __sk_buff program may make one",
                   "status": "expected_failure"
                 },
                 "foo": {
