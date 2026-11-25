@@ -474,6 +474,7 @@ EbpfDomain EbpfDomain::setup_entry(const bool init_r1, const AnalysisContext& co
     // stack_numeric_size would be 0, but TOP has the same result
     // so no need to assign it.
     inv.state.assign(r10.stack_offset, total_stack);
+    inv.state.assign(r10.stack_frame_top, total_stack);
 
     if (init_r1) {
         const auto r1 = reg_pack(R1_ARG);

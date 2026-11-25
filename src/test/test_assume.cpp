@@ -66,16 +66,17 @@ EbpfDomain ctx_and_number(const int64_t number) {
 }
 
 // r1 and r2 are pointers of one type at the given offsets. r10 is the stack pointer of the entry
-// function, the packet has no metadata, and a map value is `shared_size` bytes: what the bounds of the
-// regions are stated in terms of.
+// function, whose frame r1 and r2 are into as stack pointers, the packet has no metadata, and a map value
+// is `shared_size` bytes: what the bounds of the regions are stated in terms of.
 EbpfDomain same_type_pointers(const TypeEncoding type, const Variable left_offset, const Variable right_offset,
                               const Number& left, const Number& right) {
     using namespace dsl_syntax;
     return EbpfDomain::from_constraints(
         {{Reg{1}, TypeSet{type}}, {Reg{2}, TypeSet{type}}, {Reg{R10_STACK_POINTER}, TypeSet{T_STACK}}},
         {left_offset == left, right_offset == right, reg_pack(R10_STACK_POINTER).stack_offset == stack_size,
-         variable_registry.meta_offset() == 0, reg_pack(1).shared_region_size == shared_size,
-         reg_pack(2).shared_region_size == shared_size});
+         reg_pack(R10_STACK_POINTER).stack_frame_top == stack_size, reg_pack(1).stack_frame_top == stack_size,
+         reg_pack(2).stack_frame_top == stack_size, variable_registry.meta_offset() == 0,
+         reg_pack(1).shared_region_size == shared_size, reg_pack(2).shared_region_size == shared_size});
 }
 
 // Whether a pointer of this type may be null without its type saying so.
@@ -249,6 +250,35 @@ TEST_CASE("Pointers that may have left their region are not compared by offset",
                                                      Number{max_packet_size} + 1, 0);
     CHECK(is_feasible(far_packet, reg_cond(Op::EQ, 1, 2)));
     CHECK(is_feasible(far_packet, reg_cond(Op::LT, 1, 2)));
+}
+
+// Each call frame is a region of its own. The frames share one axis of offsets, a frame apart, but where a
+// runtime puts a callee's frame relative to its caller's is its choice (ANT-2026-PRMHIRJN).
+TEST_CASE("Pointers into different stack frames are not compared by offset", "[assume][pointer]") {
+    using namespace dsl_syntax;
+    using Op = Condition::Op;
+    const int frame = RuntimeConfig{}.subprogram_stack_size;
+    const RegPack r1 = reg_pack(1);
+    const RegPack r2 = reg_pack(2);
+    const RegPack r10 = reg_pack(R10_STACK_POINTER);
+    // In a callee: r1 is the lowest byte of the caller's frame, r2 is the callee's r10. Their offsets are equal.
+    const auto callee_state = [&](const Number& r1_frame_top) {
+        return EbpfDomain::from_constraints(
+            {{Reg{1}, TypeSet{T_STACK}}, {Reg{2}, TypeSet{T_STACK}}, {Reg{R10_STACK_POINTER}, TypeSet{T_STACK}}},
+            {r1.stack_offset == stack_size - frame, r1.stack_frame_top == r1_frame_top,
+             r2.stack_offset == stack_size - frame, r2.stack_frame_top == stack_size - frame,
+             r10.stack_offset == stack_size - frame, r10.stack_frame_top == stack_size - frame});
+    };
+    const EbpfDomain two_frames = callee_state(Number{stack_size});
+    CHECK(is_feasible(two_frames, reg_cond(Op::EQ, 1, 2)));
+    CHECK(is_feasible(two_frames, reg_cond(Op::NE, 1, 2)));
+    CHECK(is_feasible(two_frames, reg_cond(Op::LT, 1, 2)));
+    CHECK(is_feasible(two_frames, reg_cond(Op::GT, 1, 2)));
+
+    // The same offsets within one frame are one address.
+    const EbpfDomain one_frame = callee_state(Number{stack_size - frame});
+    CHECK(is_feasible(one_frame, reg_cond(Op::EQ, 1, 2)));
+    CHECK_FALSE(is_feasible(one_frame, reg_cond(Op::NE, 1, 2)));
 }
 
 TEST_CASE("Pointer that may have left its region is not null-checked", "[assume][pointer]") {

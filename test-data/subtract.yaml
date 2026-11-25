@@ -139,8 +139,8 @@ messages:
 ---
 test-case: disallow subtraction of unequal dual-typed pointers
 
-pre: ["r2.type in {packet, stack}", "r2.packet_offset=4", "r2.stack_offset=4",
-      "r3.type in {packet, stack}", "r3.packet_offset=8", "r3.stack_offset=8"]
+pre: ["r2.type in {packet, stack}", "r2.packet_offset=4", "r2.stack_offset=4", "r2.stack_frame_top=512",
+      "r3.type in {packet, stack}", "r3.packet_offset=8", "r3.stack_offset=8", "r3.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -155,10 +155,10 @@ messages:
 ---
 test-case: allow subtraction of equal dual-typed pointers
 
-pre: ["r2.type in {packet, stack}", "r2.packet_offset=4", "r2.stack_offset=4",
-      "r3.type in {packet, stack}", "r3.packet_offset=8", "r3.stack_offset=8",
+pre: ["r2.type in {packet, stack}", "r2.packet_offset=4", "r2.stack_offset=4", "r2.stack_frame_top=512",
+      "r3.type in {packet, stack}", "r3.packet_offset=8", "r3.stack_offset=8", "r3.stack_frame_top=512",
       "r2.type=r3.type", "meta_offset=-4", "packet_size=[16,32]",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -168,18 +168,20 @@ post:
   - r2.type in {packet, stack}
   - r2.packet_offset=4
   - r2.stack_offset=4
+  - r2.stack_frame_top=512
   - r3.type=number
   - r3.svalue=4
   - r3.uvalue=4
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - meta_offset=-4
   - packet_size=16
 
 ---
 test-case: allow subtraction of numeric register from valid pointer
 
-pre: ["r1.type=stack", "r1.stack_offset=[500, 504]",
+pre: ["r1.type=stack", "r1.stack_offset=[500, 504]", "r1.stack_frame_top=512",
       "r2.type=number", "r2.svalue=4", "r2.uvalue=4"]
 
 code:
@@ -189,6 +191,7 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=[496, 500]
+  - r1.stack_frame_top=512
   - r2.type=number
   - r2.svalue=4
   - r2.uvalue=4
@@ -196,9 +199,9 @@ post:
 ---
 test-case: disallow subtraction of pointer from invalid pointer to a singleton region
 
-pre: ["r1.type=stack", "r1.stack_offset=[4040, 4130]",
-      "r2.type=stack", "r2.stack_offset=[140, 230]",
-      "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=stack", "r1.stack_offset=[4040, 4130]", "r1.stack_frame_top=4096",
+      "r2.type=stack", "r2.stack_offset=[140, 230]", "r2.stack_frame_top=4096",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
