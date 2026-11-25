@@ -3,12 +3,15 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <numeric>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -105,9 +108,11 @@ struct EbpfProgramType {
 enum class EbpfStructFieldPermission { read_only, read_write };
 
 /// A field of a structure that the runtime exposes field by field, and the accesses it admits.
-/// With allow_narrow_access, any access of a power-of-two width up to max_access_width that lies within the
-/// field. Without it, only an access of exactly max_access_width at the start of the field.
+/// A load: with allow_narrow_access, any load of a power-of-two width up to max_access_width that lies within
+/// the field. Without it, only a load of exactly max_access_width at the start of the field.
+/// A store, where the permission is read_write: the same, by allow_narrow_store.
 /// Every access must also be aligned to its own width (is_valid_struct_access).
+/// Fields may overlap: an access is valid if any one field admits it.
 struct EbpfStructFieldDescriptor {
     int offset{};
     int span{};
@@ -116,8 +121,12 @@ struct EbpfStructFieldDescriptor {
     EbpfStructFieldPermission permission{EbpfStructFieldPermission::read_only};
     int max_access_width{};
     bool allow_narrow_access{};
-    // Additional exact-width read allowed only at the field start.
-    int extra_read_width_at_start{};
+    // Whether a store may be narrow as a load may. A runtime that narrows a load by loading the whole field
+    // and masking has no such form for a store, so narrow loads do not imply narrow stores: it is opt-in.
+    bool allow_narrow_store{};
+    // Further loads that are admitted at the start of the field only: the set of their widths, each a power
+    // of two, as their sum.
+    int extra_read_widths_at_start{};
     // The field is an array of this many elements, `span` bytes each, of which `offset` is the first.
     // Each element admits the accesses described above.
     int count{1};
@@ -130,7 +139,7 @@ exact_field(const int offset, const int width,
     return {.offset = offset, .span = width, .permission = permission, .max_access_width = width};
 }
 
-/// A field that admits any aligned access of a power-of-two width within it.
+/// A field that admits any aligned load of a power-of-two width within it, and a store of its whole width only.
 constexpr EbpfStructFieldDescriptor
 narrow_field(const int offset, const int width,
              const EbpfStructFieldPermission permission = EbpfStructFieldPermission::read_only) {
@@ -139,6 +148,31 @@ narrow_field(const int offset, const int width,
             .permission = permission,
             .max_access_width = width,
             .allow_narrow_access = true};
+}
+
+/// A field that admits a load of its whole width or of a narrower power-of-two width at its start, and no
+/// load elsewhere within it. A store must be of its whole width.
+constexpr EbpfStructFieldDescriptor
+narrow_at_start_field(const int offset, const int width,
+                      const EbpfStructFieldPermission permission = EbpfStructFieldPermission::read_only) {
+    return {.offset = offset,
+            .span = width,
+            .permission = permission,
+            .max_access_width = width,
+            .extra_read_widths_at_start = width - 1};
+}
+
+/// `span` bytes that are accessed as the memory they are: any aligned load or store of a power-of-two width
+/// up to `max_width` that lies within them.
+constexpr EbpfStructFieldDescriptor
+memory_field(const int offset, const int span, const int max_width,
+             const EbpfStructFieldPermission permission = EbpfStructFieldPermission::read_only) {
+    return {.offset = offset,
+            .span = span,
+            .permission = permission,
+            .max_access_width = max_width,
+            .allow_narrow_access = true,
+            .allow_narrow_store = true};
 }
 
 /// `count` consecutive copies of `element`, which describes the first.
@@ -152,6 +186,80 @@ struct EbpfStructDescriptor {
     const EbpfStructFieldDescriptor* fields{};
     size_t field_count{};
 };
+
+/// The descriptor of a structure of `size` bytes with the given fields, which must outlive it.
+template <size_t N>
+constexpr EbpfStructDescriptor struct_layout(const int size, const std::array<EbpfStructFieldDescriptor, N>& fields) {
+    return {.size = size, .fields = fields.data(), .field_count = N};
+}
+
+/// The bytes of a structure from `begin` up to, not including, `end`.
+struct EbpfFieldRange {
+    int begin{};
+    int end{};
+};
+
+/// One structure as a particular user sees it: `fields` without those that lie within a range of `hidden`,
+/// and with those that start at an offset of `writable` made read_write.
+///
+/// A table of fields states once how each field is accessed where it is accessible at all. Who may access
+/// which field, and who may store to it, differs between the users of one structure (the program types
+/// that share a context struct), and is stated here, by naming the fields.
+///
+/// A range of `hidden` that cuts through a field, or names none, and an offset of `writable` at which no
+/// visible field starts, are mistakes in the table: they make the call not a constant expression, so a
+/// table built at compile time does not compile.
+template <size_t N>
+constexpr std::array<EbpfStructFieldDescriptor, N> select_fields(std::array<EbpfStructFieldDescriptor, N> fields,
+                                                                 const std::initializer_list<EbpfFieldRange> hidden,
+                                                                 const std::initializer_list<int> writable = {}) {
+    for (const EbpfFieldRange& range : hidden) {
+        bool found = false;
+        for (EbpfStructFieldDescriptor& field : fields) {
+            const int field_end = field.offset + field.span * field.count;
+            if (field.span <= 0 || field_end <= range.begin || field.offset >= range.end) {
+                continue;
+            }
+            if (field.offset < range.begin || field_end > range.end) {
+                throw std::invalid_argument("hidden range cuts through a field");
+            }
+            // A field without a span is absent: it admits no access.
+            field.span = 0;
+            found = true;
+        }
+        if (!found) {
+            throw std::invalid_argument("hidden range names no field");
+        }
+    }
+    for (const int offset : writable) {
+        bool found = false;
+        for (EbpfStructFieldDescriptor& field : fields) {
+            if (field.span > 0 && field.offset == offset) {
+                field.permission = EbpfStructFieldPermission::read_write;
+                found = true;
+            }
+        }
+        if (!found) {
+            throw std::invalid_argument("no visible field starts at a writable offset");
+        }
+    }
+    return fields;
+}
+
+/// The fields of `first` followed by those of `second`.
+template <size_t N, size_t M>
+constexpr std::array<EbpfStructFieldDescriptor, N + M>
+join_fields(const std::array<EbpfStructFieldDescriptor, N>& first,
+            const std::array<EbpfStructFieldDescriptor, M>& second) {
+    std::array<EbpfStructFieldDescriptor, N + M> result{};
+    for (size_t i = 0; i < N; ++i) {
+        result[i] = first[i];
+    }
+    for (size_t i = 0; i < M; ++i) {
+        result[N + i] = second[i];
+    }
+    return result;
+}
 
 struct btf_line_info_t {
     std::string file_name{};

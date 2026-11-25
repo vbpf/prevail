@@ -43,71 +43,80 @@ constexpr int netfilter_regions = 2 * 8;
 // Syscall: context is user-supplied buffer, kernel allows up to U16_MAX.
 constexpr int syscall_regions = 65535;
 
-constexpr int bpf_sock_bound_dev_if_offset = 0;
-constexpr int bpf_sock_family_offset = 4;
-constexpr int bpf_sock_src_ip4_offset = 24;
-constexpr int bpf_sock_src_ip6_offset = 28;
-constexpr int bpf_sock_src_ip6_end = 44;
-constexpr int bpf_sock_src_port_offset = 44;
-constexpr int bpf_sock_dst_port_offset = 48;
-constexpr int bpf_sock_dst_port_end = 50;
-constexpr int bpf_sock_dst_ip4_offset = 52;
-constexpr int bpf_sock_dst_ip6_offset = 56;
-constexpr int bpf_sock_dst_ip6_end = 72;
-constexpr int bpf_sock_state_offset = 72;
-constexpr int bpf_sock_rx_queue_mapping_offset = 76;
-constexpr int bpf_sock_u32_field_size = 4;
+// The tables below state which accesses Linux admits to the fields of a structure that it does not let a
+// program access as memory: it rewrites each access into one to the kernel object behind the field (the
+// convert_ctx_access() of a program type), and its verifier admits an access only if the is_valid_access() of
+// the program type does. Each table mirrors the function it names, as of Linux 6.18. Offsets are those of the
+// uapi structs in include/uapi/linux/bpf.h.
+//
+// Four shapes recur. Linux loads a field of narrow_field() whole and narrows the result, so any aligned load
+// within it is admitted, but a store only of the whole field. A narrow_at_start_field() is the same, except
+// that is_valid_access() matches it by its offset alone, so a narrow load must be at its start. An
+// exact_field() admits only an access of its whole width. A memory_field() is accessed as written.
 
-constexpr EbpfStructFieldDescriptor readonly_bpf_sock_u32_field(const int offset) {
-    return EbpfStructFieldDescriptor{.offset = offset,
-                                     .span = bpf_sock_u32_field_size,
-                                     .permission = EbpfStructFieldPermission::read_only,
-                                     .max_access_width = bpf_sock_u32_field_size,
-                                     .allow_narrow_access = true};
-}
+/// The field of four bytes at `offset`, as a range.
+constexpr EbpfFieldRange u32_at(const int offset) { return {offset, offset + 4}; }
+/// The field of eight bytes at `offset`, as a range.
+constexpr EbpfFieldRange u64_at(const int offset) { return {offset, offset + 8}; }
 
-// Prevail currently collapses Linux's PTR_TO_SOCK_COMMON and PTR_TO_SOCKET into
-// one T_SOCKET, so direct socket access uses this common safe field subset. The
-// table intentionally excludes the type..priority range and padding bytes.
-inline constexpr std::array bpf_sock_common_fields{
-    // Unlike the other u32 fields, bound_dev_if does not opt into narrow
-    // sub-field reads: it is accepted only at its exact 32-bit width. Narrow
-    // access here is intentionally left out of the verified-safe subset, which
-    // is conservative (stricter than the kernel only rejects valid programs; it
-    // never accepts invalid ones). Widen this to allow_narrow_access if a real
-    // program needs sub-word bound_dev_if reads.
-    EbpfStructFieldDescriptor{.offset = bpf_sock_bound_dev_if_offset,
-                              .span = bpf_sock_u32_field_size,
-                              .permission = EbpfStructFieldPermission::read_only,
-                              .max_access_width = bpf_sock_u32_field_size},
-    readonly_bpf_sock_u32_field(bpf_sock_family_offset),
-    readonly_bpf_sock_u32_field(bpf_sock_src_ip4_offset),
-    EbpfStructFieldDescriptor{.offset = bpf_sock_src_ip6_offset,
-                              .span = bpf_sock_src_ip6_end - bpf_sock_src_ip6_offset,
-                              .permission = EbpfStructFieldPermission::read_only,
-                              .max_access_width = bpf_sock_u32_field_size,
-                              .allow_narrow_access = true},
-    readonly_bpf_sock_u32_field(bpf_sock_src_port_offset),
-    EbpfStructFieldDescriptor{.offset = bpf_sock_dst_port_offset,
-                              .span = bpf_sock_dst_port_end - bpf_sock_dst_port_offset,
-                              .permission = EbpfStructFieldPermission::read_only,
-                              .max_access_width = bpf_sock_dst_port_end - bpf_sock_dst_port_offset,
+// struct bpf_sock.
+namespace bpf_sock_field {
+constexpr int bound_dev_if = 0;
+constexpr int family = 4;
+constexpr int type = 8;
+constexpr int protocol = 12;
+constexpr int mark = 16;
+constexpr int priority = 20;
+constexpr int src_ip4 = 24;
+constexpr int src_ip6 = 28; // [4]
+constexpr int src_port = 44;
+constexpr int dst_port = 48; // __be16, followed by 16 bits of padding
+constexpr int dst_ip4 = 52;
+constexpr int dst_ip6 = 56; // [4]
+constexpr int state = 72;
+constexpr int rx_queue_mapping = 76;
+} // namespace bpf_sock_field
+
+// bpf_sock_is_valid_access(): the shape of an access to each field, whoever makes it.
+inline constexpr std::array bpf_sock_fields{
+    exact_field(bpf_sock_field::bound_dev_if, 4),
+    narrow_at_start_field(bpf_sock_field::family, 4),
+    narrow_at_start_field(bpf_sock_field::type, 4),
+    narrow_at_start_field(bpf_sock_field::protocol, 4),
+    exact_field(bpf_sock_field::mark, 4),
+    exact_field(bpf_sock_field::priority, 4),
+    narrow_field(bpf_sock_field::src_ip4, 4),
+    array_of(narrow_field(bpf_sock_field::src_ip6, 4), 4),
+    narrow_at_start_field(bpf_sock_field::src_port, 4),
+    // The field is 16 bits, and Linux also admits a 32-bit load at its start. The padding after it admits
+    // nothing else.
+    EbpfStructFieldDescriptor{.offset = bpf_sock_field::dst_port,
+                              .span = 2,
+                              .max_access_width = 2,
                               .allow_narrow_access = true,
-                              // The kernel permits a 32-bit read starting at
-                              // dst_port although the logical field is 16 bits.
-                              .extra_read_width_at_start = bpf_sock_u32_field_size},
-    readonly_bpf_sock_u32_field(bpf_sock_dst_ip4_offset),
-    EbpfStructFieldDescriptor{.offset = bpf_sock_dst_ip6_offset,
-                              .span = bpf_sock_dst_ip6_end - bpf_sock_dst_ip6_offset,
-                              .permission = EbpfStructFieldPermission::read_only,
-                              .max_access_width = bpf_sock_u32_field_size,
-                              .allow_narrow_access = true},
-    readonly_bpf_sock_u32_field(bpf_sock_state_offset),
-    readonly_bpf_sock_u32_field(bpf_sock_rx_queue_mapping_offset),
+                              .extra_read_widths_at_start = 4},
+    narrow_field(bpf_sock_field::dst_ip4, 4),
+    array_of(narrow_field(bpf_sock_field::dst_ip6, 4), 4),
+    narrow_at_start_field(bpf_sock_field::state, 4),
+    narrow_at_start_field(bpf_sock_field::rx_queue_mapping, 4),
 };
 
-inline constexpr EbpfStructDescriptor bpf_sock_common_layout{
-    .size = cgroup_sock_regions, .fields = bpf_sock_common_fields.data(), .field_count = bpf_sock_common_fields.size()};
+// bpf_sock_common_is_valid_access(): a socket reached through a pointer, which may be one of several kinds of
+// socket, so the fields from type to priority are withheld. Prevail collapses Linux's PTR_TO_SOCK_COMMON and
+// PTR_TO_SOCKET into one T_SOCKET, so direct socket access uses this common subset.
+inline constexpr auto bpf_sock_common_fields =
+    select_fields(bpf_sock_fields, {{bpf_sock_field::type, bpf_sock_field::src_ip4}});
+inline constexpr EbpfStructDescriptor bpf_sock_common_layout =
+    struct_layout(cgroup_sock_regions, bpf_sock_common_fields);
+
+// sock_filter_is_valid_access() for the sock_create and sock_release attach points of cgroup_sock, where the
+// socket is not bound yet or no longer: no source address, and the three fields a hook may set are writable
+// (__sock_filter_check_attach_type()).
+inline constexpr auto bpf_sock_create_fields =
+    select_fields(bpf_sock_fields, {{bpf_sock_field::src_ip4, bpf_sock_field::dst_port}},
+                  {bpf_sock_field::bound_dev_if, bpf_sock_field::mark, bpf_sock_field::priority});
+inline constexpr EbpfStructDescriptor bpf_sock_create_layout =
+    struct_layout(cgroup_sock_regions, bpf_sock_create_fields);
 
 // Context layouts: the accesses that each program type's is_valid_access() admits in Linux, which rewrites a
 // context access into an access to the kernel object behind the field at its offset.
@@ -123,6 +132,277 @@ inline constexpr std::array bpf_perf_event_data_fields{
 inline constexpr EbpfStructDescriptor bpf_perf_event_data_layout{.size = perf_event_regions,
                                                                  .fields = bpf_perf_event_data_fields.data(),
                                                                  .field_count = bpf_perf_event_data_fields.size()};
+
+// struct __sk_buff.
+namespace sk_buff_field {
+constexpr int len = 0;
+constexpr int pkt_type = 4;
+constexpr int mark = 8;
+constexpr int queue_mapping = 12;
+constexpr int protocol = 16;
+constexpr int vlan_present = 20;
+constexpr int vlan_tci = 24;
+constexpr int vlan_proto = 28;
+constexpr int priority = 32;
+constexpr int ingress_ifindex = 36;
+constexpr int ifindex = 40;
+constexpr int tc_index = 44;
+constexpr int cb = 48; // [5]
+constexpr int hash = 68;
+constexpr int tc_classid = 72;
+constexpr int data = 76;
+constexpr int data_end = 80;
+constexpr int napi_id = 84;
+constexpr int family = 88;
+constexpr int remote_ip4 = 92;
+constexpr int local_ip4 = 96;
+constexpr int remote_ip6 = 100; // [4]
+constexpr int local_ip6 = 116;  // [4]
+constexpr int remote_port = 132;
+constexpr int local_port = 136;
+constexpr int data_meta = 140;
+constexpr int flow_keys = 144;
+constexpr int tstamp = 152;
+constexpr int wire_len = 160;
+constexpr int gso_segs = 164;
+constexpr int sk = 168;
+constexpr int gso_size = 176;
+constexpr int tstamp_type = 180; // __u8, followed by 24 bits of padding
+constexpr int hwtstamp = 184;
+// The socket fields that only some program types may see, as one range: family to local_port.
+constexpr EbpfFieldRange socket_fields{family, data_meta};
+} // namespace sk_buff_field
+
+// bpf_skb_is_valid_access(): the shape of an access to each field, in whichever program type may make it.
+// Which fields a program type sees and which it may store to is its own is_valid_access(), below. flow_keys
+// (flow_dissector only) and the padding after tstamp_type are left out: nothing here admits them.
+inline constexpr std::array sk_buff_fields{
+    narrow_field(sk_buff_field::len, 4),
+    narrow_field(sk_buff_field::pkt_type, 4),
+    narrow_field(sk_buff_field::mark, 4),
+    narrow_field(sk_buff_field::queue_mapping, 4),
+    narrow_field(sk_buff_field::protocol, 4),
+    narrow_field(sk_buff_field::vlan_present, 4),
+    narrow_field(sk_buff_field::vlan_tci, 4),
+    narrow_field(sk_buff_field::vlan_proto, 4),
+    narrow_field(sk_buff_field::priority, 4),
+    narrow_field(sk_buff_field::ingress_ifindex, 4),
+    narrow_field(sk_buff_field::ifindex, 4),
+    narrow_field(sk_buff_field::tc_index, 4),
+    // The program's scratch space: 20 bytes of skb->cb, accessed as written.
+    memory_field(sk_buff_field::cb, 20, 8),
+    narrow_field(sk_buff_field::hash, 4),
+    narrow_field(sk_buff_field::tc_classid, 4),
+    // Loads of the packet pointers run as loads of 64-bit pointers.
+    exact_field(sk_buff_field::data, 4),
+    exact_field(sk_buff_field::data_end, 4),
+    narrow_field(sk_buff_field::napi_id, 4),
+    narrow_field(sk_buff_field::family, 4),
+    exact_field(sk_buff_field::remote_ip4, 4),
+    exact_field(sk_buff_field::local_ip4, 4),
+    array_of(exact_field(sk_buff_field::remote_ip6, 4), 4),
+    array_of(exact_field(sk_buff_field::local_ip6, 4), 4),
+    narrow_field(sk_buff_field::remote_port, 4),
+    narrow_field(sk_buff_field::local_port, 4),
+    exact_field(sk_buff_field::data_meta, 4),
+    exact_field(sk_buff_field::tstamp, 8),
+    narrow_field(sk_buff_field::wire_len, 4),
+    narrow_field(sk_buff_field::gso_segs, 4),
+    exact_field(sk_buff_field::sk, 8),
+    narrow_field(sk_buff_field::gso_size, 4),
+    exact_field(sk_buff_field::hwtstamp, 8),
+};
+
+// sk_filter_is_valid_access(): socket_filter. No packet pointers, and only the scratch space is writable.
+inline constexpr auto sk_filter_ctx_fields =
+    select_fields(sk_buff_fields,
+                  {u32_at(sk_buff_field::tc_classid), u32_at(sk_buff_field::data), u32_at(sk_buff_field::data_end),
+                   sk_buff_field::socket_fields, u32_at(sk_buff_field::data_meta), u64_at(sk_buff_field::tstamp),
+                   u32_at(sk_buff_field::wire_len), u64_at(sk_buff_field::hwtstamp)},
+                  {sk_buff_field::cb});
+inline constexpr EbpfStructDescriptor sk_filter_ctx_layout = struct_layout(sk_skb_regions, sk_filter_ctx_fields);
+
+// cg_skb_is_valid_access(): cgroup_skb. Two of its rules depend on whether the loader has CAP_BPF, which is
+// not known here. Without it Linux admits no store to tstamp, so none is admitted. Without it Linux also
+// withholds data and data_end, but those stay: the program type is modeled as one that reads the packet
+// (EbpfProgramType::packet_read_only; see docs/parity/program-types.md).
+inline constexpr auto cg_skb_ctx_fields = select_fields(
+    sk_buff_fields,
+    {u32_at(sk_buff_field::tc_classid), u32_at(sk_buff_field::data_meta), u32_at(sk_buff_field::wire_len)},
+    {sk_buff_field::mark, sk_buff_field::priority, sk_buff_field::cb});
+inline constexpr EbpfStructDescriptor cg_skb_ctx_layout = struct_layout(sk_skb_regions, cg_skb_ctx_fields);
+
+// lwt_is_valid_access(): lwt_in, lwt_out, lwt_xmit and lwt_seg6local.
+inline constexpr auto lwt_ctx_fields =
+    select_fields(sk_buff_fields,
+                  {u32_at(sk_buff_field::tc_classid), sk_buff_field::socket_fields, u32_at(sk_buff_field::data_meta),
+                   u64_at(sk_buff_field::tstamp), u32_at(sk_buff_field::wire_len), u64_at(sk_buff_field::hwtstamp)},
+                  {sk_buff_field::mark, sk_buff_field::priority, sk_buff_field::cb});
+inline constexpr EbpfStructDescriptor lwt_ctx_layout = struct_layout(sk_skb_regions, lwt_ctx_fields);
+
+// Every field of __sk_buff, with the stores that sched_cls and sched_act may make and the one byte of
+// tstamp_type that only they may load. None of the program types here admits a store that this does not.
+inline constexpr auto sk_buff_widest_fields = join_fields(
+    select_fields(sk_buff_fields, {},
+                  {sk_buff_field::mark, sk_buff_field::tc_index, sk_buff_field::priority, sk_buff_field::tc_classid,
+                   sk_buff_field::cb, sk_buff_field::tstamp, sk_buff_field::queue_mapping}),
+    std::array{exact_field(sk_buff_field::tstamp_type, 1)});
+
+// tc_cls_act_is_valid_access(): sched_cls and sched_act see all of that but the socket fields.
+inline constexpr auto tc_ctx_fields = select_fields(sk_buff_widest_fields, {sk_buff_field::socket_fields});
+inline constexpr EbpfStructDescriptor tc_ctx_layout = struct_layout(sk_skb_regions, tc_ctx_fields);
+
+// sk_skb_is_valid_access(): sk_skb.
+inline constexpr auto sk_skb_ctx_fields =
+    select_fields(sk_buff_fields,
+                  {u32_at(sk_buff_field::mark), u32_at(sk_buff_field::tc_classid), u32_at(sk_buff_field::data_meta),
+                   u64_at(sk_buff_field::tstamp), u32_at(sk_buff_field::wire_len), u64_at(sk_buff_field::hwtstamp)},
+                  {sk_buff_field::tc_index, sk_buff_field::priority});
+inline constexpr EbpfStructDescriptor sk_skb_ctx_layout = struct_layout(sk_skb_regions, sk_skb_ctx_fields);
+
+// A program in a section whose name names no program type (linux_unknown_program_type). It is checked on an
+// __sk_buff, but it may be any of the program types above, or none of them. A store is admitted if one of them
+// admits it: every field so made writable has a store form in bpf_convert_ctx_access(), which all of them
+// share. A load is not held to any of their rules, only to the alignment that every is_valid_access()
+// requires: the context is read as the memory it is not (see docs/parity/program-types.md).
+inline constexpr auto sk_buff_unknown_ctx_fields =
+    join_fields(std::array{memory_field(0, sk_skb_regions, 8)}, sk_buff_widest_fields);
+inline constexpr EbpfStructDescriptor sk_buff_unknown_ctx_layout =
+    struct_layout(sk_skb_regions, sk_buff_unknown_ctx_fields);
+
+// struct bpf_sock_addr.
+namespace bpf_sock_addr_field {
+constexpr int user_family = 0;
+constexpr int user_ip4 = 4;
+constexpr int user_ip6 = 8; // [4]
+constexpr int user_port = 24;
+constexpr int family = 28;
+constexpr int type = 32;
+constexpr int protocol = 36;
+constexpr int msg_src_ip4 = 40;
+constexpr int msg_src_ip6 = 44; // [4]
+constexpr int sk = 64;
+constexpr EbpfFieldRange user_ip4_range = u32_at(user_ip4);
+constexpr EbpfFieldRange user_ip6_range{user_ip6, user_port};
+constexpr EbpfFieldRange msg_src_ip4_range = u32_at(msg_src_ip4);
+constexpr EbpfFieldRange msg_src_ip6_range{msg_src_ip6, msg_src_ip6 + 16};
+} // namespace bpf_sock_addr_field
+
+// sock_addr_is_valid_access(), all of it but the choice of address fields by attach point. The addresses and
+// the port may be rewritten. The two IPv6 addresses also admit 8-byte loads and stores where one is aligned
+// (bpf_ctx_wide_access_ok()): both halves of user_ip6, the middle of msg_src_ip6.
+inline constexpr std::array bpf_sock_addr_fields{
+    exact_field(bpf_sock_addr_field::user_family, 4),
+    narrow_field(bpf_sock_addr_field::user_ip4, 4, EbpfStructFieldPermission::read_write),
+    array_of(narrow_field(bpf_sock_addr_field::user_ip6, 4, EbpfStructFieldPermission::read_write), 4),
+    array_of(exact_field(bpf_sock_addr_field::user_ip6, 8, EbpfStructFieldPermission::read_write), 2),
+    narrow_field(bpf_sock_addr_field::user_port, 4, EbpfStructFieldPermission::read_write),
+    exact_field(bpf_sock_addr_field::family, 4),
+    exact_field(bpf_sock_addr_field::type, 4),
+    exact_field(bpf_sock_addr_field::protocol, 4),
+    narrow_field(bpf_sock_addr_field::msg_src_ip4, 4, EbpfStructFieldPermission::read_write),
+    array_of(narrow_field(bpf_sock_addr_field::msg_src_ip6, 4, EbpfStructFieldPermission::read_write), 4),
+    exact_field(bpf_sock_addr_field::msg_src_ip6 + 4, 8, EbpfStructFieldPermission::read_write),
+    exact_field(bpf_sock_addr_field::sk, 8),
+};
+
+// The address fields that sock_addr_is_valid_access() admits depend on the attach point: the user address of
+// the hook's own family, and the source address of the message only where a message is being sent.
+// An AF_UNIX hook, or one whose family the section name does not tell, sees none of them.
+inline constexpr auto bpf_sock_addr_inet4_fields =
+    select_fields(bpf_sock_addr_fields, {bpf_sock_addr_field::user_ip6_range, bpf_sock_addr_field::msg_src_ip4_range,
+                                         bpf_sock_addr_field::msg_src_ip6_range});
+inline constexpr auto bpf_sock_addr_inet6_fields =
+    select_fields(bpf_sock_addr_fields, {bpf_sock_addr_field::user_ip4_range, bpf_sock_addr_field::msg_src_ip4_range,
+                                         bpf_sock_addr_field::msg_src_ip6_range});
+inline constexpr auto bpf_sock_addr_sendmsg4_fields =
+    select_fields(bpf_sock_addr_fields, {bpf_sock_addr_field::user_ip6_range, bpf_sock_addr_field::msg_src_ip6_range});
+inline constexpr auto bpf_sock_addr_sendmsg6_fields =
+    select_fields(bpf_sock_addr_fields, {bpf_sock_addr_field::user_ip4_range, bpf_sock_addr_field::msg_src_ip4_range});
+inline constexpr auto bpf_sock_addr_other_fields = select_fields(
+    bpf_sock_addr_fields, {bpf_sock_addr_field::user_ip4_range, bpf_sock_addr_field::user_ip6_range,
+                           bpf_sock_addr_field::msg_src_ip4_range, bpf_sock_addr_field::msg_src_ip6_range});
+inline constexpr EbpfStructDescriptor bpf_sock_addr_inet4_layout =
+    struct_layout(sock_addr_regions, bpf_sock_addr_inet4_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_addr_inet6_layout =
+    struct_layout(sock_addr_regions, bpf_sock_addr_inet6_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_addr_sendmsg4_layout =
+    struct_layout(sock_addr_regions, bpf_sock_addr_sendmsg4_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_addr_sendmsg6_layout =
+    struct_layout(sock_addr_regions, bpf_sock_addr_sendmsg6_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_addr_other_layout =
+    struct_layout(sock_addr_regions, bpf_sock_addr_other_fields);
+
+// struct bpf_sock_ops, sock_ops_is_valid_access(): 42 words of which a program may store to reply and
+// sk_txhash, then the byte counters, three pointers, and what describes the packet being handled. Only
+// skb_tcp_flags admits a narrow load, at its start.
+namespace bpf_sock_ops_field {
+constexpr int op = 0;
+constexpr int reply = 4; // the first word of the union with args[4] and replylong[4]
+constexpr int sk_txhash = 164;
+constexpr int bytes_received = 168;
+constexpr int bytes_acked = 176;
+constexpr int sk = 184;
+constexpr int skb_data = 192;
+constexpr int skb_data_end = 200;
+constexpr int skb_len = 208;
+constexpr int skb_tcp_flags = 212;
+constexpr int skb_hwtstamp = 216;
+} // namespace bpf_sock_ops_field
+
+inline constexpr std::array bpf_sock_ops_fields{
+    exact_field(bpf_sock_ops_field::op, 4),
+    exact_field(bpf_sock_ops_field::reply, 4, EbpfStructFieldPermission::read_write),
+    // The rest of the union, and family through sacked_out.
+    array_of(exact_field(bpf_sock_ops_field::reply + 4, 4),
+             (bpf_sock_ops_field::sk_txhash - bpf_sock_ops_field::reply - 4) / 4),
+    exact_field(bpf_sock_ops_field::sk_txhash, 4, EbpfStructFieldPermission::read_write),
+    exact_field(bpf_sock_ops_field::bytes_received, 8),
+    exact_field(bpf_sock_ops_field::bytes_acked, 8),
+    exact_field(bpf_sock_ops_field::sk, 8),
+    exact_field(bpf_sock_ops_field::skb_data, 8),
+    exact_field(bpf_sock_ops_field::skb_data_end, 8),
+    exact_field(bpf_sock_ops_field::skb_len, 4),
+    narrow_at_start_field(bpf_sock_ops_field::skb_tcp_flags, 4),
+    exact_field(bpf_sock_ops_field::skb_hwtstamp, 8),
+};
+inline constexpr EbpfStructDescriptor bpf_sock_ops_layout = struct_layout(sock_ops_regions, bpf_sock_ops_fields);
+
+// struct bpf_sockopt, cg_sockopt_is_valid_access().
+namespace bpf_sockopt_field {
+constexpr int sk = 0;
+constexpr int optval = 8;
+constexpr int optval_end = 16;
+constexpr int level = 24;
+constexpr int optname = 28;
+constexpr int optlen = 32;
+constexpr int retval = 36;
+} // namespace bpf_sockopt_field
+
+// What both attach points admit: every field is read whole, and optlen may be stored to.
+inline constexpr std::array bpf_sockopt_fields{
+    exact_field(bpf_sockopt_field::sk, 8),
+    exact_field(bpf_sockopt_field::optval, 8),
+    exact_field(bpf_sockopt_field::optval_end, 8),
+    exact_field(bpf_sockopt_field::level, 4),
+    exact_field(bpf_sockopt_field::optname, 4),
+    exact_field(bpf_sockopt_field::optlen, 4, EbpfStructFieldPermission::read_write),
+    exact_field(bpf_sockopt_field::retval, 4),
+};
+// A getsockopt hook may also replace the result of the call.
+inline constexpr auto bpf_getsockopt_fields = select_fields(bpf_sockopt_fields, {}, {bpf_sockopt_field::retval});
+// A setsockopt hook has no result to see, and may redirect the call to another option.
+inline constexpr auto bpf_setsockopt_fields = select_fields(bpf_sockopt_fields, {u32_at(bpf_sockopt_field::retval)},
+                                                            {bpf_sockopt_field::level, bpf_sockopt_field::optname});
+inline constexpr EbpfStructDescriptor bpf_getsockopt_layout = struct_layout(sockopt_regions, bpf_getsockopt_fields);
+inline constexpr EbpfStructDescriptor bpf_setsockopt_layout = struct_layout(sockopt_regions, bpf_setsockopt_fields);
+
+// struct bpf_sysctl, sysctl_is_valid_access(): write is read only, file_pos may be set.
+inline constexpr std::array bpf_sysctl_fields{
+    narrow_field(0, 4),
+    narrow_field(4, 4, EbpfStructFieldPermission::read_write),
+};
+inline constexpr EbpfStructDescriptor bpf_sysctl_layout = struct_layout(cgroup_sysctl_regions, bpf_sysctl_fields);
 
 constexpr ebpf_ctx_descriptor_t sk_buff = {sk_skb_regions, 76, 80, 140}; // data/data_end/data_meta
 // __sk_buff outside tc: Linux rejects data_meta for these program types, and the
