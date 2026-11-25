@@ -39,6 +39,27 @@ call is therefore allowed only where those frames hold less than 256 bytes: a ch
 then uses less than 33 × 256 bytes more than the total above. With the default frame size that means the
 entry function only.
 
+### Call Frames
+
+Every function runs in a frame of its own, and the layout above is bookkeeping, not a claim about the
+machine. All frames share one axis of offsets so that one array can hold their contents, and a local call
+moves `r10` down that axis by `subprogram_stack_size`. Where a runtime really puts a callee's frame relative
+to its caller's is its own choice: back to back at some pitch in an interpreter, or a native frame per
+function with a return address in between. Nothing may therefore depend on the distance between two frames.
+
+A stack pointer records the frame it points into: `stack_frame_top` is the `stack_offset` of the top of that
+frame, the value `r10` has in the function that owns it. It is set from `r10`, kept by copies, spills and
+arithmetic, and it is what bounds the pointer:
+
+- An access must lie within the frame the pointer was derived from, `[stack_frame_top - subprogram_stack_size,
+  stack_frame_top)`. A callee may use a pointer its caller passed, within the caller's frame. It may not
+  reach the bytes above its own `r10`, which the offsets alone would place in the caller's frame, nor below
+  the bottom of the frame a passed pointer points into.
+- Arithmetic may move a pointer out of its frame and back. It never makes it a pointer into another frame.
+- Two stack pointers are compared or subtracted only if they point into the same frame.
+- A frame ends when its function returns. Every register and stack slot that may hold a pointer into it is
+  forgotten then, since the next callee is given a frame at the same offsets.
+
 ### Stack Tracking
 
 The stack is modeled using `ArrayDomain`:
@@ -110,9 +131,13 @@ void check_stack_access(Reg base, int offset, int width) {
     Interval stack_off = inv.get_interval(base.stack_offset);
     int abs_offset = stack_off.lb + offset;
     
-    // Check bounds: must be within current frame
-    require(abs_offset >= total_stack_size - subprogram_stack_size);
+    // Check bounds: within the live stack, from the bottom of the running frame up
+    require(abs_offset >= r10.stack_offset - subprogram_stack_size);
     require(abs_offset + width <= total_stack_size);
+
+    // ... and within the frame that the pointer points into (see Call Frames)
+    require(abs_offset >= base.stack_frame_top - subprogram_stack_size);
+    require(abs_offset + width <= base.stack_frame_top);
 }
 ```
 
@@ -377,8 +402,8 @@ This simplifies analysis but matches eBPF semantics.
 ### Comparing pointers
 
 "No aliasing" says that two regions do not overlap. It does not say where they lie, so a comparison of two
-pointers narrows the state only when both point into the same singleton region (context, stack or packet),
-where pointers are equal and ordered as their offsets are. Every other comparison keeps both branches:
+pointers narrows the state only when both point into the same singleton region (the context, the packet or
+one frame of the stack), where pointers are equal and ordered as their offsets are. Every other comparison keeps both branches:
 
 - Two pointers into map values (or allocated memory, sockets or kernel objects) may point into different
   objects. Equal offsets are then different addresses, and unequal offsets may be one address: the elements of

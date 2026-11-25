@@ -235,7 +235,7 @@ messages:
 test-case: legacy packet access with a pointer as index register
 
 pre: ["r6.type=ctx", "r6.ctx_offset=0",
-      "r7.type=stack", "r7.stack_offset=512"]
+      "r7.type=stack", "r7.stack_offset=512", "r7.stack_frame_top=512"]
 
 code:
   <start>: |

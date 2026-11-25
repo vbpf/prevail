@@ -57,7 +57,7 @@ post:
 ---
 test-case: stack assign immediate
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -66,13 +66,14 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...511].svalue=0
   - s[504...511].uvalue=0
 ---
 test-case: stack assign number register
 
-pre: ["r10.type=stack", "r10.stack_offset=512", "r1.type=number", "r1.svalue=0", "r1.uvalue=0"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=number", "r1.svalue=0", "r1.uvalue=0"]
 
 code:
   <start>: |
@@ -84,13 +85,14 @@ post:
   - r1.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...511].svalue=0
   - s[504...511].uvalue=0
 ---
 test-case: stack assign packet register
 
-pre: ["r10.type=stack", "r10.stack_offset=512", "r1.type=packet", "r1.packet_offset=0"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=packet", "r1.packet_offset=0"]
 
 code:
   <start>: |
@@ -103,12 +105,13 @@ post:
   - s[504...511].uvalue=r1.uvalue
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=packet
   - s[504...511].packet_offset=0
 ---
 test-case: stack extend numeric range
 
-pre: ["r10.type=stack", "r10.stack_offset=512", "s[500...507].type=number"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "s[500...507].type=number"]
 
 code:
   <start>: |
@@ -117,13 +120,14 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[500...511].type=number
   - s[504...511].svalue=0
   - s[504...511].uvalue=0
 ---
 test-case: stack narrow numeric range
 
-pre: ["r10.type=stack", "r10.stack_offset=512", "r1.type=packet", "r1.packet_offset=0", "s[500...507].type=number"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=packet", "r1.packet_offset=0", "s[500...507].type=number"]
 
 code:
   <start>: |
@@ -136,6 +140,7 @@ post:
   - s[504...511].uvalue=r1.uvalue
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[500...503].type=number
   - s[504...511].type=packet
   - s[504...511].packet_offset=0
@@ -158,7 +163,7 @@ post:
 ---
 test-case: assign register stack value
 
-pre: ["r1.type=stack", "r1.stack_offset=0"]
+pre: ["r1.type=stack", "r1.stack_offset=0", "r1.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -167,14 +172,16 @@ code:
 post:
   - r1.type=stack
   - r1.stack_offset=0
+  - r1.stack_frame_top=512
   - r2.type=stack
   - r2.stack_offset=0
+  - r2.stack_frame_top=512
   - r2.uvalue=r1.uvalue
   - r2.stack_numeric_size=r1.stack_numeric_size
 ---
 test-case: 32-bit assign register stack value
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -219,7 +226,7 @@ messages:
 ---
 test-case: assign register combination value
 
-pre: ["r1.type in {stack, shared}", "r1.shared_offset=0", "r1.shared_region_size=16", "r1.stack_offset=500", "r1.stack_numeric_size=16"]
+pre: ["r1.type in {stack, shared}", "r1.shared_offset=0", "r1.shared_region_size=16", "r1.stack_offset=500", "r1.stack_frame_top=512", "r1.stack_numeric_size=16"]
 
 code:
   <start>: |
@@ -230,10 +237,12 @@ post:
   - r1.shared_offset=0
   - r1.shared_region_size=16
   - r1.stack_offset=500
+  - r1.stack_frame_top=512
   - r1.stack_numeric_size=16
   - r2.shared_offset=0
   - r2.shared_region_size=r1.shared_region_size
   - r2.stack_offset=500
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=r1.stack_numeric_size
   - r2.type=r1.type
   - r2.uvalue=r1.uvalue
@@ -484,7 +493,7 @@ messages:
 # even a pointer to a known function.
 test-case: a helper that takes a callback is rejected
 
-pre: ["r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |

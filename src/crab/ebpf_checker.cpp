@@ -147,6 +147,19 @@ class EbpfChecker final {
         require_value(dom.state, access_ub <= ceiling, msg);
     }
 
+    // An access through a stack pointer must lie within the call frame that the pointer was derived from
+    // (see RegPack::stack_frame_top). The frames share one axis of stack_offsets, a frame apart, but that
+    // is bookkeeping: where a runtime puts a callee's frame relative to its caller's is its own choice,
+    // so the bytes just above a function's r10 are not known to be its caller's, and a pointer moved out
+    // of its frame is not a pointer into the next one.
+    void require_within_stack_frame(const RegPack& reg, const LinearExpression& lb, const LinearExpression& ub) const {
+        using namespace dsl_syntax;
+        const std::string frame_top = variable_registry.name(reg.stack_frame_top);
+        require_lower_bound(lb, reg.stack_frame_top - context.runtime().subprogram_stack_size,
+                            "Lower bound must be at least " + frame_top + " - subprogram_stack_size");
+        require_upper_bound(ub, reg.stack_frame_top, "Upper bound must be at most " + frame_top);
+    }
+
     // Map memory may be read or written only as the map lets the program (see EbpfMapAccess).
     void require_shared_access(const RegPack& reg, const AccessType access_type) const {
         using namespace dsl_syntax;
@@ -213,6 +226,11 @@ void EbpfChecker::operator()(const Comparable& s) const {
         // We must check that they belong to a singleton region:
         if (!non_number_types.is_in_group(s.r1, TS_SINGLETON_PTR) && !non_number_types.is_in_group(s.r1, TS_MAP)) {
             throw_fail("Cannot subtract pointers to non-singleton regions");
+        }
+        // Two stack pointers must be into the same frame: only then is their distance their offsets'.
+        if (non_number_types.may_have_type(s.r1, T_STACK)) {
+            require_value(dom.state, eq(reg_pack(s.r1).stack_frame_top, reg_pack(s.r2).stack_frame_top),
+                          "Cannot subtract pointers to different stack frames");
         }
         // And, to avoid wraparound errors, they must be within bounds.
         this->operator()(ValidAccess{context.runtime().max_call_stack_frames, s.r1, 0, Imm{0}, false});
@@ -445,6 +463,7 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
                                 "Lower bound must be at least r10.stack_offset - subprogram_stack_size");
             require_upper_bound(ub, LinearExpression{context.runtime().total_stack_size()},
                                 "Upper bound must be at most total_stack_size");
+            require_within_stack_frame(access_reg, lb, ub);
             Interval offset = dom.state.values.eval_interval(access_reg.stack_offset);
             if (!dom.stack->all_num_width(offset, Interval{width})) {
                 auto lb_is = offset.lb().number();
@@ -564,6 +583,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                                 "Lower bound must be at least r10.stack_offset - subprogram_stack_size");
             require_upper_bound(ub, LinearExpression{context.runtime().total_stack_size()},
                                 "Upper bound must be at most total_stack_size");
+            require_within_stack_frame(reg, lb, ub);
             // Stack reads must hit known-numeric bytes.
             if (s.access_type == AccessType::read &&
                 !dom.stack->all_num_lb_ub(dom.state.values.eval_interval(lb), dom.state.values.eval_interval(ub))) {

@@ -108,7 +108,7 @@ Each pointer type has associated numeric variables:
 |------|-------------------|
 | T_NUM | svalue, uvalue |
 | T_CTX | ctx_offset |
-| T_STACK | stack_offset, stack_numeric_size |
+| T_STACK | stack_offset, stack_numeric_size, stack_frame_top |
 | T_PACKET | packet_offset |
 | T_SHARED | shared_offset, shared_region_size, shared_access |
 | T_MAP | map_value_size |

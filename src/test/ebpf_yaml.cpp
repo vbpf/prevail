@@ -575,8 +575,10 @@ StringInvariant stack_contents_invariant(const std::vector<std::byte>& memory_by
     std::set<std::string> more = {"r1.type=stack",
                                   "r1.stack_offset=" + std::to_string(total_stack_size - memory_bytes.size()),
                                   "r1.stack_numeric_size=" + std::to_string(memory_bytes.size()),
+                                  "r1.stack_frame_top=" + std::to_string(total_stack_size),
                                   "r10.type=stack",
                                   "r10.stack_offset=" + std::to_string(total_stack_size),
+                                  "r10.stack_frame_top=" + std::to_string(total_stack_size),
                                   "s[" + std::to_string(total_stack_size - memory_bytes.size()) + "..." +
                                       std::to_string(total_stack_size - 1) + "].type=number"};
 
