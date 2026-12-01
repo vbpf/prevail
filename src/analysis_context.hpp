@@ -23,7 +23,10 @@ namespace prevail {
 ///
 /// Variable interning is handled by the global `variable_registry`: names
 /// are stable across processes and analyses, so there's no per-analysis
-/// registry to thread through here. Stack cells are owned per-`ArrayDomain`,
+/// registry to thread through here. Nor does what an earlier analysis left
+/// in the registry reach a later one: the index of a name follows the order
+/// of first use on the thread, and variables are never ordered by it
+/// (`VariableRegistry::precedes`). Stack cells are owned per-`ArrayDomain`,
 /// keeping each `EbpfDomain` a self-contained value.
 struct AnalysisContext {
     Program program;
