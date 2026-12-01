@@ -143,6 +143,10 @@ Features:
                               Maximum number of inlined local call instances (default: 256)
           --max-inlined-nodes INT:INT in [1 - 16777216]
                               Maximum number of CFG nodes added by inlining (default: 16384)
+          --max-widening-iterations INT:INT in [1 - 1048576]
+                              Maximum number of widening passes over one loop (default: 32)
+          --max-narrowing-iterations INT:INT in [1 - 1048576]
+                              Maximum number of narrowing passes over one loop (default: 32)
           --max-packet-size INT:INT in [1 - 1073741824]
                               Maximum packet offset in a pointer comparison (default: 65535)
           --max-loop-nesting-depth INT:INT in [1 - 64]

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cassert>
+#include <exception>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <set>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,11 +28,20 @@ namespace prevail {
 void ebpf_verifier_clear_thread_local_state() { ZoneDomain::clear_thread_local_state(); }
 
 namespace {
-/// Thrown when the analysis has no instruction evaluations left (RuntimeConfig::max_fixpoint_evaluations).
-/// It unwinds the nested fixpoint computations; InterleavedFwdFixpointIterator::run() catches it and
-/// rejects the program.
-struct EvaluationBudgetExhausted final : std::runtime_error {
-    using std::runtime_error::runtime_error;
+/// Thrown when a limit of RuntimeConfig ends the analysis before a fixpoint. The states computed so far are
+/// not invariants and prove nothing, so nothing more may be derived from them: the exception unwinds the
+/// nested fixpoint computations, and InterleavedFwdFixpointIterator::run() catches it and rejects the program.
+struct AnalysisGivenUp final : std::exception {
+    /// Where to keep the error: a label with a reachable state, or find_first_error() would not find it.
+    Label label;
+    VerificationError error;
+
+    AnalysisGivenUp(Label label, VerificationError error) : label(std::move(label)), error(std::move(error)) {}
+
+    [[nodiscard]]
+    const char* what() const noexcept override {
+        return error.message.c_str();
+    }
 };
 } // namespace
 
@@ -79,7 +89,12 @@ class InterleavedFwdFixpointIterator final {
 
     void transform_to_post(const Label& label, EbpfDomain pre) {
         if (_evaluations_left == 0) {
-            throw EvaluationBudgetExhausted{"instruction evaluation budget exhausted"};
+            // This is about the program as a whole, so the error names no instruction. It is kept at the entry,
+            // which is always reachable.
+            throw AnalysisGivenUp{_cfg.entry_label(),
+                                  VerificationError{"Program is too complex to analyze: its loops take more than " +
+                                                    std::to_string(context.runtime().max_fixpoint_evaluations) +
+                                                    " instruction re-evaluations (max_fixpoint_evaluations)"}};
         }
         --_evaluations_left;
 
@@ -296,7 +311,17 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
         return join_all_prevs(head);
     };
 
-    set_pre(head, _extrapolator.compute_fixpoint(initial_head_state(), propagate));
+    std::optional<EbpfDomain> invariant = _extrapolator.compute_fixpoint(initial_head_state(), propagate);
+    if (!invariant) {
+        // The state at the head was still growing when the extrapolator gave up. It had grown before, so it is
+        // not bottom, and the head is reachable.
+        VerificationError error{"Loop is too complex to analyze: its invariant is not stable after " +
+                                std::to_string(context.runtime().max_widening_iterations) +
+                                " widening iterations (max_widening_iterations)"};
+        error.where = head;
+        throw AnalysisGivenUp{head, std::move(error)};
+    }
+    set_pre(head, std::move(*invariant));
 }
 
 AnalysisResult InterleavedFwdFixpointIterator::run(const AnalysisContext& context, EbpfDomain entry_inv) {
@@ -313,17 +338,11 @@ AnalysisResult InterleavedFwdFixpointIterator::run(const AnalysisContext& contex
         for (const auto& component : analyzer._wto) {
             std::visit(analyzer, component);
         }
-    } catch (const EvaluationBudgetExhausted&) {
-        // The iteration stopped before a fixpoint, so the states it leaves are not invariants and prove
-        // nothing: the program is rejected. An error that an assertion has already raised stands, since the
-        // whole iteration would have raised it too and errors are never withdrawn; otherwise the budget is
-        // the error. It is about the program as a whole, so it names no instruction, and it is kept at the
-        // entry, which is always reachable, where find_first_error() finds it.
+    } catch (AnalysisGivenUp& given_up) {
+        // An error that an assertion has already raised stands, since the whole iteration would have raised it
+        // too and errors are never withdrawn. Otherwise the limit is the error.
         if (!result.find_first_error()) {
-            analyzer.set_error(prog.cfg().entry_label(),
-                               VerificationError{"Program is too complex to analyze: its loops take more than " +
-                                                 std::to_string(context.runtime().max_fixpoint_evaluations) +
-                                                 " instruction re-evaluations (max_fixpoint_evaluations)"});
+            analyzer.set_error(given_up.label, std::move(given_up.error));
         }
     }
     if (!result.failed) {
