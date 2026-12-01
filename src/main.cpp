@@ -104,6 +104,11 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_INLINED_CALLS_LIMIT));
 
+    app.add_option("--max-inlined-nodes", ebpf_verifier_options.runtime.max_inlined_nodes,
+                   "Maximum number of CFG nodes added by inlining (default: 16384)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_INLINED_NODES_LIMIT));
+
     app.add_option("--max-packet-size", ebpf_verifier_options.runtime.max_packet_size,
                    "Maximum packet offset in a pointer comparison (default: 65535)")
         ->group("Features")
