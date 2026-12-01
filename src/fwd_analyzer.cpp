@@ -1,5 +1,6 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <cassert>
 #include <map>
 #include <ranges>
@@ -24,6 +25,13 @@ namespace prevail {
 // operations. Call between analyses to keep peak memory down.
 void ebpf_verifier_clear_thread_local_state() { ZoneDomain::clear_thread_local_state(); }
 
+namespace {
+/// Thrown when the analysis has no instruction evaluations left (RuntimeConfig::max_fixpoint_evaluations).
+/// It unwinds the nested fixpoint computations; InterleavedFwdFixpointIterator::run() catches it and
+/// rejects the program.
+struct EvaluationBudgetExhausted final {};
+} // namespace
+
 class InterleavedFwdFixpointIterator final {
     const AnalysisContext& context;
     const Program& _prog;
@@ -34,6 +42,14 @@ class InterleavedFwdFixpointIterator final {
 
     /// Used to skip the analysis until _entry is found
     bool _skip{true};
+
+    /// How many more instruction evaluations the analysis may make. Without loops every instruction is
+    /// evaluated once. A loop is solved by evaluating its body a few times, and it is solved again, from its
+    /// entry state, on every such pass of each loop around it: the evaluations of a nest of loops multiply
+    /// with its depth. Counting them bounds the number of evaluations by the size of the program plus a
+    /// constant, whatever its shape. It does not bound the time of one evaluation, which grows with the
+    /// state the program builds.
+    size_t _evaluations_left;
 
     [[nodiscard]]
     bool has_error(const Label& node) const {
@@ -59,6 +75,11 @@ class InterleavedFwdFixpointIterator final {
     }
 
     void transform_to_post(const Label& label, EbpfDomain pre) {
+        if (_evaluations_left == 0) {
+            throw EvaluationBudgetExhausted{};
+        }
+        --_evaluations_left;
+
         const auto& ins = _prog.instruction_at(label);
 
         if (context.options.verbosity_opts.collect_instruction_deps) {
@@ -103,7 +124,11 @@ class InterleavedFwdFixpointIterator final {
 
     explicit InterleavedFwdFixpointIterator(const AnalysisContext& context, AnalysisResult& result)
         : context(context), _prog(context.program), _cfg(context.program.cfg()), _wto(context.program.cfg()),
-          result(result), _extrapolator(context, collect_loop_counters(_wto, context.runtime().check_for_termination)) {
+          result(result), _extrapolator(context, collect_loop_counters(_wto, context.runtime().check_for_termination)),
+          // One evaluation for each instruction, and the configured number for the loops to repeat (none, if
+          // the option was set below its valid range and not validated).
+          _evaluations_left(_cfg.size() +
+                            static_cast<size_t>(std::max(context.runtime().max_fixpoint_evaluations, 0))) {
         for (const auto& label : _cfg.labels()) {
             result.invariants.emplace(label, InvariantMapPair{EbpfDomain::bottom(), {}, EbpfDomain::bottom()});
         }
@@ -280,8 +305,22 @@ AnalysisResult InterleavedFwdFixpointIterator::run(const AnalysisContext& contex
             [&](const Label& label) { ebpf_domain_initialize_loop_counter(entry_inv, label, context); });
     }
     analyzer.set_pre(prog.cfg().entry_label(), std::move(entry_inv));
-    for (const auto& component : analyzer._wto) {
-        std::visit(analyzer, component);
+    try {
+        for (const auto& component : analyzer._wto) {
+            std::visit(analyzer, component);
+        }
+    } catch (const EvaluationBudgetExhausted&) {
+        // The iteration stopped before a fixpoint, so the states it leaves are not invariants and prove
+        // nothing: the program is rejected. An error that an assertion has already raised stands, since the
+        // whole iteration would have raised it too and errors are never withdrawn; otherwise the budget is
+        // the error. It is about the program as a whole, so it names no instruction, and it is kept at the
+        // entry, which is always reachable, where find_first_error() finds it.
+        if (!result.find_first_error()) {
+            analyzer.set_error(prog.cfg().entry_label(),
+                               VerificationError{"Program is too complex to analyze: its loops take more than " +
+                                                 std::to_string(context.runtime().max_fixpoint_evaluations) +
+                                                 " instruction re-evaluations (max_fixpoint_evaluations)"});
+        }
     }
     if (!result.failed) {
         analyzer.find_instruction_errors(prog);

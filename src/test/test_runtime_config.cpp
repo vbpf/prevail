@@ -14,6 +14,7 @@ TEST_CASE("RuntimeConfig defaults are accepted", "[config][runtime]") {
     CHECK(cfg.max_call_stack_frames == 8);
     CHECK(cfg.max_inlined_calls == 256);
     CHECK(cfg.max_packet_size == 0xffff);
+    CHECK(cfg.max_fixpoint_evaluations == 1'000'000);
     CHECK(cfg.total_stack_size() == 512 * 8);
 }
 
@@ -97,6 +98,25 @@ TEST_CASE("RuntimeConfig::validate rejects out-of-range max_packet_size", "[conf
     CHECK_NOTHROW(cfg.validate());
 
     cfg.max_packet_size = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_fixpoint_evaluations", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_fixpoint_evaluations = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_fixpoint_evaluations = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_fixpoint_evaluations = RuntimeConfig::MAX_FIXPOINT_EVALUATIONS_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_fixpoint_evaluations = RuntimeConfig::MAX_FIXPOINT_EVALUATIONS_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_fixpoint_evaluations = 1;
     CHECK_NOTHROW(cfg.validate());
 }
 
