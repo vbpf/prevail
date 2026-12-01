@@ -15,15 +15,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "uretprobe/readline": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "capable.bpf.o": {
@@ -4995,15 +4986,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "uretprobe/bash_readline": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "xdp_bpf_bpfel.o": {
@@ -6673,18 +6655,6 @@
                   "reason": "register type refinement is too imprecise in this control-flow pattern",
                   "status": "expected_failure"
                 }
-              }
-            },
-            "sections": {
-              "usdt": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
-              },
-              "usdt/libc.so.6:libc:setjmp": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
               }
             }
           }

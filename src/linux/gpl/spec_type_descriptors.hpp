@@ -30,6 +30,7 @@ constexpr int sock_ops_regions = 224;                   // sizeof(bpf_sock_ops):
 constexpr int sock_addr_regions = 72;                   // sizeof(bpf_sock_addr)
 constexpr int sockopt_regions = 40;                     // sizeof(bpf_sockopt)
 constexpr int sk_lookup_regions = 72;                   // sizeof(bpf_sk_lookup)
+constexpr int sk_msg_regions = 80;                      // sizeof(sk_msg_md)
 constexpr int sk_reuseport_regions = 56;                // sizeof(sk_reuseport_md)
 constexpr int cgroup_sysctl_regions = 8;                // sizeof(bpf_sysctl): 2 × u32
 // Tracing, LSM, struct_ops and raw tracepoint programs receive arguments as context:
@@ -49,15 +50,31 @@ constexpr int syscall_regions = 65535;
 // the program type does. Each table mirrors the function it names, as of Linux 6.18. Offsets are those of the
 // uapi structs in include/uapi/linux/bpf.h.
 //
-// Four shapes recur. Linux loads a field of narrow_field() whole and narrows the result, so any aligned load
+// Five shapes recur. Linux loads a field of narrow_field() whole and narrows the result, so any aligned load
 // within it is admitted, but a store only of the whole field. A narrow_at_start_field() is the same, except
 // that is_valid_access() matches it by its offset alone, so a narrow load must be at its start. An
-// exact_field() admits only an access of its whole width. A memory_field() is accessed as written.
+// exact_field() admits only an access of its whole width. A pointer_field() is an exact_field() whose load
+// runs as the load of a 64-bit pointer, so Linux admits no sign-extending load of it. A memory_field() is
+// accessed as written.
+//
+// A context that Linux does not rewrite accesses to (the pt_regs of a kprobe, a trace record, an array of
+// arguments) is memory, and has a table all the same: its is_valid_access() still says which of its bytes a
+// program may load, and that every access is aligned to its width.
 
 /// The field of four bytes at `offset`, as a range.
 constexpr EbpfFieldRange u32_at(const int offset) { return {offset, offset + 4}; }
 /// The field of eight bytes at `offset`, as a range.
 constexpr EbpfFieldRange u64_at(const int offset) { return {offset, offset + 8}; }
+
+/// A port of 16 bits, narrowed like any field, which Linux also admits a 32-bit load of at its start: the
+/// field was once 32 bits wide. The 16 bits of padding behind it are not part of it.
+constexpr EbpfStructFieldDescriptor port16_field(const int offset) {
+    return {.offset = offset,
+            .span = 2,
+            .max_access_width = 2,
+            .allow_narrow_access = true,
+            .extra_read_widths_at_start = 4};
+}
 
 // struct bpf_sock.
 namespace bpf_sock_field {
@@ -88,13 +105,8 @@ inline constexpr std::array bpf_sock_fields{
     narrow_field(bpf_sock_field::src_ip4, 4),
     array_of(narrow_field(bpf_sock_field::src_ip6, 4), 4),
     narrow_at_start_field(bpf_sock_field::src_port, 4),
-    // The field is 16 bits, and Linux also admits a 32-bit load at its start. The padding after it admits
-    // nothing else.
-    EbpfStructFieldDescriptor{.offset = bpf_sock_field::dst_port,
-                              .span = 2,
-                              .max_access_width = 2,
-                              .allow_narrow_access = true,
-                              .extra_read_widths_at_start = 4},
+    // The padding after it admits nothing.
+    port16_field(bpf_sock_field::dst_port),
     narrow_field(bpf_sock_field::dst_ip4, 4),
     array_of(narrow_field(bpf_sock_field::dst_ip6, 4), 4),
     narrow_at_start_field(bpf_sock_field::state, 4),
@@ -117,6 +129,32 @@ inline constexpr auto bpf_sock_create_fields =
                   {bpf_sock_field::bound_dev_if, bpf_sock_field::mark, bpf_sock_field::priority});
 inline constexpr EbpfStructDescriptor bpf_sock_create_layout =
     struct_layout(cgroup_sock_regions, bpf_sock_create_fields);
+
+// sock_filter_is_valid_access() for the post_bind attach points of cgroup_sock: the socket is bound, so it has
+// a source port and the source address of its family. The three fields that the hooks above may set are not
+// for these hooks, not even to load, and they may store to nothing.
+namespace bpf_sock_field {
+constexpr EbpfFieldRange bound_dev_if_range = u32_at(bound_dev_if);
+constexpr EbpfFieldRange mark_and_priority{mark, src_ip4};
+constexpr EbpfFieldRange src_ip4_range = u32_at(src_ip4);
+constexpr EbpfFieldRange src_ip6_range{src_ip6, src_port};
+} // namespace bpf_sock_field
+inline constexpr auto bpf_sock_post_bind4_fields =
+    select_fields(bpf_sock_fields, {bpf_sock_field::bound_dev_if_range, bpf_sock_field::mark_and_priority,
+                                    bpf_sock_field::src_ip6_range});
+inline constexpr auto bpf_sock_post_bind6_fields =
+    select_fields(bpf_sock_fields, {bpf_sock_field::bound_dev_if_range, bpf_sock_field::mark_and_priority,
+                                    bpf_sock_field::src_ip4_range});
+// A post_bind hook whose section name does not tell the family sees the address of neither.
+inline constexpr auto bpf_sock_post_bind_fields =
+    select_fields(bpf_sock_fields, {bpf_sock_field::bound_dev_if_range, bpf_sock_field::mark_and_priority,
+                                    bpf_sock_field::src_ip4_range, bpf_sock_field::src_ip6_range});
+inline constexpr EbpfStructDescriptor bpf_sock_post_bind4_layout =
+    struct_layout(cgroup_sock_regions, bpf_sock_post_bind4_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_post_bind6_layout =
+    struct_layout(cgroup_sock_regions, bpf_sock_post_bind6_fields);
+inline constexpr EbpfStructDescriptor bpf_sock_post_bind_layout =
+    struct_layout(cgroup_sock_regions, bpf_sock_post_bind_fields);
 
 // Context layouts: the accesses that each program type's is_valid_access() admits in Linux, which rewrites a
 // context access into an access to the kernel object behind the field at its offset.
@@ -194,8 +232,8 @@ inline constexpr std::array sk_buff_fields{
     narrow_field(sk_buff_field::hash, 4),
     narrow_field(sk_buff_field::tc_classid, 4),
     // Loads of the packet pointers run as loads of 64-bit pointers.
-    exact_field(sk_buff_field::data, 4),
-    exact_field(sk_buff_field::data_end, 4),
+    pointer_field(sk_buff_field::data, 4),
+    pointer_field(sk_buff_field::data_end, 4),
     narrow_field(sk_buff_field::napi_id, 4),
     narrow_field(sk_buff_field::family, 4),
     exact_field(sk_buff_field::remote_ip4, 4),
@@ -204,7 +242,7 @@ inline constexpr std::array sk_buff_fields{
     array_of(exact_field(sk_buff_field::local_ip6, 4), 4),
     narrow_field(sk_buff_field::remote_port, 4),
     narrow_field(sk_buff_field::local_port, 4),
-    exact_field(sk_buff_field::data_meta, 4),
+    pointer_field(sk_buff_field::data_meta, 4),
     exact_field(sk_buff_field::tstamp, 8),
     narrow_field(sk_buff_field::wire_len, 4),
     narrow_field(sk_buff_field::gso_segs, 4),
@@ -261,14 +299,201 @@ inline constexpr auto sk_skb_ctx_fields =
 inline constexpr EbpfStructDescriptor sk_skb_ctx_layout = struct_layout(sk_skb_regions, sk_skb_ctx_fields);
 
 // A program in a section whose name names no program type (linux_unknown_program_type). It is checked on an
-// __sk_buff, but it may be any of the program types above, or none of them. A store is admitted if one of them
-// admits it: every field so made writable has a store form in bpf_convert_ctx_access(), which all of them
-// share. A load is not held to any of their rules, only to the alignment that every is_valid_access()
-// requires: the context is read as the memory it is not (see docs/parity/program-types.md).
-inline constexpr auto sk_buff_unknown_ctx_fields =
-    join_fields(std::array{memory_field(0, sk_skb_regions, 8)}, sk_buff_widest_fields);
-inline constexpr EbpfStructDescriptor sk_buff_unknown_ctx_layout =
-    struct_layout(sk_skb_regions, sk_buff_unknown_ctx_fields);
+// __sk_buff, but it may be any of the program types above, or none of them. An access is admitted if one of
+// them admits it. bpf_convert_ctx_access(), which all of them share, then rewrites it the same way whichever
+// of them the program turns out to be: a store so admitted has a store form there, and a load is of the width
+// and at the offset that the rewriting of its field expects. Which fields the program really has depends on
+// its type, which stays unknown (see docs/parity/program-types.md).
+inline constexpr EbpfStructDescriptor sk_buff_unknown_ctx_layout = struct_layout(sk_skb_regions, sk_buff_widest_fields);
+
+// flow_dissector_is_valid_access(): of a struct __sk_buff, a flow dissector sees the packet pointers and the
+// pointer to the keys it fills in, and may store to nothing.
+inline constexpr std::array flow_dissector_ctx_fields{
+    pointer_field(sk_buff_field::data, 4),
+    pointer_field(sk_buff_field::data_end, 4),
+    exact_field(sk_buff_field::flow_keys, 8),
+};
+inline constexpr EbpfStructDescriptor flow_dissector_ctx_layout =
+    struct_layout(sk_skb_regions, flow_dissector_ctx_fields);
+
+// struct xdp_md, xdp_is_valid_access(): six words, each loaded whole, three of them packet pointers. Linux lets
+// a program that is offloaded to a device store to rx_queue_index, which is not known here: no store is
+// admitted.
+namespace xdp_md_field {
+constexpr int data = 0;
+constexpr int data_end = 4;
+constexpr int data_meta = 8;
+constexpr int ingress_ifindex = 12;
+constexpr int rx_queue_index = 16;
+constexpr int egress_ifindex = 20;
+} // namespace xdp_md_field
+
+inline constexpr std::array xdp_md_fields{
+    // Loads of the packet pointers run as loads of 64-bit pointers.
+    pointer_field(xdp_md_field::data, 4),
+    pointer_field(xdp_md_field::data_end, 4),
+    pointer_field(xdp_md_field::data_meta, 4),
+    // The indices of devices and of a queue are numbers.
+    exact_field(xdp_md_field::ingress_ifindex, 4),
+    exact_field(xdp_md_field::rx_queue_index, 4),
+    exact_field(xdp_md_field::egress_ifindex, 4),
+};
+// Only a program that a devmap runs when a frame is transmitted has a device that the frame leaves through.
+inline constexpr auto xdp_ctx_fields = select_fields(xdp_md_fields, {u32_at(xdp_md_field::egress_ifindex)});
+inline constexpr EbpfStructDescriptor xdp_ctx_layout = struct_layout(xdp_regions, xdp_ctx_fields);
+inline constexpr EbpfStructDescriptor xdp_devmap_ctx_layout = struct_layout(xdp_regions, xdp_md_fields);
+
+// struct sk_msg_md, sk_msg_is_valid_access(): every field is loaded whole, and none is stored to.
+namespace sk_msg_md_field {
+constexpr int data = 0;
+constexpr int data_end = 8;
+constexpr int family = 16;
+constexpr int remote_ip4 = 20;
+constexpr int local_ip4 = 24;
+constexpr int remote_ip6 = 28; // [4]
+constexpr int local_ip6 = 44;  // [4]
+constexpr int remote_port = 60;
+constexpr int local_port = 64;
+constexpr int size = 68;
+constexpr int sk = 72;
+} // namespace sk_msg_md_field
+
+inline constexpr std::array sk_msg_md_fields{
+    exact_field(sk_msg_md_field::data, 8),
+    exact_field(sk_msg_md_field::data_end, 8),
+    exact_field(sk_msg_md_field::family, 4),
+    exact_field(sk_msg_md_field::remote_ip4, 4),
+    exact_field(sk_msg_md_field::local_ip4, 4),
+    array_of(exact_field(sk_msg_md_field::remote_ip6, 4), 4),
+    array_of(exact_field(sk_msg_md_field::local_ip6, 4), 4),
+    exact_field(sk_msg_md_field::remote_port, 4),
+    exact_field(sk_msg_md_field::local_port, 4),
+    exact_field(sk_msg_md_field::size, 4),
+    exact_field(sk_msg_md_field::sk, 8),
+};
+inline constexpr EbpfStructDescriptor sk_msg_md_layout = struct_layout(sk_msg_regions, sk_msg_md_fields);
+
+// struct bpf_sk_lookup, sk_lookup_is_valid_access(): read only, and narrowed anywhere but in sk.
+namespace bpf_sk_lookup_field {
+constexpr int sk = 0; // in a union with a 64-bit cookie
+constexpr int family = 8;
+constexpr int protocol = 12;
+constexpr int remote_ip4 = 16;
+constexpr int remote_ip6 = 20;  // [4]
+constexpr int remote_port = 36; // __be16, followed by 16 bits of padding
+constexpr int local_ip4 = 40;
+constexpr int local_ip6 = 44; // [4]
+constexpr int local_port = 60;
+constexpr int ingress_ifindex = 64;
+} // namespace bpf_sk_lookup_field
+
+inline constexpr std::array bpf_sk_lookup_fields{
+    exact_field(bpf_sk_lookup_field::sk, 8),
+    narrow_field(bpf_sk_lookup_field::family, 4),
+    narrow_field(bpf_sk_lookup_field::protocol, 4),
+    narrow_field(bpf_sk_lookup_field::remote_ip4, 4),
+    array_of(narrow_field(bpf_sk_lookup_field::remote_ip6, 4), 4),
+    port16_field(bpf_sk_lookup_field::remote_port),
+    // Here Linux admits loads of the padding too, narrowed within its 16 bits: they yield zero.
+    narrow_field(bpf_sk_lookup_field::remote_port + 2, 2),
+    narrow_field(bpf_sk_lookup_field::local_ip4, 4),
+    array_of(narrow_field(bpf_sk_lookup_field::local_ip6, 4), 4),
+    narrow_field(bpf_sk_lookup_field::local_port, 4),
+    narrow_field(bpf_sk_lookup_field::ingress_ifindex, 4),
+};
+inline constexpr EbpfStructDescriptor bpf_sk_lookup_layout = struct_layout(sk_lookup_regions, bpf_sk_lookup_fields);
+
+// struct sk_reuseport_md, sk_reuseport_is_valid_access(): read only.
+namespace sk_reuseport_md_field {
+constexpr int data = 0;
+constexpr int data_end = 8;
+constexpr int len = 16;
+constexpr int eth_protocol = 20;
+constexpr int ip_protocol = 24;
+constexpr int bind_inany = 28;
+constexpr int hash = 32; // followed by 32 bits of padding
+constexpr int sk = 40;
+constexpr int migrating_sk = 48;
+} // namespace sk_reuseport_md_field
+
+inline constexpr std::array sk_reuseport_md_fields{
+    exact_field(sk_reuseport_md_field::data, 8),
+    exact_field(sk_reuseport_md_field::data_end, 8),
+    narrow_field(sk_reuseport_md_field::len, 4),
+    // Narrowed to no less than the 16 bits of the field behind it: the whole word, or either half.
+    exact_field(sk_reuseport_md_field::eth_protocol, 4),
+    array_of(exact_field(sk_reuseport_md_field::eth_protocol, 2), 2),
+    narrow_field(sk_reuseport_md_field::ip_protocol, 4),
+    narrow_field(sk_reuseport_md_field::bind_inany, 4),
+    exact_field(sk_reuseport_md_field::hash, 4),
+    exact_field(sk_reuseport_md_field::sk, 8),
+    exact_field(sk_reuseport_md_field::migrating_sk, 8),
+};
+inline constexpr EbpfStructDescriptor sk_reuseport_md_layout =
+    struct_layout(sk_reuseport_regions, sk_reuseport_md_fields);
+
+// struct bpf_cgroup_dev_ctx, cgroup_dev_is_valid_access(): read only. access_type is narrowed; major and minor
+// are loaded whole.
+inline constexpr std::array bpf_cgroup_dev_ctx_fields{
+    narrow_field(0, 4),
+    exact_field(4, 4),
+    exact_field(8, 4),
+};
+inline constexpr EbpfStructDescriptor bpf_cgroup_dev_ctx_layout =
+    struct_layout(cgroup_dev_regions, bpf_cgroup_dev_ctx_fields);
+
+// lirc_mode2_is_valid_access(): the context is one sample, a u32, loaded whole.
+inline constexpr std::array lirc_mode2_ctx_fields{exact_field(0, 4)};
+inline constexpr EbpfStructDescriptor lirc_mode2_ctx_layout = struct_layout(lirc_mode2_regions, lirc_mode2_ctx_fields);
+
+// struct bpf_nf_ctx, nf_is_valid_access(): the pointers to the hook state and to the sk_buff, loaded whole.
+inline constexpr std::array bpf_nf_ctx_fields{exact_field(0, 8), exact_field(8, 8)};
+inline constexpr EbpfStructDescriptor bpf_nf_ctx_layout = struct_layout(netfilter_regions, bpf_nf_ctx_fields);
+
+// The contexts below are memory: Linux runs an access to one as written. What their is_valid_access() adds to
+// the bounds is the alignment of every access to its width, and for some the bytes that may be loaded.
+
+// kprobe_prog_is_valid_access(): the context is the pt_regs of the probed code.
+inline constexpr std::array pt_regs_ctx_fields{memory_field(0, kprobe_regions, 8)};
+inline constexpr EbpfStructDescriptor pt_regs_ctx_layout = struct_layout(kprobe_regions, pt_regs_ctx_fields);
+
+// tp_prog_is_valid_access(): the record of a trace event. Its first word is a pointer that the kernel keeps
+// there for itself, and that the program may not load.
+inline constexpr std::array tracepoint_ctx_fields{memory_field(8, tracepoint_regions - 8, 8)};
+inline constexpr EbpfStructDescriptor tracepoint_ctx_layout = struct_layout(tracepoint_regions, tracepoint_ctx_fields);
+
+// bpf_tracing_ctx_access(), for raw_tracepoint: the arguments of the tracepoint, an array of u64.
+inline constexpr std::array raw_tracepoint_ctx_fields{memory_field(0, tracing_regions, 8)};
+inline constexpr EbpfStructDescriptor raw_tracepoint_ctx_layout =
+    struct_layout(tracing_regions, raw_tracepoint_ctx_fields);
+
+// raw_tp_writable_prog_is_valid_access(): the same, but the first argument is the pointer to the buffer that
+// the program may write, and a load at its start must be of all of it. Linux still admits narrow loads of its
+// other seven bytes, which are bytes of that pointer; they are not admitted here.
+inline constexpr std::array raw_tracepoint_writable_ctx_fields{
+    exact_field(0, 8),
+    memory_field(8, tracing_regions - 8, 8),
+};
+inline constexpr EbpfStructDescriptor raw_tracepoint_writable_ctx_layout =
+    struct_layout(tracing_regions, raw_tracepoint_writable_ctx_fields);
+
+// bpf_tracing_btf_ctx_access() and btf_ctx_access(), for the program types whose context is the arguments of
+// a function with a BTF prototype (tracing, lsm, struct_ops): an array of u64, one argument to a word, and
+// behind the arguments the result of the function where the program sees one. A load must be at the start of
+// a word. It may be narrower than the word if the argument is a number and not a pointer. Which of the two an
+// argument is, and how many arguments there are, is in the prototype, which is not known here: the narrow
+// load is admitted for every word. It runs as written, and a pointer loads as a number whatever the width.
+inline constexpr std::array btf_args_ctx_fields{array_of(narrow_at_start_field(0, 8), tracing_regions / 8)};
+inline constexpr EbpfStructDescriptor btf_args_ctx_layout = struct_layout(tracing_regions, btf_args_ctx_fields);
+
+// syscall_prog_is_valid_access(): a buffer of the caller's, which the program may also store to.
+inline constexpr std::array syscall_ctx_fields{
+    memory_field(0, syscall_regions, 8, EbpfStructFieldPermission::read_write)};
+inline constexpr EbpfStructDescriptor syscall_ctx_layout = struct_layout(syscall_regions, syscall_ctx_fields);
+
+// A program type whose context is not known (ext, which takes the place of a function of another program) or
+// that has none: no access is admitted.
+inline constexpr EbpfStructDescriptor no_ctx_layout{.size = 0};
 
 // struct bpf_sock_addr.
 namespace bpf_sock_addr_field {
@@ -411,7 +636,8 @@ constexpr ebpf_ctx_descriptor_t sk_buff = {sk_skb_regions, 76, 80, 140}; // data
 // as a packet pointer.
 constexpr ebpf_ctx_descriptor_t sk_buff_no_meta = {sk_skb_regions, 76, 80, -1};
 constexpr ebpf_ctx_descriptor_t xdp_md = {xdp_regions, 0, 4, 8}; // data/data_end/data_meta
-constexpr ebpf_ctx_descriptor_t sk_msg_md = {80, 0, 8, -1};      // sizeof(sk_msg_md), data/data_end
+// data/data_end
+constexpr ebpf_ctx_descriptor_t sk_msg_md = {sk_msg_regions, 0, 8, -1};
 constexpr ebpf_ctx_descriptor_t unspec_descr = {0, -1, -1, -1};
 // Four kinds of context are arrays of u64 of this one size. They differ in what lies around the array, and so in
 // the helpers that may be handed the context. A helper names the context it works on by the address of the
