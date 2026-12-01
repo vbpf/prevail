@@ -141,6 +141,8 @@ Features:
                               Maximum number of nested function calls (default: 8)
           --max-inlined-calls INT:INT in [1 - 1048576]
                               Maximum number of inlined local call instances (default: 256)
+          --max-inlined-nodes INT:INT in [1 - 16777216]
+                              Maximum number of CFG nodes added by inlining (default: 16384)
           --max-packet-size INT:INT in [1 - 1073741824]
                               Maximum packet offset in a pointer comparison (default: 65535)
           --include_groups GROUPS:{atomic32,atomic64,base32,base64,callx,divmul32,divmul64,packet}
