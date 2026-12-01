@@ -407,6 +407,96 @@ TEST_CASE("pass_inline_local_calls bounds the number of inlined call instances",
                         Catch::Matchers::ContainsSubstring("too many inlined local calls"));
 }
 
+// Each call instance clones its whole callee, so the number of instances does not bound the size of the
+// inlined program. The nodes that inlining adds are counted on their own.
+TEST_CASE("pass_inline_local_calls bounds the number of nodes that inlining adds", "[passes]") {
+    const ProgramInfo info = default_info();
+    const Instruction set_r0 = Bin{.op = Bin::Op::MOV, .dst = Reg{0}, .v = Imm{0}, .is64 = true};
+    // The sequence inlines exactly `nodes` nodes: it builds with that limit and not with one less.
+    const auto inlines_exactly = [&](const InstructionSeq& seq, const int nodes) {
+        VerifierOptions options;
+        // With 64-byte frames, so that a caller's frame is small enough to stay under a tail call.
+        options.runtime.subprogram_stack_size = 64;
+        options.runtime.max_inlined_nodes = nodes;
+        REQUIRE_NOTHROW(Program::from_sequence(seq, info, options));
+        options.runtime.max_inlined_nodes = nodes - 1;
+        REQUIRE_THROWS_WITH(Program::from_sequence(seq, info, options),
+                            Catch::Matchers::ContainsSubstring("too many CFG nodes inlined by local calls"));
+    };
+
+    SECTION("every instance clones its whole callee") {
+        InstructionSeq seq;
+        seq.push_back(at(0, CallLocal{.target = Label{3}}));
+        seq.push_back(at(1, CallLocal{.target = Label{3}}));
+        seq.push_back(at(2, Exit{}));
+        seq.push_back(at(3, set_r0));
+        seq.push_back(at(4, Exit{}));
+        inlines_exactly(seq, 4);
+    }
+    SECTION("a call that is never executed is inlined all the same") {
+        InstructionSeq seq;
+        seq.push_back(at(0, Exit{}));
+        seq.push_back(at(1, CallLocal{.target = Label{3}}));
+        seq.push_back(at(2, Exit{}));
+        seq.push_back(at(3, set_r0));
+        seq.push_back(at(4, Exit{}));
+        inlines_exactly(seq, 2);
+    }
+    SECTION("a conditional jump is three nodes: the jump and an assumption for each way out") {
+        InstructionSeq seq;
+        seq.push_back(at(0, CallLocal{.target = Label{2}}));
+        seq.push_back(at(1, Exit{}));
+        seq.push_back(at(
+            2, Jmp{.cond = Condition{.op = Condition::Op::EQ, .left = Reg{1}, .right = Imm{0}}, .target = Label{4}}));
+        seq.push_back(at(3, set_r0));
+        seq.push_back(at(4, Exit{}));
+        inlines_exactly(seq, 5);
+    }
+    SECTION("a nested call is cloned with every instance of its caller") {
+        InstructionSeq seq;
+        seq.push_back(at(0, CallLocal{.target = Label{3}}));
+        seq.push_back(at(1, CallLocal{.target = Label{3}}));
+        seq.push_back(at(2, Exit{}));
+        seq.push_back(at(3, CallLocal{.target = Label{5}}));
+        seq.push_back(at(4, Exit{}));
+        seq.push_back(at(5, Exit{}));
+        // Two instances of the two-instruction <3>, each with its own instance of <5>, and the instance
+        // of <5> that belongs to <3> as written.
+        inlines_exactly(seq, 2 * (2 + 1) + 1);
+    }
+    SECTION("the exit that a cloned tail call site gets is a node too") {
+        InstructionSeq seq;
+        seq.push_back(at(0, CallLocal{.target = Label{2}}));
+        seq.push_back(at(1, Exit{}));
+        seq.push_back(at(2, Call{.func = 12})); // bpf_tail_call
+        seq.push_back(at(3, set_r0));
+        seq.push_back(at(4, Exit{}));
+        inlines_exactly(seq, 3 + 1);
+    }
+    SECTION("the default admits the most calls of a callee that fills it, and not one instruction more") {
+        const RuntimeConfig defaults{};
+        // Each of the max_inlined_calls instances clones `callee_size` nodes.
+        const auto calls_of = [&](const int callee_size) {
+            InstructionSeq seq;
+            int pc = 0;
+            for (; pc < defaults.max_inlined_calls; pc++) {
+                seq.push_back(at(pc, CallLocal{.target = Label{defaults.max_inlined_calls + 1}}));
+            }
+            seq.push_back(at(pc++, Exit{}));
+            for (int i = 0; i < callee_size - 1; i++) {
+                seq.push_back(at(pc++, set_r0));
+            }
+            seq.push_back(at(pc, Exit{}));
+            return seq;
+        };
+        REQUIRE(defaults.max_inlined_nodes % defaults.max_inlined_calls == 0);
+        const int filling = defaults.max_inlined_nodes / defaults.max_inlined_calls;
+        REQUIRE_NOTHROW(Program::from_sequence(calls_of(filling), info, {}));
+        REQUIRE_THROWS_WITH(Program::from_sequence(calls_of(filling + 1), info, {}),
+                            Catch::Matchers::ContainsSubstring("too many CFG nodes inlined by local calls"));
+    }
+}
+
 TEST_CASE("AnalysisResult reports maximum nested BPF-to-BPF call depth", "[passes][stats]") {
     const ProgramInfo info = default_info();
 

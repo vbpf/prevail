@@ -35,6 +35,9 @@ struct CfgBuilder final {
     // Number of local call instances inlined so far, checked against max_inlined_calls.
     int inlined_calls = 0;
 
+    // Number of CFG nodes that inlining has added so far, checked against max_inlined_nodes.
+    int inlined_nodes = 0;
+
     // TODO: ins should be inserted elsewhere
     void insert_after(const Label& prev_label, const Label& new_label, const Instruction& ins) {
         if (prev_label == new_label) {
@@ -395,13 +398,21 @@ static void add_cfg_nodes(CfgBuilder& builder, const Cfg& original_cfg, const La
     if (stack_frame_depth > runtime.max_call_stack_frames) {
         throw InvalidControlFlow{"too many call stack frames"};
     }
-    // The depth bound alone does not bound the size of the inlined program: a chain
-    // of callees that each call the next k times clones the innermost one k^depth
-    // times. Bound the number of call instances so the CFG stays at most
-    // max_inlined_calls times the program size.
+    // The depth bound alone does not bound the number of call instances: a chain of
+    // callees that each call the next k times clones the innermost one k^depth times.
     if (++builder.inlined_calls > runtime.max_inlined_calls) {
         throw InvalidControlFlow{"too many inlined local calls"};
     }
+    // Nor does the number of instances bound the size of the inlined program: each
+    // instance clones its whole callee, which can be most of the program. Every node
+    // that inlining adds is inserted through this function, so the graph never holds
+    // more than max_inlined_nodes of them, whether or not the calls can be reached.
+    const auto insert_inlined = [&](const Label& label, const Instruction& ins) {
+        if (++builder.inlined_nodes > runtime.max_inlined_nodes) {
+            throw InvalidControlFlow{"too many CFG nodes inlined by local calls"};
+        }
+        builder.insert(label, ins);
+    };
     active_call_sites.insert(caller_label.from);
 
     bool first = true;
@@ -436,7 +447,7 @@ static void add_cfg_nodes(CfgBuilder& builder, const Cfg& original_cfg, const La
         if (const auto pexit = std::get_if<Exit>(&inst)) {
             pexit->stack_frame_prefix = label.stack_frame_prefix;
         }
-        builder.insert(label, inst);
+        insert_inlined(label, inst);
 
         if (first) {
             // Add an edge from the caller to the new block.
@@ -479,7 +490,7 @@ static void add_cfg_nodes(CfgBuilder& builder, const Cfg& original_cfg, const La
             // like an Exit would and sets r0 to the target's return value. The call itself, as a
             // packet-reallocating helper, forgets packet pointers that the target may have invalidated.
             const Label tail_exit_label{label.from, exit_to_label.from, stack_frame_prefix};
-            builder.insert(tail_exit_label, Exit{.stack_frame_prefix = stack_frame_prefix, .after_tail_call = true});
+            insert_inlined(tail_exit_label, Exit{.stack_frame_prefix = stack_frame_prefix, .after_tail_call = true});
             builder.add_child(label, tail_exit_label);
             builder.add_child(tail_exit_label, exit_to_label);
         }
@@ -695,13 +706,14 @@ static void pass_connect_edges(CfgBuilder& builder, const InstructionSeq& insts,
 }
 
 // Pass: InlineLocalCalls
-// Reads    : instruction sequence, max_call_stack_frames and max_inlined_calls bounds.
+// Reads    : instruction sequence, max_call_stack_frames, max_inlined_calls and
+//            max_inlined_nodes bounds.
 // Writes   : for every CallLocal in the sequence, clones the callee region into the CFG
 //            under a unique stack-frame prefix. Recurses into nested calls. Every cloned
 //            tail-call site also gets a synthetic Exit back to the caller, for the case
 //            where the tail call succeeds.
-// Throws   : InvalidControlFlow on illegal recursion or exceeding the call-stack frame or
-//            inlined-call bound.
+// Throws   : InvalidControlFlow on illegal recursion or exceeding the call-stack frame,
+//            inlined-call or inlined-node bound.
 // Invariant: pass_connect_edges has been applied -- inlining walks the children it connected,
 //            as they were before this pass, so the result does not depend on the order in
 //            which call sites are expanded. Restricted to callees that are reachable after
