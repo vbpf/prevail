@@ -133,6 +133,19 @@ void inline_function(Label call_site, Label target) {
 }
 ```
 
+Inlining copies code, so three limits keep the inlined program small. Each is a `RuntimeConfig` field and
+a command-line option, and a program is rejected as soon as it passes one, before the graph grows beyond it:
+
+| Limit | Default | Bounds |
+|---|---|---|
+| `max_call_stack_frames` | 8 | how deep calls nest |
+| `max_inlined_calls` | 256 | how many call instances are inlined; a chain of functions that each call the next several times would otherwise multiply with the depth |
+| `max_inlined_nodes` | 16384 | how many CFG nodes inlining adds; an instance clones its whole callee, so the instances alone leave the graph at up to 256 times the program's size |
+
+Every call in the instruction sequence is inlined, whether or not it can be reached, and counts toward the
+limits. A node is not an instruction: a conditional jump is three nodes (the jump and an `Assume` for each
+way out), and a cloned tail-call site gets one more (below).
+
 A successful tail call replaces only the current frame, so the target program's exit returns to the
 subprogram's caller. Each inlined tail-call site therefore gets a second successor next to its fall-through:
 a synthetic `Exit` for the inlined frame that leads to the instruction after the call. That `Exit` is marked
