@@ -267,7 +267,17 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
         return join_all_prevs(head);
     };
 
-    set_pre(head, _extrapolator.compute_fixpoint(initial_head_state(), propagate));
+    if (auto invariant = _extrapolator.compute_fixpoint(initial_head_state(), propagate)) {
+        set_pre(head, std::move(*invariant));
+    } else if (!has_error(head)) {
+        // The state at the head was still growing when the extrapolator gave up. The states of this loop,
+        // and of whatever follows it, are therefore not invariants and prove nothing: the program is
+        // rejected. (If the head already has an error, the program is rejected for that.)
+        VerificationError error{"Loop is too complex to analyze: its invariant is not stable after " +
+                                std::to_string(Extrapolator::max_ascending_iterations) + " widening iterations"};
+        error.where = head;
+        set_error(head, std::move(error));
+    }
 }
 
 AnalysisResult InterleavedFwdFixpointIterator::run(const AnalysisContext& context, EbpfDomain entry_inv) {

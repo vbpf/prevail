@@ -282,7 +282,7 @@ The analysis is guaranteed to terminate because:
 
 1. **Finite height or widening**: Abstract domains have finite ascending chains, or widening enforces termination for infinite-height domains
 2. **Widening**: Jumps to stable approximations after bounded iterations
-3. **Iteration limit**: Maximum 2M narrowing iterations (safety bound, needed because narrowing doesn't guarantee termination)
+3. **Iteration limits**: The ascending and the descending sequence of a loop take at most 32 steps each. Widening bounds how often one constraint changes, not how many steps pass before the last constraint changes for the first time: a loop that hands a value from each stack cell to the next changes one more cell per step, for as many cells as the program has written. A loop whose invariant is still growing after 32 widening steps is rejected (`Loop is too complex to analyze`), because none of the states reached is an invariant. A descending sequence simply stops after 32 refinements: each of its states is an invariant, so stopping costs precision only. The loops of the sample programs need at most 5 and 2 steps
 
 ## Example Analysis
 
