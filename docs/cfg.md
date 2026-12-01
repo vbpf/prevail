@@ -298,6 +298,10 @@ A program that needs more is rejected with `Program is too complex to analyze`, 
 have not reached a fixpoint prove nothing. The count bounds the number of evaluations, not their
 time: one evaluation costs more the more registers and stack cells the program's state tracks.
 
+One loop is given up earlier, when its state is still growing after `max_widening_iterations` passes
+(see [Convergence Guarantees](abstract-interpretation.md#convergence-guarantees)). Either limit ends
+the whole analysis at once. Unless an assertion has already failed, the limit is the reported error.
+
 ### Iteration with WTO
 
 The fixpoint iterator uses WTO:
