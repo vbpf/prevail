@@ -151,6 +151,9 @@ Features:
           --max-map-fd-range INT:INT in [1 - 65536]
                               Maximum number of maps a map register may range over (default:
                               32)
+          --max-fixpoint-evaluations INT:INT in [1 - 1073741824]
+                              Maximum number of instruction re-evaluations spent on loops
+                              (default: 1000000)
           --include_groups GROUPS:{atomic32,atomic64,base32,base64,callx,divmul32,divmul64,packet}
                               Include conformance groups
           --exclude_groups GROUPS:{atomic32,atomic64,base32,base64,callx,divmul32,divmul64,packet}

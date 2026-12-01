@@ -167,6 +167,10 @@ class Wto final {
     // Bounding the depth where cycles are created (RuntimeConfig::max_loop_nesting_depth, at most
     // RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT) keeps a crafted CFG from overflowing the C++
     // stack in any of them.
+    // The default rejects little that could be analyzed in practice: the fixpoint iterator runs the
+    // body of a cycle several times unless the state at its head is stable from the start, and each
+    // run solves the cycles nested in it again, so the work on a nest grows geometrically with its
+    // depth (see RuntimeConfig::max_fixpoint_evaluations).
     //
     // Throws RuntimeInputError if the cycles of cfg nest deeper than max_nesting_depth.
     Wto(const Cfg& cfg, int max_nesting_depth);
