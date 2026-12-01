@@ -247,6 +247,7 @@ RegPack VariableRegistry::reg_pack(const int i) const {
         .shared_region_size = reg(DataKind::shared_region_sizes, i),
         .shared_access = reg(DataKind::shared_accesses, i),
         .stack_numeric_size = reg(DataKind::stack_numeric_sizes, i),
+        .stack_frame_top = reg(DataKind::stack_frame_tops, i),
         .socket_offset = reg(DataKind::socket_offsets, i),
         .btf_id_offset = reg(DataKind::btf_id_offsets, i),
         .alloc_mem_offset = reg(DataKind::alloc_mem_offsets, i),

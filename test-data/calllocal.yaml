@@ -392,7 +392,7 @@ options: ["stack_size=64"]
 # tail call fails. The store must be checked against both.
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -464,7 +464,7 @@ options: ["stack_size=64"]
 # The caller's stack slot is written by <sub> only if the tail call fails.
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -630,7 +630,7 @@ messages:
 ---
 test-case: call local with stack
 
-pre: ["r10.type=stack", "r10.stack_offset=1536",
+pre: ["r10.type=stack", "r10.stack_offset=1536", "r10.stack_frame_top=1536",
       "s[1535...1535].type=number", "s[1535...1535].svalue=1", "s[1535...1535].uvalue=1"]
 
 code:
@@ -659,6 +659,7 @@ post:
   - r1.uvalue=1
   - r10.type=stack
   - r10.stack_offset=1536
+  - r10.stack_frame_top=1536
   - s[1535].type=number
   - s[1535].svalue=1
   - s[1535].uvalue=1
@@ -846,7 +847,7 @@ test-case: pointer reloaded from the callee frame below numeric caller bytes is 
 # width against stack_numeric_size without the offset typed the reloaded ctx
 # pointer as a number, and the program was accepted (accept-unsafe).
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -875,7 +876,7 @@ test-case: callee placed before its caller keeps its frame across a nested call
 # (svalue=1) instead of g's. With a pointer spilled there by main, the store
 # through it was accepted (accept-unsafe).
 
-pre: ["r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -899,6 +900,7 @@ post:
   - r0.uvalue=2
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - s[4088...4095].type=number
   - s[4088...4095].svalue=1
   - s[4088...4095].uvalue=1
@@ -942,14 +944,14 @@ post: []
 messages:
   - "0/1: illegal recursion"
 ---
-test-case: pointer into a returned frame does not make the next callee's frame numeric
+test-case: pointer into a returned frame is forgotten
 
-# stack_numeric_size caches how many bytes starting at a stack pointer are numeric. <first> returns a pointer
-# into its own frame with stack_numeric_size=8. That frame is forgotten at <first>'s exit, and <second> runs at
-# the same offsets, so the pointer is in bounds there. The cached size must be forgotten with the frame;
-# otherwise <second> reads 8 bytes it never wrote as a number.
+# <first> returns a pointer into its own frame. That frame ends at <first>'s exit, and <second> is given a
+# frame at the same offsets, which need not lie where the old one did. The pointer is forgotten with the
+# frame; otherwise it would pass for a pointer into the frame of <second>, with 8 numeric bytes that
+# <second> never wrote.
 
-pre: ["r10.type=stack", "r10.stack_offset=1536"]
+pre: ["r10.type=stack", "r10.stack_offset=1536", "r10.stack_frame_top=1536"]
 
 code:
   <start>: |
@@ -970,14 +972,13 @@ post:
   - "_|_"
 
 messages:
-  - "2/8: Stack content is not numeric (valid_access(r1.offset, width=8) for read)"
+  - "2/8: Invalid type (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 ---
-test-case: saved pointer into a returned frame does not make the next callee's frame numeric
+test-case: saved pointer into a returned frame is forgotten
 
-# As above, but the pointer waits in r6 while <writer> makes the bytes it points to numeric, which updates the
-# stack_numeric_size of the saved r6. It must be forgotten again at <writer>'s exit.
+# As above, but the pointer would wait in r6 while <writer> makes the bytes at its offsets numeric.
 
-pre: ["r10.type=stack", "r10.stack_offset=1536"]
+pre: ["r10.type=stack", "r10.stack_offset=1536", "r10.stack_frame_top=1536"]
 
 code:
   <start>: |
@@ -1002,14 +1003,14 @@ post:
   - "_|_"
 
 messages:
-  - "4/11: Stack content is not numeric (valid_access(r1.offset, width=8) for read)"
+  - "4/11: Invalid type (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 ---
 test-case: pointer into a live frame keeps its numeric size across a call
 
 # After the join no byte is numeric on both paths, so the size of r6 cannot be recomputed from the stack.
 # It describes the caller's frame only and must survive the callee's exit.
 
-pre: ["r10.type=stack", "r10.stack_offset=1536", "r1.type=number"]
+pre: ["r10.type=stack", "r10.stack_offset=1536", "r10.stack_frame_top=1536", "r1.type=number"]
 
 code:
   <start>: |
@@ -1033,6 +1034,249 @@ post:
   - r0.type=number
   - r6.type=stack
   - r6.stack_offset=[1520, 1528]
+  - r6.stack_frame_top=1536
   - r6.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=1536
+  - r10.stack_frame_top=1536
+---
+test-case: store above r10 in a subprogram
+
+# The bytes above a function's r10 are not its frame. Where the frames of its callers lie is the runtime's
+# choice: with a native frame per function these bytes hold the return address (ANT-2026-PRMHIRJN).
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    r1 = 0
+    *(u64 *)(r10 + 8) = r1
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "0/4: Upper bound must be at most r10.stack_frame_top (valid_access(r10.offset+8, width=8) for write)"
+---
+test-case: store above the frame through a copy of r10
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    r1 = r10
+    r1 += 8
+    r2 = 0
+    *(u64 *)(r1 + 0) = r2
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "0/6: Upper bound must be at most r1.stack_frame_top (valid_access(r1.offset, width=8) for write)"
+---
+test-case: load above r10 in a subprogram
+
+# The caller wrote these bytes, but the callee's r10 does not reach them.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 512) = 0
+    *(u64 *)(r10 - 504) = 0
+    call <sub>
+    exit
+  <sub>: |
+    r0 = *(u64 *)(r10 + 8)
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "2/4: Upper bound must be at most r10.stack_frame_top (valid_access(r10.offset+8, width=8) for read)"
+---
+test-case: store below the caller's frame through a pointer the caller passed
+
+# r1 points to the lowest byte of the caller's frame. Eight bytes below it is not the caller's frame, and
+# not the callee's either, although the offsets are those of the callee's top slot.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r1 = r10
+    r1 += -512
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    r2 = 0
+    *(u64 *)(r1 - 8) = r2
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "2/6: Lower bound must be at least r1.stack_frame_top - subprogram_stack_size (valid_access(r1.offset-8, width=8) for write)"
+---
+test-case: distance between pointers into two frames is not known
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r1 = r10
+    r1 += -4
+    call <sub>
+    exit
+  <sub>: |
+    r0 = r10
+    r0 -= r1
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "2/5: Cannot subtract pointers to different stack frames (r1.type == number or r0.type == r1.type in {ctx, stack, packet})"
+---
+test-case: pointers into two frames are not compared
+
+# The caller's lowest byte and the callee's r10 have the same stack_offset, but they are the same address
+# only if the runtime puts the frames back to back.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r1 = r10
+    r1 += -512
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    if r10 == r1 goto <out>
+    r0 = 1
+  <out>: |
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "2/5: Cannot subtract pointers to different stack frames (r10.type == r1.type in {ctx, stack, packet})"
+---
+test-case: pointer into the callee's frame spilled into the caller's frame is forgotten
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r1 = r10
+    r1 += -8
+    call <sub>
+    r2 = *(u64 *)(r10 - 8)
+    r0 = *(u64 *)(r2 + 0)
+    exit
+  <sub>: |
+    *(u64 *)(r10 - 8) = 0
+    r2 = r10
+    r2 += -8
+    *(u64 *)(r1 + 0) = r2
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "4: Invalid type (r2.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+---
+test-case: callee uses the lowest byte of a full caller frame
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r1 = r10
+    r1 += -512
+    call <sub>
+    r0 = *(u64 *)(r10 - 512)
+    exit
+  <sub>: |
+    r2 = 7
+    *(u64 *)(r1 + 0) = r2
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=7
+  - r0.uvalue=7
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
+  - s[3584...3591].type=number
+  - s[3584...3591].svalue=7
+  - s[3584...3591].uvalue=7
+---
+test-case: stack pointer may leave its frame and return
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    r1 = r10
+    r1 += 8
+    r1 += -16
+    r2 = 0
+    *(u64 *)(r1 + 0) = r2
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
+---
+test-case: map key above r10 in a subprogram
+
+# The key is the caller's top slot by its offsets, but a helper is handed the address r10 + 504.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
+      "r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = 0
+    call <sub>
+    r0 = 0
+    exit
+  <sub>: |
+    r2 = r10
+    r2 += 504
+    call 1; bpf_map_lookup_elem
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "1/6: Upper bound must be at most r2.stack_frame_top (within(r2:key_size(r1)))"

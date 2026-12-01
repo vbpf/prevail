@@ -120,6 +120,7 @@ options:
 pre:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...504].type=number
   - s[504...504].svalue=120
   - s[504...504].uvalue=120
@@ -141,6 +142,7 @@ code:
 post:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...507].type=number
   - s[504].svalue=120
   - s[504].uvalue=120

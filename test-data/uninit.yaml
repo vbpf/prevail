@@ -484,6 +484,7 @@ test-case: Read uninitialized stack range - aligned
 pre:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 
 code:
   <start>: |
@@ -491,6 +492,7 @@ code:
 
 post:
   - "r10.stack_offset=512"
+  - "r10.stack_frame_top=512"
   - "r10.type=stack"
 
 messages: []
@@ -501,6 +503,7 @@ test-case: Read uninitialized stack range - aligned
 pre:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 
 code:
   <start>: |
@@ -508,6 +511,7 @@ code:
 
 post:
   - "r10.stack_offset=512"
+  - "r10.stack_frame_top=512"
   - "r10.type=stack"
 
 messages: []
@@ -517,6 +521,7 @@ test-case: Read uninitialized stack range - unaligned
 pre:
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 
 code:
   <start>: |
@@ -524,6 +529,7 @@ code:
 
 post:
   - "r10.stack_offset=512"
+  - "r10.stack_frame_top=512"
   - "r10.type=stack"
 
 messages: []

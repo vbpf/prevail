@@ -278,6 +278,7 @@ void TypeToNumDomain::havoc_offsets(const Reg& reg) {
     values.havoc(r.shared_access);
     values.havoc(r.stack_offset);
     values.havoc(r.stack_numeric_size);
+    values.havoc(r.stack_frame_top);
     values.havoc(r.socket_offset);
     values.havoc(r.btf_id_offset);
     values.havoc(r.alloc_mem_offset);
