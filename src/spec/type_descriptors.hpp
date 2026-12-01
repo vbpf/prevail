@@ -96,7 +96,9 @@ struct EbpfProgramType {
     // The fields of the context and the accesses each one admits, for a runtime that does not run a context
     // access as written but rewrites it by the field it names (see context_access_requires_zero_offset in
     // ebpf_platform_t). A load or store through the context must then be an access that one field admits.
-    // Null when the context is plain memory: any access within ctx_descriptor->size is allowed.
+    // Null when the context is plain memory: any access within ctx_descriptor->size is allowed. That is for a
+    // platform that runs context accesses as written. On one that rewrites them, a program type without a
+    // layout says nothing about what an access to its context does, and none is admitted.
     const EbpfStructDescriptor* ctx_layout{};
     // The values the runtime gives a meaning to when a program of this type returns: r0 must be provably in
     // this range at the program's exit. The runtime acts on the value as returned (a netfilter verdict, for
@@ -113,6 +115,7 @@ enum class EbpfStructFieldPermission { read_only, read_write };
 /// A store, where the permission is read_write: the same, by allow_narrow_store.
 /// Every access must also be aligned to its own width (is_valid_struct_access).
 /// Fields may overlap: an access is valid if any one field admits it.
+/// A structure may have bytes that no field covers: they admit no access.
 struct EbpfStructFieldDescriptor {
     int offset{};
     int span{};
@@ -127,6 +130,9 @@ struct EbpfStructFieldDescriptor {
     // Further loads that are admitted at the start of the field only: the set of their widths, each a power
     // of two, as their sum.
     int extra_read_widths_at_start{};
+    // No load of the field may sign-extend its result. For a field whose load the runtime runs as a load of
+    // something wider than the field (a pointer): the extension would be applied to that, not to the field.
+    bool no_sign_extension{};
     // The field is an array of this many elements, `span` bytes each, of which `offset` is the first.
     // Each element admits the accesses described above.
     int count{1};
@@ -137,6 +143,12 @@ constexpr EbpfStructFieldDescriptor
 exact_field(const int offset, const int width,
             const EbpfStructFieldPermission permission = EbpfStructFieldPermission::read_only) {
     return {.offset = offset, .span = width, .permission = permission, .max_access_width = width};
+}
+
+/// A field whose load the runtime runs as the load of a pointer, which may be wider than the field: it admits
+/// only a load of its whole width that does not sign-extend, and no store.
+constexpr EbpfStructFieldDescriptor pointer_field(const int offset, const int width) {
+    return {.offset = offset, .span = width, .max_access_width = width, .no_sign_extension = true};
 }
 
 /// A field that admits any aligned load of a power-of-two width within it, and a store of its whole width only.

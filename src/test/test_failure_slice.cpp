@@ -14,8 +14,22 @@ using namespace prevail;
 // Helper to check if a test sample file exists
 static bool sample_exists(const std::string& filename) { return std::filesystem::exists(filename); }
 
+// A sample written for a context of its own, which no Linux program type has, is analyzed as on a platform that
+// runs context accesses as written: there a context without a layout is memory, and the sample's loads from it
+// yield numbers. On Linux itself such a program is rejected at its first load from the context.
+static void treat_context_as_memory(RawProgram& raw_prog) {
+    static const ebpf_platform_t platform = [] {
+        ebpf_platform_t flat = g_ebpf_platform_linux;
+        flat.context_access_requires_zero_offset = false;
+        return flat;
+    }();
+    raw_prog.info.platform = &platform;
+    raw_prog.info.type.ctx_layout = nullptr;
+}
+
 // Helper to load a program, run analysis with deps collection, and compute slices
-static std::vector<FailureSlice> get_failure_slices(const std::string& filename, const std::string& section) {
+static std::vector<FailureSlice> get_failure_slices(const std::string& filename, const std::string& section,
+                                                    const bool context_is_memory = false) {
     VerifierOptions options{};
     options.verbosity_opts.collect_instruction_deps = true;
 
@@ -24,6 +38,9 @@ static std::vector<FailureSlice> get_failure_slices(const std::string& filename,
     REQUIRE(raw_progs.size() == 1);
 
     RawProgram raw_prog = raw_progs.back();
+    if (context_is_memory) {
+        treat_context_as_memory(raw_prog);
+    }
     auto prog_or_error = unmarshal(raw_prog, options);
     auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
     REQUIRE(inst_seq != nullptr);
@@ -322,13 +339,13 @@ TEST_CASE("empty seed assertion still includes failing label", "[failure_slice][
     }
 }
 
-// loop.o contains two unrelated out-of-bounds stack accesses, one per loop.
+// loop.o contains two unrelated out-of-bounds stack accesses, one per loop. Its context is a struct of its own.
 TEST_CASE("compute_failure_slices reports all independent failures for loop.o", "[failure_slice][integration]") {
     const std::string sample = "ebpf-samples/build/loop.o";
     if (!sample_exists(sample)) {
         SKIP("Sample file not found: " << sample);
     }
-    const auto slices = get_failure_slices(sample, "test_md");
+    const auto slices = get_failure_slices(sample, "test_md", true);
 
     REQUIRE(slices.size() == 2);
     REQUIRE(slices[0].failing_label != slices[1].failing_label);
@@ -348,6 +365,7 @@ TEST_CASE("print_failure_slices renders a section per independent failure", "[fa
     REQUIRE(raw_progs.size() == 1);
 
     RawProgram raw_prog = raw_progs.back();
+    treat_context_as_memory(raw_prog);
     auto prog_or_error = unmarshal(raw_prog, options);
     auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
     REQUIRE(inst_seq != nullptr);

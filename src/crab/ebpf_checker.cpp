@@ -38,8 +38,8 @@ bool field_is_present(const EbpfStructFieldDescriptor& field) { return field.off
 int field_end(const EbpfStructFieldDescriptor& field) { return field.offset + field.span * field.count; }
 
 bool field_allows_access(EbpfStructFieldDescriptor field, const int offset, const int size,
-                         const AccessType access_type) {
-    if (!field_is_present(field)) {
+                         const AccessType access_type, const bool sign_extending) {
+    if (!field_is_present(field) || (sign_extending && field.no_sign_extension)) {
         return false;
     }
     if (field.count != 1) {
@@ -66,14 +66,16 @@ bool field_allows_access(EbpfStructFieldDescriptor field, const int offset, cons
            offset == field.offset;
 }
 
+/// Whether a field of `descriptor` admits the access. `sign_extending` says that it is a load whose result
+/// is sign-extended from `size` bytes.
 bool is_valid_struct_access(const EbpfStructDescriptor& descriptor, const int offset, const int size,
-                            const AccessType access_type) {
+                            const AccessType access_type, const bool sign_extending) {
     if (!descriptor.fields || size <= 0 || offset < 0 || offset >= descriptor.size || offset + size > descriptor.size ||
         offset % size != 0) {
         return false;
     }
     for (size_t i = 0; i < descriptor.field_count; ++i) {
-        if (field_allows_access(descriptor.fields[i], offset, size, access_type)) {
+        if (field_allows_access(descriptor.fields[i], offset, size, access_type, sign_extending)) {
             return true;
         }
     }
@@ -682,9 +684,14 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                     throw_fail("Context access offset must be precise");
                 }
                 const auto width = static_cast<int>(std::get<Imm>(s.width).v);
-                if (!is_valid_struct_access(*layout, exact_offset->cast_to<int32_t>(), width, s.access_type)) {
+                if (!is_valid_struct_access(*layout, exact_offset->cast_to<int32_t>(), width, s.access_type,
+                                            s.sign_extending)) {
                     throw_fail("Invalid context access");
                 }
+            } else if (!layout && !is_comparison_check && platform && platform->context_access_requires_zero_offset) {
+                // Such a runtime does not run the access as written, and without a layout nothing says what
+                // it runs instead: the bounds above describe memory that the context is not.
+                throw_fail("Context layout is unavailable");
             }
             // T_CTX: no null test. The entry state admits a null context (see
             // EbpfDomain::setup_entry), but the access is still sound under the runtime
@@ -753,7 +760,8 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                     throw_fail("Socket access offset must be precise");
                 }
                 const auto width = static_cast<int>(std::get<Imm>(s.width).v);
-                if (!is_valid_struct_access(socket_layout, exact_offset->cast_to<int32_t>(), width, s.access_type)) {
+                if (!is_valid_struct_access(socket_layout, exact_offset->cast_to<int32_t>(), width, s.access_type,
+                                            s.sign_extending)) {
                     throw_fail("Invalid socket access");
                 }
                 require_non_null_or_zero_width(s);

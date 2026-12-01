@@ -453,6 +453,9 @@ struct ValidAccess {
     Value width{Imm{0}};
     bool or_null{};
     AccessType access_type{};
+    // The access is a load that sign-extends what it reads. That is as valid as the plain load wherever the
+    // load runs as written. Where the runtime rewrites the load (a field of the context), the field decides.
+    bool sign_extending{};
     constexpr bool operator==(const ValidAccess&) const = default;
 };
 
