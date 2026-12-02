@@ -114,9 +114,19 @@ bool RelevantState::is_relevant_constraint(const std::string& constraint) const 
     return true;
 }
 
+void AnalysisResult::require_invariants_kept() const {
+    if (!invariants_kept) {
+        CRAB_ERROR("The invariants were not kept: the analysis ran with VerbosityOptions::keep_invariants unset");
+    }
+}
+
 ObservationCheckResult AnalysisResult::check_observation_at_label(const Label& label, const InvariantPoint point,
                                                                   const EbpfDomain& observation,
                                                                   const ObservationCheckMode mode) const {
+    if (!invariants_kept) {
+        // Every observation is consistent with top, and top is what a state that was not kept reads as.
+        return {.ok = false, .message = "The invariants were not kept (VerbosityOptions::keep_invariants)"};
+    }
     const auto it = invariants.find(label);
     if (it == invariants.end()) {
         return {.ok = false, .message = "No invariant available for label " + to_string(label)};
@@ -158,7 +168,10 @@ bool AnalysisResult::is_consistent_after(const Label& label, const EbpfDomain& o
     return check_observation_at_label(label, InvariantPoint::post, observation, ObservationCheckMode::consistent).ok;
 }
 
-StringInvariant AnalysisResult::invariant_at(const Label& label) const { return invariants.at(label).post.to_set(); }
+StringInvariant AnalysisResult::invariant_at(const Label& label) const {
+    require_invariants_kept();
+    return invariants.at(label).post.to_set();
+}
 
 std::optional<VerificationError> AnalysisResult::find_first_error() const {
     for (const auto& inv_pair : invariants | std::views::values) {

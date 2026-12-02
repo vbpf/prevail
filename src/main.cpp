@@ -245,6 +245,11 @@ int main(int argc, char** argv) {
         if (failure_slice || ebpf_verifier_options.verbosity_opts.print_invariants) {
             ebpf_verifier_options.verbosity_opts.collect_instruction_deps = true;
         }
+        // Those two are also the only outputs that show invariants. The verdict, the first error and the
+        // loop bound do not need them, and keeping them takes memory in proportion to the length of the
+        // program times the size of its states.
+        ebpf_verifier_options.verbosity_opts.keep_invariants =
+            failure_slice || ebpf_verifier_options.verbosity_opts.print_invariants;
         // Disable simplification by default so each instruction is shown individually,
         // unless the user explicitly specified --simplify. Only --failure-slice's own
         // documented default changes here.

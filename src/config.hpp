@@ -35,6 +35,18 @@ struct VerbosityOptions {
     /// per-predecessor join-point detail — emit only the control-flow summary
     /// and the instruction trace.
     bool compact_slice = false;
+
+    /// Keep the invariant before and after every instruction in AnalysisResult::invariants.
+    ///
+    /// The verdict, the errors, the loop bound and the exit value do not need them. Whoever prints or
+    /// queries invariants does: print_invariants, failure slices, check_observation_at_label.
+    ///
+    /// A state grows with what the program has touched (one stack byte can be a cell of its own), so the
+    /// states of all instructions together take memory proportional to the product of the program's length
+    /// and the size of its states. When this is false the analysis forgets each state once nothing it
+    /// computes can read it again, and the number of states it holds at a time depends on the shape of the
+    /// control flow, not on the length of the program. See AnalysisResult::invariants_kept for what is left.
+    bool keep_invariants = true;
 };
 
 /// Runtime/semantic configuration: knobs read by the analyzer, checker,
