@@ -310,8 +310,10 @@ class AssertExtractor {
             }
         } else {
             res.emplace_back(TypeConstraint{basereg, TypeGroup::dereferenceable});
-            res.emplace_back(
-                make_valid_access(basereg, offset, width, false, ins.is_load ? AccessType::read : AccessType::write));
+            ValidAccess access =
+                make_valid_access(basereg, offset, width, false, ins.is_load ? AccessType::read : AccessType::write);
+            access.sign_extending = ins.is_load && ins.is_signed;
+            res.emplace_back(access);
             if (!info.type.is_privileged && !ins.is_load) {
                 if (const auto preg = std::get_if<Reg>(&ins.value)) {
                     if (width.v != 8) {

@@ -154,7 +154,10 @@ static EbpfProgramType with_read_only_packet(EbpfProgramType type) {
     return type;
 }
 
-// Gives a program type the layout of its context: the fields it has and the accesses each admits.
+// Gives a program type the layout of its context: the fields it has and the accesses each admits. Every
+// program type here has one. Linux rewrites the accesses to most contexts, and admits only some accesses to
+// the others, so a program type without a layout may access none of its context (see the T_CTX case of
+// ValidAccess in the checker).
 static EbpfProgramType with_ctx_layout(EbpfProgramType type, const EbpfStructDescriptor& layout) {
     type.ctx_layout = &layout;
     return type;
@@ -181,7 +184,8 @@ const EbpfProgramType linux_unknown_program_type =
     with_ctx_layout(with_legacy_packet_access(PTYPE("unknown", &g_socket_filter_descr, BPF_PROG_TYPE_UNSPEC, {})),
                     sk_buff_unknown_ctx_layout);
 
-const EbpfProgramType linux_xdp_program_type = PTYPE_READONLY_CTX("xdp", &g_xdp_descr, BPF_PROG_TYPE_XDP, {"xdp"});
+const EbpfProgramType linux_xdp_program_type =
+    with_ctx_layout(PTYPE_READONLY_CTX("xdp", &g_xdp_descr, BPF_PROG_TYPE_XDP, {"xdp"}), xdp_ctx_layout);
 
 // cilium's name for a sched_cls program.
 const EbpfProgramType cilium_lxc_program_type = with_ctx_layout(
@@ -199,11 +203,19 @@ static EbpfProgramType sock_addr_program_type(const std::vector<std::string>& pr
 }
 
 const std::vector<EbpfProgramType> linux_program_types = {
-    PTYPE("unspec", &g_unspec_descr, BPF_PROG_TYPE_UNSPEC, {}),
+    with_ctx_layout(PTYPE("unspec", &g_unspec_descr, BPF_PROG_TYPE_UNSPEC, {}), no_ctx_layout),
     linux_socket_filter_program_type,
+    // A program that a devmap runs on a frame it transmits also sees the device the frame leaves through. The
+    // last name is that of libbpf before 1.0. These come before the row of the other xdp programs, whose prefix
+    // they share.
+    with_ctx_layout(PTYPE_READONLY_CTX("xdp", &g_xdp_descr, BPF_PROG_TYPE_XDP,
+                                       {"xdp/devmap" COMMA "xdp.frags/devmap" COMMA "xdp_devmap"}),
+                    xdp_devmap_ctx_layout),
     linux_xdp_program_type,
-    returning(PTYPE_READONLY_CTX("cgroup_device", &g_cgroup_dev_descr, BPF_PROG_TYPE_CGROUP_DEVICE, {"cgroup/dev"}), 0,
-              1),
+    returning(with_ctx_layout(
+                  PTYPE_READONLY_CTX("cgroup_device", &g_cgroup_dev_descr, BPF_PROG_TYPE_CGROUP_DEVICE, {"cgroup/dev"}),
+                  bpf_cgroup_dev_ctx_layout),
+              0, 1),
     // Without an attach point in the section name the range is that of ingress, as in Linux for a program
     // loaded without an expected attach type.
     returning(
@@ -221,11 +233,29 @@ const std::vector<EbpfProgramType> linux_program_types = {
                               bpf_sock_create_layout),
               0, 1),
     // A post_bind hook runs on the socket that was bound, a struct bpf_sock like the other cgroup_sock hooks and
-    // unlike cgroup/bind, which runs on the address before the bind. It may store to no field of the socket
-    // (__sock_filter_check_attach_type() in net/core/filter.c).
-    returning(PTYPE_READONLY_CTX("cgroup_sock", &g_cgroup_sock_descr, BPF_PROG_TYPE_CGROUP_SOCK, {"cgroup/post_bind"}),
+    // unlike cgroup/bind, which runs on the address before the bind. It may store to no field of the socket, and
+    // sees the source address of its own family (__sock_filter_check_attach_type() in net/core/filter.c). The
+    // row that names no family comes last.
+    returning(with_ctx_layout(PTYPE_READONLY_CTX("cgroup_sock", &g_cgroup_sock_descr, BPF_PROG_TYPE_CGROUP_SOCK,
+                                                 {"cgroup/post_bind4"}),
+                              bpf_sock_post_bind4_layout),
               0, 1),
-    PTYPE_PRIVILEGED_READONLY_CTX("kprobe", &g_kprobe_descr, BPF_PROG_TYPE_KPROBE, {"kprobe/" COMMA "kretprobe/"}),
+    returning(with_ctx_layout(PTYPE_READONLY_CTX("cgroup_sock", &g_cgroup_sock_descr, BPF_PROG_TYPE_CGROUP_SOCK,
+                                                 {"cgroup/post_bind6"}),
+                              bpf_sock_post_bind6_layout),
+              0, 1),
+    returning(with_ctx_layout(PTYPE_READONLY_CTX("cgroup_sock", &g_cgroup_sock_descr, BPF_PROG_TYPE_CGROUP_SOCK,
+                                                 {"cgroup/post_bind"}),
+                              bpf_sock_post_bind_layout),
+              0, 1),
+    // The sections that libbpf loads as kprobe programs (its SEC_DEFs of type KPROBE): kprobe, kretprobe, uprobe,
+    // uretprobe, ksyscall, kretsyscall and usdt, each on its own or followed by "/" and a target, and the forms
+    // with ".multi", ".session" or ".s" after the name, which begin with the same names. All of them run on a
+    // pt_regs. The ".s" forms may sleep; they are checked as programs that may not, which only refuses more.
+    with_ctx_layout(PTYPE_PRIVILEGED_READONLY_CTX("kprobe", &g_kprobe_descr, BPF_PROG_TYPE_KPROBE,
+                                                  {"kprobe" COMMA "kretprobe" COMMA "uprobe" COMMA "uretprobe" COMMA
+                                                   "ksyscall" COMMA "kretsyscall" COMMA "usdt"}),
+                    pt_regs_ctx_layout),
     with_ctx_layout(with_read_only_packet(PTYPE("lwt_in", &g_lwt_inout_descr, BPF_PROG_TYPE_LWT_IN, {"lwt_in"})),
                     lwt_ctx_layout),
     with_ctx_layout(with_read_only_packet(PTYPE("lwt_out", &g_lwt_inout_descr, BPF_PROG_TYPE_LWT_OUT, {"lwt_out"})),
@@ -244,7 +274,8 @@ const std::vector<EbpfProgramType> linux_program_types = {
     returning(
         with_ctx_layout(PTYPE("sock_ops", &g_sock_ops_descr, BPF_PROG_TYPE_SOCK_OPS, {"sockops"}), bpf_sock_ops_layout),
         0, 1),
-    PTYPE_READONLY_CTX("tracepoint", &g_tracepoint_descr, BPF_PROG_TYPE_TRACEPOINT, {"tracepoint/"}),
+    with_ctx_layout(PTYPE_READONLY_CTX("tracepoint", &g_tracepoint_descr, BPF_PROG_TYPE_TRACEPOINT, {"tracepoint/"}),
+                    tracepoint_ctx_layout),
     // The two hooks differ in the fields they may store to, and only getsockopt has a result to see.
     returning(
         with_ctx_layout(PTYPE("cgroup_sockopt", &g_sockopt_descr, BPF_PROG_TYPE_CGROUP_SOCKOPT, {"cgroup/getsockopt"}),
@@ -254,15 +285,18 @@ const std::vector<EbpfProgramType> linux_program_types = {
         with_ctx_layout(PTYPE("cgroup_sockopt", &g_sockopt_descr, BPF_PROG_TYPE_CGROUP_SOCKOPT, {"cgroup/setsockopt"}),
                         bpf_setsockopt_layout),
         0, 1),
-    PTYPE_READONLY_CTX("sk_msg", &g_sk_msg_md, BPF_PROG_TYPE_SK_MSG, {"sk_msg"}),
+    with_ctx_layout(PTYPE_READONLY_CTX("sk_msg", &g_sk_msg_md, BPF_PROG_TYPE_SK_MSG, {"sk_msg"}), sk_msg_md_layout),
     // Raw tracepoints receive the tracepoint arguments as a u64 array (bpf_tracing_ctx_access),
     // not a perf trace record.
-    PTYPE_PRIVILEGED_READONLY_CTX("raw_tracepoint", &g_raw_tracepoint_descr, BPF_PROG_TYPE_RAW_TRACEPOINT,
-                                  {"raw_tracepoint/" COMMA "raw_tp/"}),
+    with_ctx_layout(PTYPE_PRIVILEGED_READONLY_CTX("raw_tracepoint", &g_raw_tracepoint_descr,
+                                                  BPF_PROG_TYPE_RAW_TRACEPOINT, {"raw_tracepoint/" COMMA "raw_tp/"}),
+                    raw_tracepoint_ctx_layout),
     // The writable buffer of a writable raw tracepoint is reached through a pointer loaded
     // from the context, not by storing into the context itself.
-    PTYPE_PRIVILEGED_READONLY_CTX("raw_tracepoint_writable", &g_raw_tracepoint_descr,
-                                  BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE, {"raw_tracepoint.w/" COMMA "raw_tp.w/"}),
+    with_ctx_layout(PTYPE_PRIVILEGED_READONLY_CTX("raw_tracepoint_writable", &g_raw_tracepoint_descr,
+                                                  BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE,
+                                                  {"raw_tracepoint.w/" COMMA "raw_tp.w/"}),
+                    raw_tracepoint_writable_ctx_layout),
     // A hook of one address family comes before the row of the same hooks that names no family, which is
     // where an AF_UNIX hook ends up.
     sock_addr_program_type({"cgroup/connect4"}, bpf_sock_addr_inet4_layout, 0, 1),
@@ -284,39 +318,59 @@ const std::vector<EbpfProgramType> linux_program_types = {
     with_ctx_layout(with_read_only_packet(
                         PTYPE("lwt_seg6local", &g_lwt_xmit_descr, BPF_PROG_TYPE_LWT_SEG6LOCAL, {"lwt_seg6local"})),
                     lwt_ctx_layout),
-    PTYPE_READONLY_CTX("lirc_mode2", &g_lirc_mode2_descr, BPF_PROG_TYPE_LIRC_MODE2, {"lirc_mode2"}),
-    with_read_only_packet(
-        PTYPE_READONLY_CTX("sk_reuseport", &g_sk_reuseport_descr, BPF_PROG_TYPE_SK_REUSEPORT, {"sk_reuseport/"})),
-    with_read_only_packet(PTYPE_READONLY_CTX("flow_dissector", &g_flow_dissector_descr, BPF_PROG_TYPE_FLOW_DISSECTOR,
-                                             {"flow_dissector"})),
+    with_ctx_layout(PTYPE_READONLY_CTX("lirc_mode2", &g_lirc_mode2_descr, BPF_PROG_TYPE_LIRC_MODE2, {"lirc_mode2"}),
+                    lirc_mode2_ctx_layout),
+    with_ctx_layout(with_read_only_packet(PTYPE_READONLY_CTX("sk_reuseport", &g_sk_reuseport_descr,
+                                                             BPF_PROG_TYPE_SK_REUSEPORT, {"sk_reuseport/"})),
+                    sk_reuseport_md_layout),
+    with_ctx_layout(with_read_only_packet(PTYPE_READONLY_CTX("flow_dissector", &g_flow_dissector_descr,
+                                                             BPF_PROG_TYPE_FLOW_DISSECTOR, {"flow_dissector"})),
+                    flow_dissector_ctx_layout),
     returning(
         with_ctx_layout(PTYPE("cgroup_sysctl", &g_cgroup_sysctl_descr, BPF_PROG_TYPE_CGROUP_SYSCTL, {"cgroup/sysctl"}),
                         bpf_sysctl_layout),
         0, 1),
-    PTYPE("ext", &g_unspec_descr, BPF_PROG_TYPE_EXT, {"freplace/"}),
-    // The argument array is where the trampoline saved the traced function's registers.
-    returning(PTYPE_READONLY_CTX("tracing", &g_tracing_descr, BPF_PROG_TYPE_TRACING,
-                                 {"fentry/" COMMA "fentry.s/" COMMA "fexit/" COMMA "fexit.s/"}),
+    with_ctx_layout(PTYPE("ext", &g_unspec_descr, BPF_PROG_TYPE_EXT, {"freplace/"}), no_ctx_layout),
+    // The argument array is where the trampoline saved the traced function's registers. Every context that is
+    // the arguments of a function with a BTF prototype is accessed the same way (btf_args_ctx_layout).
+    returning(with_ctx_layout(PTYPE_READONLY_CTX("tracing", &g_tracing_descr, BPF_PROG_TYPE_TRACING,
+                                                 {"fentry/" COMMA "fentry.s/" COMMA "fexit/" COMMA "fexit.s/"}),
+                              btf_args_ctx_layout),
               0, 0),
     // A fmod_ret program's result replaces that of the traced function.
-    PTYPE_READONLY_CTX("tracing", &g_tracing_descr, BPF_PROG_TYPE_TRACING, {"fmod_ret/" COMMA "fmod_ret.s/"}),
+    with_ctx_layout(
+        PTYPE_READONLY_CTX("tracing", &g_tracing_descr, BPF_PROG_TYPE_TRACING, {"fmod_ret/" COMMA "fmod_ret.s/"}),
+        btf_args_ctx_layout),
     // The other attach types of the program type do not run from a trampoline, and their contexts are not the
     // frame of one (see tracing_descr). A tp_btf program is a raw tracepoint program with typed arguments; its
     // result is ignored.
-    PTYPE_READONLY_CTX("tracing", &g_raw_tracepoint_descr, BPF_PROG_TYPE_TRACING, {"tp_btf/" COMMA "tp_btf.s/"}),
-    returning(PTYPE_READONLY_CTX("tracing", &g_iter_descr, BPF_PROG_TYPE_TRACING, {"iter/" COMMA "iter.s/"}), 0, 1),
+    with_ctx_layout(
+        PTYPE_READONLY_CTX("tracing", &g_raw_tracepoint_descr, BPF_PROG_TYPE_TRACING, {"tp_btf/" COMMA "tp_btf.s/"}),
+        btf_args_ctx_layout),
+    returning(
+        with_ctx_layout(PTYPE_READONLY_CTX("tracing", &g_iter_descr, BPF_PROG_TYPE_TRACING, {"iter/" COMMA "iter.s/"}),
+                        btf_args_ctx_layout),
+        0, 1),
     // What a struct_ops or lsm program may return depends on the prototype of the member or hook it implements
     // (nothing, any number, an errno, a pointer), which is not known here: any number is accepted. See
     // docs/parity/program-types.md.
-    PTYPE_READONLY_CTX("struct_ops", &g_struct_ops_descr, BPF_PROG_TYPE_STRUCT_OPS,
-                       {"struct_ops/" COMMA "struct_ops.s/"}),
+    with_ctx_layout(PTYPE_READONLY_CTX("struct_ops", &g_struct_ops_descr, BPF_PROG_TYPE_STRUCT_OPS,
+                                       {"struct_ops/" COMMA "struct_ops.s/"}),
+                    btf_args_ctx_layout),
     // An lsm program runs from a trampoline, like fentry.
-    PTYPE_READONLY_CTX("lsm", &g_tracing_descr, BPF_PROG_TYPE_LSM, {"lsm/" COMMA "lsm.s/"}),
-    returning(PTYPE_READONLY_CTX("sk_lookup", &g_sk_lookup_descr, BPF_PROG_TYPE_SK_LOOKUP, {"sk_lookup/"}), 0, 1),
-    PTYPE("syscall", &g_syscall_descr, BPF_PROG_TYPE_SYSCALL, {"syscall/"}),
+    with_ctx_layout(PTYPE_READONLY_CTX("lsm", &g_tracing_descr, BPF_PROG_TYPE_LSM, {"lsm/" COMMA "lsm.s/"}),
+                    btf_args_ctx_layout),
+    returning(
+        with_ctx_layout(PTYPE_READONLY_CTX("sk_lookup", &g_sk_lookup_descr, BPF_PROG_TYPE_SK_LOOKUP, {"sk_lookup/"}),
+                        bpf_sk_lookup_layout),
+        0, 1),
+    with_ctx_layout(PTYPE("syscall", &g_syscall_descr, BPF_PROG_TYPE_SYSCALL, {"syscall/"}), syscall_ctx_layout),
     // NF_DROP or NF_ACCEPT. nf_hook_slow() acts on the verdict as returned: the upper bits of an NF_DROP are a
     // negated errno, and if that comes out as 1 the hook's caller continues with the packet that was just freed.
-    returning(PTYPE_READONLY_CTX("netfilter", &g_netfilter_descr, BPF_PROG_TYPE_NETFILTER, {"netfilter/"}), 0, 1),
+    returning(
+        with_ctx_layout(PTYPE_READONLY_CTX("netfilter", &g_netfilter_descr, BPF_PROG_TYPE_NETFILTER, {"netfilter/"}),
+                        bpf_nf_ctx_layout),
+        0, 1),
 };
 
 static EbpfProgramType get_program_type_linux(const std::string& section, const std::string& path) {

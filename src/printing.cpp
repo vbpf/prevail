@@ -395,7 +395,7 @@ struct AssertionPrinterVisitor {
         } else {
             _os << ", width=" << a.width << ") for ";
             if (a.access_type == AccessType::read) {
-                _os << "read";
+                _os << (a.sign_extending ? "sign-extending read" : "read");
             } else {
                 _os << "write";
             }
