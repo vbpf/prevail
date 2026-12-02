@@ -510,6 +510,30 @@ std::optional<Failure> run_yaml_test_case(TestCase test_case, bool debug) {
             }
         }
 
+        // What an analysis concludes must not depend on whether it kept the invariants. Every case is
+        // analysed once more without them, which also runs the check that no released state is read.
+        // Once an instruction has failed, the two analyses may differ in what they find after it (see
+        // transform_to_post), so for a rejected program only the verdict and the first error are compared.
+        {
+            VerifierOptions without = test_case.options;
+            without.verbosity_opts.keep_invariants = false;
+            const AnalysisContext context_without{context.program, without};
+            const AnalysisResult released = analyze(entry, context_without);
+            const auto first_error = [](const AnalysisResult& r) {
+                const auto error = r.find_first_error();
+                return error ? to_string(*error) : std::string{};
+            };
+            const bool same_verdict = released.failed == result.failed && first_error(released) == first_error(result);
+            const bool same_rest =
+                result.failed ||
+                (released.find_unreachable(context.program) == result.find_unreachable(context.program) &&
+                 released.max_loop_count == result.max_loop_count && released.exit_value == result.exit_value);
+            if (!same_verdict || !same_rest) {
+                actual_messages.insert("The analysis that does not keep the invariants concludes otherwise: " +
+                                       first_error(released));
+            }
+        }
+
         // Evaluate optional observation checks.
         for (const auto& obs : test_case.observations) {
             const EbpfDomain observed = string_invariant_to_observation_domain(obs.constraints, context);
