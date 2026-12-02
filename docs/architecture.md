@@ -136,6 +136,41 @@ Verifies safety properties by checking domain entailment:
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+### Which states are kept
+
+A state grows with what the program has touched: every stack byte written on its own is a cell with its own
+variables. Keeping the state before and after every instruction therefore takes memory in proportion to the
+length of the program times the size of a state. A few kilobytes of straight-line stores reach gigabytes.
+
+`VerbosityOptions::keep_invariants` says whether `AnalysisResult::invariants` is to hold them:
+
+| Caller | `keep_invariants` | Why |
+|---|---|---|
+| `analyze()` | `true` unless the caller clears it | the result may be printed or queried |
+| `verify()` | always `false` | it returns the verdict only |
+| `bin/prevail` | `true` with `-v` or `--failure-slice`, else `false` | only those two print invariants |
+
+When it is `false`, the iterator forgets each state as soon as nothing it computes can read it again:
+
+- No stored pre-state is read, except that of the entry.
+- A post-state is read by the children of its label. The weak topological order tells when the last of
+  them has read it for the current pass (`ReleaseSchedule` in `src/fwd_analyzer.cpp` has the argument).
+  The iterator checks every read against what it released, so a mistake in the schedule stops the
+  analysis instead of feeding it a state that is not an invariant.
+
+What the passes after the fixpoint need (the facts for the rules about whole instructions, the loop-bound
+check, the loop count) is taken from each state while the analysis has it, in both modes, so the verdict,
+the errors, `max_loop_count` and `exit_value` do not depend on the option.
+
+A state that was not kept is left as top if its point is reachable and bottom if not, and
+`AnalysisResult::invariants_kept` is `false`. `find_first_error()` and `find_unreachable()` work as before;
+the functions that show or query invariants refuse.
+
+The number of states held at a time is then set by the shape of the control flow, not by the length of the
+program: straight-line code, loop bodies and chains of branches hold a handful. It is not bounded: every
+edge that jumps far ahead keeps the state at its source until the target is reached, so a program with many
+such edges still holds many states at once. `AnalysisResult::peak_states_held` reports the number.
+
 ## Key Design Decisions
 
 ### 1. Forward Analysis

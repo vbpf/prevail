@@ -18,7 +18,11 @@ AnalysisResult analyze(const EbpfDomain& entry_invariant, const AnalysisContext&
 AnalysisResult analyze(const Program& prog, const VerifierOptions& options);
 
 void ebpf_verifier_clear_thread_local_state();
-inline bool verify(const Program& prog, const VerifierOptions& options) {
+
+/// Whether `prog` passes. Only the verdict is wanted, so the analysis does not keep the invariants
+/// (VerbosityOptions::keep_invariants), whatever `options` says of that.
+inline bool verify(const Program& prog, VerifierOptions options) {
+    options.verbosity_opts.keep_invariants = false;
     try {
         return !analyze(prog, options).failed;
     } catch (const std::exception&) {
