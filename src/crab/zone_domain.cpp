@@ -537,8 +537,11 @@ bool ZoneDomain::add_constraint(const LinearConstraint& cst) {
         break;
     }
     case ConstraintKind::NOT_ZERO: {
-        // XXX: similar precision as the interval domain
         const LinearExpression& e = cst.expression();
+        // The edges can force x - y + k to zero even when neither operand has a finite bound.
+        if (eval_difference(e) == Interval{0}) {
+            return false;
+        }
         for (const auto& [variable, coefficient] : e.variable_terms()) {
             Interval i = compute_residual(e, variable) / Interval(coefficient);
             if (auto k = i.singleton()) {
@@ -566,7 +569,9 @@ void ZoneDomain::assign(Variable lhs, const LinearExpression& e) {
     // JN: it seems that we can only do this if
     // close_bounds_inline is disabled (which in eBPF is always the case).
     // Otherwise, the meet operator misses some non-redundant edges.
-    if (value_interval.is_singleton()) {
+    // set() drops the upper bound of a min-only variable. For those assignments keep the relations
+    // to the operands, even when they determine the result exactly.
+    if (value_interval.is_singleton() && (e.is_constant() || !variable_registry.is_min_only(lhs))) {
         set(lhs, value_interval);
         normalize();
         return;
@@ -857,6 +862,8 @@ Interval ZoneDomain::eval_difference(const Variable x, const Variable y) const {
 
     // An edge y -> x with weight w proves x - y <= w. The reverse edge gives a lower bound.
     // Either edge may be absent in the split DBM, so retain the bounds from the individual intervals too.
+    // For min-only sizes, stored relations must hold for the size itself even though get_ub masks
+    // its constant upper bound (see VariableRegistry::is_min_only and EbpfTransformer::advance_stack_numeric_size).
     const auto& graph = core_->graph();
     const auto* upper = graph.lookup(*vy, *vx);
     const auto* reverse_upper = graph.lookup(*vx, *vy);
@@ -864,8 +871,7 @@ Interval ZoneDomain::eval_difference(const Variable x, const Variable y) const {
            Interval{reverse_upper ? Bound{-*reverse_upper} : MINUS_INFINITY, upper ? Bound{*upper} : PLUS_INFINITY};
 }
 
-Interval ZoneDomain::eval_interval(const LinearExpression& e) const {
-    using namespace prevail::interval_operators;
+std::optional<Interval> ZoneDomain::eval_difference(const LinearExpression& e) const {
     const auto& terms = e.variable_terms();
     if (terms.size() == 2) {
         const auto& [x, a] = *terms.begin();
@@ -877,8 +883,16 @@ Interval ZoneDomain::eval_interval(const LinearExpression& e) const {
             return eval_difference(y, x) + Interval{e.constant_term()};
         }
     }
+    return std::nullopt;
+}
+
+Interval ZoneDomain::eval_interval(const LinearExpression& e) const {
+    using namespace prevail::interval_operators;
+    if (const auto difference = eval_difference(e)) {
+        return *difference;
+    }
     Interval r{e.constant_term()};
-    for (const auto& [variable, coefficient] : terms) {
+    for (const auto& [variable, coefficient] : e.variable_terms()) {
         r += coefficient * get_interval(variable);
     }
     return r;
