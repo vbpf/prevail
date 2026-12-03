@@ -847,10 +847,38 @@ Weight ZoneDomain::pot_value(const Variable v) const {
     return {0};
 }
 
+Interval ZoneDomain::eval_difference(const Variable x, const Variable y) const {
+    const Interval independent = get_interval(x) - get_interval(y);
+    const auto vx = get_vertid(x);
+    const auto vy = get_vertid(y);
+    if (!vx || !vy) {
+        return independent;
+    }
+
+    // An edge y -> x with weight w proves x - y <= w. The reverse edge gives a lower bound.
+    // Either edge may be absent in the split DBM, so retain the bounds from the individual intervals too.
+    const auto& graph = core_->graph();
+    const auto* upper = graph.lookup(*vy, *vx);
+    const auto* reverse_upper = graph.lookup(*vx, *vy);
+    return independent &
+           Interval{reverse_upper ? Bound{-*reverse_upper} : MINUS_INFINITY, upper ? Bound{*upper} : PLUS_INFINITY};
+}
+
 Interval ZoneDomain::eval_interval(const LinearExpression& e) const {
     using namespace prevail::interval_operators;
+    const auto& terms = e.variable_terms();
+    if (terms.size() == 2) {
+        const auto& [x, a] = *terms.begin();
+        const auto& [y, b] = *terms.rbegin();
+        if (a == 1 && b == -1) {
+            return eval_difference(x, y) + Interval{e.constant_term()};
+        }
+        if (a == -1 && b == 1) {
+            return eval_difference(y, x) + Interval{e.constant_term()};
+        }
+    }
     Interval r{e.constant_term()};
-    for (const auto& [variable, coefficient] : e.variable_terms()) {
+    for (const auto& [variable, coefficient] : terms) {
         r += coefficient * get_interval(variable);
     }
     return r;

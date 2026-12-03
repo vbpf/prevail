@@ -117,6 +117,7 @@ class ZoneDomain final {
     Bound get_ub(const std::optional<splitdbm::VertId>& v) const;
 
     Interval get_interval(Variable x) const;
+    Interval eval_difference(Variable x, Variable y) const;
 
     Bound get_lb(Variable x) const;
     Bound get_ub(Variable x) const;
