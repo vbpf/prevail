@@ -68,6 +68,42 @@ post:
   - r1.svalue=0
   - r1.uvalue=0
 ---
+test-case: subtract correlated scalar registers
+
+pre: ["r1.type=number", "r1.svalue=[10, 20]", "r1.uvalue=r1.svalue"]
+
+code:
+  <start>: |
+    r0 = r1
+    r0 += 4
+    r0 -= r1
+
+post:
+  - r0.type=number
+  - r0.svalue=4
+  - r0.uvalue=4
+  - r1.type=number
+  - r1.svalue=[10, 20]
+  - r1.uvalue=r1.svalue
+---
+test-case: subtract correlated scalar registers with 32-bit wraparound
+
+pre: ["r1.type=number", "r1.svalue=[10, 20]", "r1.uvalue=r1.svalue"]
+
+code:
+  <start>: |
+    r0 = r1
+    r0 -= 4
+    w0 -= w1
+
+post:
+  - r0.type=number
+  - r0.svalue=4294967292
+  - r0.uvalue=4294967292
+  - r1.type=number
+  - r1.svalue=[10, 20]
+  - r1.uvalue=r1.svalue
+---
 test-case: allow subtraction of packet pointers
 
 pre: ["r2.type=packet", "r2.packet_offset=4", "meta_offset=-4", "packet_size=[16,32]",
