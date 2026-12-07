@@ -128,7 +128,7 @@ Where:
 ```text
 0: Invalid type (r3.type in {number, ctx, stack, packet, shared})
 1: Upper bound must be at most packet_size (valid_access(r1.offset, width=8) for write)
-0 (counter): Loop counter is too large (pc[0] < 100000)
+0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)
 ```
 
 ---
@@ -169,7 +169,7 @@ Where:
 | `r<N>.type == number` | Register is a number (not a pointer) |
 | `r<N> != 0` | Register is non-zero (for division, or a helper pointer argument that must not be null) |
 | `r0.value in [min, max]` | Returned value is one the program type may return |
-| `pc[N] < 100000` | Loop counter is within limit |
+| `pc[N] <= 100000` | Loop counter is within limit |
 | `within(reg:key_size(map))` | Map key access is valid |
 
 ### Access Bounds Messages
@@ -302,7 +302,7 @@ Error: 0: Only pointers can be dereferenced
 
 ### 4.7 Infinite Loop / Termination Failure
 
-**Symptom**: `Loop counter is too large (pc[N] < 100000)`
+**Symptom**: `Loop counter is too large (max_loop_iterations) (pc[N] <= 100000)`
 
 **Cause**: The verifier cannot prove the loop terminates within the iteration limit.
 
@@ -312,7 +312,7 @@ Error: 0: Only pointers can be dereferenced
 Pre-invariant:[]
    0: r0 = 0
    1: if r0 < 1 goto <start>
-Error: 0 (counter): Loop counter is too large (pc[0] < 100000)
+Error: 0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)
 ```
 
 **Causes**:

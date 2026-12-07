@@ -102,8 +102,9 @@ class InterleavedFwdFixpointIterator final {
     }
 
     explicit InterleavedFwdFixpointIterator(const AnalysisContext& context, AnalysisResult& result)
-        : context(context), _prog(context.program), _cfg(context.program.cfg()), _wto(context.program.cfg()),
-          result(result), _extrapolator(context, collect_loop_counters(_wto, context.runtime().check_for_termination)) {
+        : context(context), _prog(context.program), _cfg(context.program.cfg()),
+          _wto(context.program.cfg(), context.runtime().max_loop_nesting_depth), result(result),
+          _extrapolator(context, collect_loop_counters(_wto, context.runtime().check_for_termination)) {
         for (const auto& label : _cfg.labels()) {
             result.invariants.emplace(label, InvariantMapPair{EbpfDomain::bottom(), {}, EbpfDomain::bottom()});
         }
@@ -260,7 +261,7 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
         for (const auto& component : *cycle) {
             const auto plabel = std::get_if<Label>(&component);
             if (!plabel || *plabel != head) {
-                // Recurses on cycle-nesting depth, which Wto bounds by Wto::max_nesting_depth.
+                // Recurses on cycle-nesting depth, which Wto bounds by max_loop_nesting_depth.
                 std::visit(*this, component);
             }
         }

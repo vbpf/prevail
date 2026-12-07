@@ -100,6 +100,70 @@ TEST_CASE("RuntimeConfig::validate rejects out-of-range max_packet_size", "[conf
     CHECK_NOTHROW(cfg.validate());
 }
 
+TEST_CASE("RuntimeConfig loop and map limit defaults", "[config][runtime]") {
+    const RuntimeConfig cfg{};
+    CHECK(cfg.max_loop_nesting_depth == 32);
+    CHECK(cfg.max_loop_iterations == 100000);
+    CHECK(cfg.max_map_fd_range == 32);
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_loop_nesting_depth", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_loop_nesting_depth = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_nesting_depth = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_nesting_depth = RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_nesting_depth = RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_loop_nesting_depth = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_loop_iterations", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_loop_iterations = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_iterations = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_iterations = RuntimeConfig::MAX_LOOP_ITERATIONS_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_loop_iterations = RuntimeConfig::MAX_LOOP_ITERATIONS_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_loop_iterations = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_map_fd_range", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_map_fd_range = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_map_fd_range = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_map_fd_range = RuntimeConfig::MAX_MAP_FD_RANGE_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_map_fd_range = RuntimeConfig::MAX_MAP_FD_RANGE_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_map_fd_range = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
 TEST_CASE("VerifierOptions composes RuntimeConfig", "[config][runtime]") {
     VerifierOptions options{};
     static_assert(std::is_same_v<decltype(options.runtime), RuntimeConfig>);

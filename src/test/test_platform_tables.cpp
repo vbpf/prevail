@@ -1128,7 +1128,9 @@ TEST_CASE("helper map-type restrictions cover every map the register may refer t
     }
 
     // ringbuf_reserve(r1, 8, 0) where r1 is one map or the other, depending on a runtime value.
-    const auto first_error = [&](const int32_t fd, const int32_t other_fd) {
+    const auto first_error = [&](const int32_t fd, const int32_t other_fd, const int max_map_fd_range = 32) {
+        VerifierOptions options{};
+        options.runtime.max_map_fd_range = max_map_fd_range;
         InstructionSeq seq;
         const auto add = [&](Instruction ins) {
             seq.emplace_back(Label{gsl::narrow<int>(seq.size())}, std::move(ins), std::nullopt);
@@ -1143,7 +1145,7 @@ TEST_CASE("helper map-type restrictions cover every map the register may refer t
         add(Call{.func = 131, .kind = CallKind::helper}); // ringbuf_reserve
         add(Bin{.op = Bin::Op::MOV, .dst = Reg{0}, .v = Imm{0}, .is64 = true});
         add(Exit{});
-        const auto error = analyze(Program::from_sequence(seq, info, {}), {}).find_first_error();
+        const auto error = analyze(Program::from_sequence(seq, info, options), options).find_first_error();
         return error ? error->message : std::string{};
     };
     using Catch::Matchers::ContainsSubstring;
@@ -1153,7 +1155,13 @@ TEST_CASE("helper map-type restrictions cover every map the register may refer t
     REQUIRE_THAT(first_error(3, 3), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
     REQUIRE_THAT(first_error(1, 3), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
     REQUIRE_THAT(first_error(3, 2), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
-    REQUIRE_THAT(first_error(1, 40), ContainsSubstring("map type is not known for ringbuf_reserve"));
+    REQUIRE_THAT(first_error(1, 40),
+                 ContainsSubstring("map fd range exceeds 32 maps (max_map_fd_range) for ringbuf_reserve"));
+    // max_map_fd_range sets how many maps are enumerated: all 40, finding the hash maps among them, or only two.
+    REQUIRE_THAT(first_error(1, 40, 40), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
+    REQUIRE_THAT(first_error(1, 3, 2),
+                 ContainsSubstring("map fd range exceeds 2 maps (max_map_fd_range) for ringbuf_reserve"));
+    REQUIRE(first_error(1, 2, 2).empty());
 }
 
 TEST_CASE("get_socket_cookie is unavailable where Linux binds the id to a struct sock variant", "[platform][tables]") {

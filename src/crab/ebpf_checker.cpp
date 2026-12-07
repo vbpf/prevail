@@ -350,7 +350,7 @@ void EbpfChecker::operator()(const BoundedLoopCount& s) const {
     // does not exceed the specified limit
     using namespace dsl_syntax;
     const auto counter = variable_registry.loop_counter(to_string(s.name));
-    require_value(dom.state, counter <= BoundedLoopCount::limit, "Loop counter is too large");
+    require_value(dom.state, counter <= s.limit, "Loop counter is too large (max_loop_iterations)");
 }
 
 void EbpfChecker::operator()(const FuncConstraint& s) const {
@@ -438,7 +438,7 @@ void EbpfChecker::operator()(const ValidCallbackTarget& s) const {
 static std::optional<Interval> array_map_max_entries(const EbpfDomain& dom, const Reg& map_fd_reg,
                                                      const AnalysisContext& context) {
     int32_t start_fd, end_fd;
-    if (!dom.get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!dom.get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return Interval::top();
     }
 
@@ -564,7 +564,13 @@ void EbpfChecker::operator()(const ValidMapType& s) const {
     // The register may refer to any map in its fd range, so every one of them must be allowed;
     // an unknown range cannot be proven compatible.
     int32_t start_fd, end_fd;
-    if (!dom.get_map_fd_range(s.map_fd_reg, &start_fd, &end_fd)) {
+    if (!dom.get_map_fd_range(s.map_fd_reg, context, &start_fd, &end_fd)) {
+        const int max_maps = context.runtime().max_map_fd_range;
+        const auto span = dom.state.values.eval_interval(reg_pack(s.map_fd_reg).map_fd).finite_size();
+        if (span && *span >= max_maps) {
+            throw_fail("map fd range exceeds " + std::to_string(max_maps) + " maps (max_map_fd_range) for " +
+                       s.helper_name);
+        }
         throw_fail("map type is not known for " + s.helper_name);
     }
     for (int32_t map_fd = start_fd; map_fd <= end_fd; map_fd++) {

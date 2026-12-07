@@ -139,7 +139,8 @@ class EbpfDomain final {
     [[nodiscard]]
     Interval get_map_program_access(const Reg& map_fd_reg, const AnalysisContext& context) const;
 
-    bool get_map_fd_range(const Reg& map_fd_reg, int32_t* start_fd, int32_t* end_fd) const;
+    bool get_map_fd_range(const Reg& map_fd_reg, const AnalysisContext& context, int32_t* start_fd,
+                          int32_t* end_fd) const;
 
   private:
     // Generic domain mutators. The first three maintain the

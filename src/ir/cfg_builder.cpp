@@ -393,14 +393,16 @@ static void add_cfg_nodes(CfgBuilder& builder, const Cfg& original_cfg, const La
     const string caller_label_str = to_string(caller_label);
     const long stack_frame_depth = std::ranges::count(caller_label_str, STACK_FRAME_DELIMITER) + 2;
     if (stack_frame_depth > runtime.max_call_stack_frames) {
-        throw InvalidControlFlow{"too many call stack frames"};
+        throw InvalidControlFlow{"call stack frames exceed " + std::to_string(runtime.max_call_stack_frames) +
+                                 " (max_call_stack_frames)"};
     }
     // The depth bound alone does not bound the size of the inlined program: a chain
     // of callees that each call the next k times clones the innermost one k^depth
     // times. Bound the number of call instances so the CFG stays at most
     // max_inlined_calls times the program size.
     if (++builder.inlined_calls > runtime.max_inlined_calls) {
-        throw InvalidControlFlow{"too many inlined local calls"};
+        throw InvalidControlFlow{"inlined local calls exceed " + std::to_string(runtime.max_inlined_calls) +
+                                 " (max_inlined_calls)"};
     }
     active_call_sites.insert(caller_label.from);
 
@@ -779,7 +781,7 @@ static void collect_wto_labels(const CycleOrLabel& component, std::set<Label>& l
 //            reachable tail call is made where the callers' frames hold too much stack.
 // Notes    : Together the two limits bound the stack of a chain of tail calls. A tail call replaces
 //            only the frame that makes it, so each call of the chain leaves the frames of its
-//            callers on the stack: at most tail_call_chain_limit times less than
+//            callers on the stack: at most RuntimeConfig::TAIL_CALL_CHAIN_LIMIT times less than
 //            RuntimeConfig::TAIL_CALL_CALLER_STACK_LIMIT bytes, on top of the total_stack_size()
 //            of the last program. A callx is checked when its helper id is known, by the
 //            FuncConstraint assertion.
@@ -788,7 +790,7 @@ static void collect_wto_labels(const CycleOrLabel& component, std::set<Label>& l
 //            the same outermost WTO cycle are mutually reachable and form one maximal SCC.
 static void pass_validate_tail_calls(const Program& prog, const Wto& wto, const ebpf_platform_t& platform,
                                      const EbpfProgramType& program_type, const RuntimeConfig& runtime) {
-    constexpr int tail_call_chain_limit = 33;
+    constexpr int tail_call_chain_limit = RuntimeConfig::TAIL_CALL_CHAIN_LIMIT;
 
     // WTO only covers labels reachable from entry.
     std::set<Label> reachable;
@@ -1005,8 +1007,8 @@ Program Program::from_sequence(const InstructionSeq& inst_seq, const ProgramInfo
     pass_inline_local_calls(builder, inst_seq, options.runtime);
 
     // --- Pass: ValidateTailCalls ------------------------------------------
-    // Wto construction throws RuntimeInputError if loops nest deeper than Wto::max_nesting_depth.
-    const Wto wto{builder.prog.cfg()};
+    // Wto construction throws RuntimeInputError if loops nest deeper than max_loop_nesting_depth.
+    const Wto wto{builder.prog.cfg(), options.runtime.max_loop_nesting_depth};
     pass_validate_tail_calls(builder.prog, wto, *info.platform, info.type, options.runtime);
 
     // --- Pass: ComputeCallbackMetadata ------------------------------------

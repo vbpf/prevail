@@ -1810,6 +1810,16 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                             Catch::Matchers::ContainsSubstring("loop nesting depth exceeds 32"));
     }
 
+    SECTION("max_loop_nesting_depth sets the deepest nest accepted") {
+        VerifierOptions options{};
+        options.runtime.max_loop_nesting_depth = 40;
+        REQUIRE_NOTHROW(Program::from_sequence(nested_loops(33), info, options));
+        options.runtime.max_loop_nesting_depth = 8;
+        REQUIRE_THROWS_WITH(
+            Program::from_sequence(nested_loops(9), info, options),
+            Catch::Matchers::ContainsSubstring("loop nesting depth exceeds 8 (max_loop_nesting_depth)"));
+    }
+
     SECTION("loop nesting depth of exactly 32 is accepted") {
         REQUIRE_NOTHROW(Program::from_sequence(nested_loops(32), info, {}));
     }

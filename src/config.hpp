@@ -74,16 +74,40 @@ struct RuntimeConfig {
     // itself: helpers that reallocate the packet, and ordinary traffic, can make it longer.
     int max_packet_size = 0xffff;
 
+    // Deepest nesting of loops that a program may have. The fixpoint iterator, the printer of the loop
+    // structure (Wto) and its destructor each recurse once per level, so the depth is bounded where the
+    // loop structure is built, before any of them runs. Deeper nests are rejected. The ceiling keeps the
+    // recursion far from the native stack's limit.
+    int max_loop_nesting_depth = 32;
+
+    // With check_for_termination, the most iterations a loop may make. Each arrival at the loop's head
+    // first checks that the count of earlier arrivals is at most this, then counts itself, so the head
+    // may be reached once more than this, to leave the loop. A loop that the analysis cannot prove to
+    // stay within it is rejected.
+    int max_loop_iterations = 100000;
+
+    // The most map file descriptors that a register holding a map may range over for the analysis to
+    // resolve the maps it may name, checking each of them. A wider range is treated as an unknown map: its
+    // type and sizes are not known, and a helper that needs them rejects the call.
+    int max_map_fd_range = 32;
+
     // A tail call replaces only the frame that makes it. The frames of that function's callers stay on the
     // stack, under the frames of the target program, until the target returns to them; a chain of tail calls
     // holds them once per call. So that a chain's stack stays bounded, a tail call is allowed only where the
     // callers' frames hold less than this many bytes (Linux: check_max_stack_depth_subprog()).
     static constexpr int TAIL_CALL_CALLER_STACK_LIMIT = 256;
 
+    // The longest chain of tail calls that Linux runs: the tail call after this many fails at run time
+    // (MAX_TAIL_CALL_CNT, include/linux/bpf.h). A program is rejected if it can reach a longer chain.
+    static constexpr int TAIL_CALL_CHAIN_LIMIT = 33;
+
     static constexpr int MAX_SUBPROGRAM_STACK_SIZE = 1024 * 1024;
     static constexpr int MAX_CALL_STACK_FRAMES_LIMIT = 128;
     static constexpr int MAX_INLINED_CALLS_LIMIT = (1 << 20);
     static constexpr int MAX_PACKET_SIZE_LIMIT = (1 << 30);
+    static constexpr int MAX_LOOP_NESTING_DEPTH_LIMIT = 64;
+    static constexpr int MAX_LOOP_ITERATIONS_LIMIT = (1 << 30);
+    static constexpr int MAX_MAP_FD_RANGE_LIMIT = (1 << 16);
 
     [[nodiscard]]
     int total_stack_size() const noexcept {
@@ -115,6 +139,20 @@ struct RuntimeConfig {
         if (max_packet_size <= 0 || max_packet_size > MAX_PACKET_SIZE_LIMIT) {
             throw std::invalid_argument("max_packet_size must be in [1, " + std::to_string(MAX_PACKET_SIZE_LIMIT) +
                                         "], got " + std::to_string(max_packet_size));
+        }
+        if (max_loop_nesting_depth <= 0 || max_loop_nesting_depth > MAX_LOOP_NESTING_DEPTH_LIMIT) {
+            throw std::invalid_argument("max_loop_nesting_depth must be in [1, " +
+                                        std::to_string(MAX_LOOP_NESTING_DEPTH_LIMIT) + "], got " +
+                                        std::to_string(max_loop_nesting_depth));
+        }
+        if (max_loop_iterations <= 0 || max_loop_iterations > MAX_LOOP_ITERATIONS_LIMIT) {
+            throw std::invalid_argument("max_loop_iterations must be in [1, " +
+                                        std::to_string(MAX_LOOP_ITERATIONS_LIMIT) + "], got " +
+                                        std::to_string(max_loop_iterations));
+        }
+        if (max_map_fd_range <= 0 || max_map_fd_range > MAX_MAP_FD_RANGE_LIMIT) {
+            throw std::invalid_argument("max_map_fd_range must be in [1, " + std::to_string(MAX_MAP_FD_RANGE_LIMIT) +
+                                        "], got " + std::to_string(max_map_fd_range));
         }
     }
 };
