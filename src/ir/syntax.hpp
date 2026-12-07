@@ -502,11 +502,11 @@ struct ZeroCtxOffset {
 
 struct BoundedLoopCount {
     Label name;
+    // The most iterations the loop may make (RuntimeConfig::max_loop_iterations): checked on arrival at the
+    // head against the count of earlier arrivals. A loop whose counter cannot be proved to stay at or below
+    // it might not terminate, and is rejected.
+    int limit;
     bool operator==(const BoundedLoopCount&) const = default;
-    // Maximum number of loop iterations allowed during verification.
-    // This prevents infinite loops while allowing reasonable bounded loops.
-    // When exceeded, verification fails as the loop might not terminate.
-    static constexpr int limit = 100000;
 };
 
 /// Checks that a register value is provably zero.

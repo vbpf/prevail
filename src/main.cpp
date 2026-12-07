@@ -109,6 +109,21 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_PACKET_SIZE_LIMIT));
 
+    app.add_option("--max-loop-nesting-depth", ebpf_verifier_options.runtime.max_loop_nesting_depth,
+                   "Maximum depth of nested loops (default: 32)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT));
+
+    app.add_option("--max-loop-iterations", ebpf_verifier_options.runtime.max_loop_iterations,
+                   "Maximum number of iterations of a loop, with --termination (default: 100000)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_LOOP_ITERATIONS_LIMIT));
+
+    app.add_option("--max-map-fd-range", ebpf_verifier_options.runtime.max_map_fd_range,
+                   "Maximum number of maps a map register may range over (default: 32)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_MAP_FD_RANGE_LIMIT));
+
     // Empty by default so that, absent --include_groups, only default_groups are
     // enabled below (which is the documented intent: no callx or packet). Pre-seeding
     // with every group name would OR all groups back in, overriding default_groups.

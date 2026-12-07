@@ -43,7 +43,9 @@ class AssertExtractor {
 
     vector<Assertion> operator()(const Undefined&) const { return {}; }
 
-    vector<Assertion> operator()(const IncrementLoopCounter& ipc) const { return {{BoundedLoopCount{ipc.name}}}; }
+    vector<Assertion> operator()(const IncrementLoopCounter& ipc) const {
+        return {{BoundedLoopCount{ipc.name, runtime.max_loop_iterations}}};
+    }
 
     vector<Assertion> operator()(const LoadMapFd&) const { return {}; }
     vector<Assertion> operator()(const LoadMapAddress&) const { return {}; }

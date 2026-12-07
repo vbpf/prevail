@@ -401,9 +401,23 @@ static VerifierOptions raw_options_to_options(const std::set<string>& raw_option
             options.runtime.big_endian = true;
         } else if (name == "!big_endian") {
             options.runtime.big_endian = false;
-        } else if (const string prefix = "stack_size="; name.starts_with(prefix)) {
-            // The size of each stack frame; the whole stack is max_call_stack_frames of them.
-            options.runtime.subprogram_stack_size = std::stoi(name.substr(prefix.size()));
+        } else if (const auto eq = name.find('='); eq != string::npos) {
+            // The integer limits of RuntimeConfig, by the name of the field (stack_size is the size of each
+            // stack frame; the whole stack is max_call_stack_frames of them).
+            static const std::map<string, int RuntimeConfig::*> int_options{
+                {"stack_size", &RuntimeConfig::subprogram_stack_size},
+                {"max_call_stack_frames", &RuntimeConfig::max_call_stack_frames},
+                {"max_inlined_calls", &RuntimeConfig::max_inlined_calls},
+                {"max_packet_size", &RuntimeConfig::max_packet_size},
+                {"max_loop_nesting_depth", &RuntimeConfig::max_loop_nesting_depth},
+                {"max_loop_iterations", &RuntimeConfig::max_loop_iterations},
+                {"max_map_fd_range", &RuntimeConfig::max_map_fd_range},
+            };
+            const auto field = int_options.find(name.substr(0, eq));
+            if (field == int_options.end()) {
+                throw RuntimeInputError("Unknown option: " + name);
+            }
+            options.runtime.*(field->second) = std::stoi(name.substr(eq + 1));
             options.runtime.validate();
         } else {
             throw RuntimeInputError("Unknown option: " + name);
