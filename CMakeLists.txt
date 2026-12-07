@@ -325,6 +325,7 @@ if (prevail_ENABLE_TESTS)
     src/test/test_verify_multithreading.cpp
     src/test/test_wto.cpp
     src/test/test_yaml.cpp
+    src/test/test_zone_domain.cpp
   )
   list(TRANSFORM prevail_TEST_SRC PREPEND "${prevail_source_dir}/")
   add_executable(tests ${prevail_TEST_SRC}
