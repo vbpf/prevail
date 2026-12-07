@@ -109,6 +109,11 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_PACKET_SIZE_LIMIT));
 
+    app.add_option("--max-fixpoint-evaluations", ebpf_verifier_options.runtime.max_fixpoint_evaluations,
+                   "Maximum number of instruction re-evaluations spent on loops (default: 1000000)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_FIXPOINT_EVALUATIONS_LIMIT));
+
     // Empty by default so that, absent --include_groups, only default_groups are
     // enabled below (which is the documented intent: no callx or packet). Pre-seeding
     // with every group name would OR all groups back in, overriding default_groups.
