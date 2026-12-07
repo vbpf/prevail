@@ -17,6 +17,12 @@ TEST_CASE("RuntimeConfig defaults are accepted", "[config][runtime]") {
     CHECK(cfg.total_stack_size() == 512 * 8);
 }
 
+TEST_CASE("RuntimeConfig loop iteration defaults", "[config][runtime]") {
+    const RuntimeConfig cfg{};
+    CHECK(cfg.max_widening_iterations == 32);
+    CHECK(cfg.max_narrowing_iterations == 32);
+}
+
 TEST_CASE("RuntimeConfig::total_stack_size is the product", "[config][runtime]") {
     RuntimeConfig cfg{};
     cfg.subprogram_stack_size = 1024;
@@ -78,6 +84,44 @@ TEST_CASE("RuntimeConfig::validate rejects out-of-range max_inlined_calls", "[co
     CHECK_NOTHROW(cfg.validate());
 
     cfg.max_inlined_calls = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_widening_iterations", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_widening_iterations = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_widening_iterations = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_widening_iterations = RuntimeConfig::MAX_WIDENING_ITERATIONS_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_widening_iterations = RuntimeConfig::MAX_WIDENING_ITERATIONS_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_widening_iterations = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_narrowing_iterations", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_narrowing_iterations = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_narrowing_iterations = -1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_narrowing_iterations = RuntimeConfig::MAX_NARROWING_ITERATIONS_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_narrowing_iterations = RuntimeConfig::MAX_NARROWING_ITERATIONS_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_narrowing_iterations = 1;
     CHECK_NOTHROW(cfg.validate());
 }
 

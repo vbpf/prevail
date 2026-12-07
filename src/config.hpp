@@ -68,6 +68,19 @@ struct RuntimeConfig {
     // breadth that max_call_stack_frames leaves unconstrained.
     int max_inlined_calls = 256;
 
+    // The most passes over a loop that the ascending (widening) sequence may make before the loop's
+    // invariant is stable. Widening bounds how often one constraint can change, not how many passes go by
+    // before the last constraint changes for the first time: a loop that hands a value from each stack cell
+    // to the next changes one more cell per pass, for as many cells as the program writes. A loop that needs
+    // more passes is rejected, since none of the states reached is an invariant. The loops of the sample
+    // programs need at most 5.
+    int max_widening_iterations = 32;
+
+    // The most passes over a loop that the descending (narrowing) sequence may make to refine its invariant.
+    // Every state of that sequence is an invariant, so stopping it early costs precision only. The loops of
+    // the sample programs need at most 2.
+    int max_narrowing_iterations = 32;
+
     // The largest offset from the packet's start at which a packet pointer that is not
     // known to lie inside the packet may be compared or subtracted, so that its address
     // cannot wrap around (Linux's MAX_PACKET_OFF). It is not assumed to bound the packet
@@ -83,6 +96,8 @@ struct RuntimeConfig {
     static constexpr int MAX_SUBPROGRAM_STACK_SIZE = 1024 * 1024;
     static constexpr int MAX_CALL_STACK_FRAMES_LIMIT = 128;
     static constexpr int MAX_INLINED_CALLS_LIMIT = (1 << 20);
+    static constexpr int MAX_WIDENING_ITERATIONS_LIMIT = (1 << 20);
+    static constexpr int MAX_NARROWING_ITERATIONS_LIMIT = (1 << 20);
     static constexpr int MAX_PACKET_SIZE_LIMIT = (1 << 30);
 
     [[nodiscard]]
@@ -111,6 +126,16 @@ struct RuntimeConfig {
         if (max_inlined_calls <= 0 || max_inlined_calls > MAX_INLINED_CALLS_LIMIT) {
             throw std::invalid_argument("max_inlined_calls must be in [1, " + std::to_string(MAX_INLINED_CALLS_LIMIT) +
                                         "], got " + std::to_string(max_inlined_calls));
+        }
+        if (max_widening_iterations <= 0 || max_widening_iterations > MAX_WIDENING_ITERATIONS_LIMIT) {
+            throw std::invalid_argument("max_widening_iterations must be in [1, " +
+                                        std::to_string(MAX_WIDENING_ITERATIONS_LIMIT) + "], got " +
+                                        std::to_string(max_widening_iterations));
+        }
+        if (max_narrowing_iterations <= 0 || max_narrowing_iterations > MAX_NARROWING_ITERATIONS_LIMIT) {
+            throw std::invalid_argument("max_narrowing_iterations must be in [1, " +
+                                        std::to_string(MAX_NARROWING_ITERATIONS_LIMIT) + "], got " +
+                                        std::to_string(max_narrowing_iterations));
         }
         if (max_packet_size <= 0 || max_packet_size > MAX_PACKET_SIZE_LIMIT) {
             throw std::invalid_argument("max_packet_size must be in [1, " + std::to_string(MAX_PACKET_SIZE_LIMIT) +

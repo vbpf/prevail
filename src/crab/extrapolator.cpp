@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: MIT
 #include "extrapolator.hpp"
 
+#include <gsl/narrow>
+
 #include "analysis_context.hpp"
 
 namespace prevail {
 
 Extrapolator::Extrapolator(const AnalysisContext& context, const std::span<const Variable> loop_counters)
     : constant_limits_(EbpfDomain::calculate_constant_limits(context, loop_counters)),
-      loop_counters_(loop_counters.begin(), loop_counters.end()) {}
+      loop_counters_(loop_counters.begin(), loop_counters.end()),
+      max_widening_iterations_(gsl::narrow<unsigned int>(context.runtime().max_widening_iterations)),
+      max_narrowing_iterations_(gsl::narrow<unsigned int>(context.runtime().max_narrowing_iterations)) {}
 
-EbpfDomain Extrapolator::compute_fixpoint(EbpfDomain invariant, const Step& step) const {
+std::optional<EbpfDomain> Extrapolator::compute_fixpoint(EbpfDomain invariant, const Step& step) const {
     // Ascending (widening) sequence.
     for (unsigned int iteration = 0;;) {
         EbpfDomain new_pre = step(invariant);
@@ -19,6 +23,11 @@ EbpfDomain Extrapolator::compute_fixpoint(EbpfDomain invariant, const Step& step
             break;
         }
         ++iteration;
+        if (iteration > max_widening_iterations_) {
+            // Still growing. No state reached so far is an invariant, and every further step is another
+            // pass over the loop body, for as long as the program can keep one more constraint changing.
+            return std::nullopt;
+        }
         if (iteration < widening_delay_) {
             invariant = invariant | new_pre;
         } else {
@@ -35,7 +44,9 @@ EbpfDomain Extrapolator::compute_fixpoint(EbpfDomain invariant, const Step& step
         if (invariant <= new_pre) {
             break;
         }
-        if (++iteration > max_descending_iterations_) {
+        // Every state of this sequence is an invariant of the loop, and the step has just left the states of
+        // the body that follow from this one. Stopping here is sound; it gives up further precision.
+        if (++iteration > max_narrowing_iterations_) {
             break;
         }
         EbpfDomain refined;
