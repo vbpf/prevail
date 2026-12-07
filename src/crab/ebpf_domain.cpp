@@ -240,7 +240,8 @@ void EbpfDomain::havoc(const Variable var) {
 // Get the start and end of the range of possible map fd values.
 // In the future, it would be cleaner to use a set rather than an interval
 // for map fds.
-bool EbpfDomain::get_map_fd_range(const Reg& map_fd_reg, int32_t* start_fd, int32_t* end_fd) const {
+bool EbpfDomain::get_map_fd_range(const Reg& map_fd_reg, const AnalysisContext& context, int32_t* start_fd,
+                                  int32_t* end_fd) const {
     const Interval& map_fd_interval = state.values.eval_interval(reg_pack(map_fd_reg).map_fd);
     const auto lb = map_fd_interval.lb().number();
     const auto ub = map_fd_interval.ub().number();
@@ -250,15 +251,14 @@ bool EbpfDomain::get_map_fd_range(const Reg& map_fd_reg, int32_t* start_fd, int3
     *start_fd = lb->narrow<int32_t>();
     *end_fd = ub->narrow<int32_t>();
 
-    // Cap the maximum range we'll check.
-    constexpr int max_range = 32;
-    return *map_fd_interval.finite_size() < max_range;
+    // The range holds finite_size() + 1 descriptors; resolve at most max_map_fd_range of them.
+    return *map_fd_interval.finite_size() < context.runtime().max_map_fd_range;
 }
 
 // All maps in the range must have the same type for us to use it.
 std::optional<uint32_t> EbpfDomain::get_map_type(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int32_t start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return {};
     }
 
@@ -276,7 +276,7 @@ std::optional<uint32_t> EbpfDomain::get_map_type(const Reg& map_fd_reg, const An
 
 std::optional<int> EbpfDomain::get_map_inner_map_fd(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return {};
     }
 
@@ -298,7 +298,7 @@ std::optional<int> EbpfDomain::get_map_inner_map_fd(const Reg& map_fd_reg, const
 
 Interval EbpfDomain::get_map_key_size(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return Interval::top();
     }
 
@@ -312,7 +312,7 @@ Interval EbpfDomain::get_map_key_size(const Reg& map_fd_reg, const AnalysisConte
 
 Interval EbpfDomain::get_map_value_size(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return Interval::top();
     }
 
@@ -326,7 +326,7 @@ Interval EbpfDomain::get_map_value_size(const Reg& map_fd_reg, const AnalysisCon
 
 Interval EbpfDomain::get_map_max_entries(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return Interval::top();
     }
 
@@ -340,7 +340,7 @@ Interval EbpfDomain::get_map_max_entries(const Reg& map_fd_reg, const AnalysisCo
 
 Interval EbpfDomain::get_map_program_access(const Reg& map_fd_reg, const AnalysisContext& context) const {
     int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, &start_fd, &end_fd)) {
+    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
         return Interval::top();
     }
 

@@ -163,7 +163,7 @@ TEST_CASE("extract_assertion_registers for ValidDivisor with an immediate", "[fa
 }
 
 TEST_CASE("extract_assertion_registers for BoundedLoopCount", "[failure_slice][deps]") {
-    BoundedLoopCount blc{Label{0}};
+    BoundedLoopCount blc{Label{0}, 100000};
     const Assertion assertion = blc;
 
     const auto regs = extract_assertion_registers(assertion);

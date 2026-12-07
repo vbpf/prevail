@@ -403,7 +403,7 @@ struct AssertionPrinterVisitor {
     }
 
     void operator()(const BoundedLoopCount& a) {
-        _os << variable_registry.loop_counter(to_string(a.name)) << " < " << BoundedLoopCount::limit;
+        _os << variable_registry.loop_counter(to_string(a.name)) << " <= " << a.limit;
     }
 
     void operator()(ValidSize const& a) {

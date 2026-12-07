@@ -130,7 +130,7 @@ code:
 post: []
 
 messages:
-  - "too many call stack frames"
+  - "call stack frames exceed 8 (max_call_stack_frames)"
 ---
 test-case: too many inlined calls
 
@@ -176,7 +176,7 @@ code:
 post: []
 
 messages:
-  - "too many inlined local calls"
+  - "inlined local calls exceed 256 (max_inlined_calls)"
 ---
 test-case: infinite recursion
 

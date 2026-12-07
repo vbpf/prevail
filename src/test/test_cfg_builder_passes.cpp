@@ -404,7 +404,7 @@ TEST_CASE("pass_inline_local_calls bounds the number of inlined call instances",
 
     options.runtime.max_inlined_calls = 1;
     REQUIRE_THROWS_WITH(Program::from_sequence(seq, info, options),
-                        Catch::Matchers::ContainsSubstring("too many inlined local calls"));
+                        Catch::Matchers::ContainsSubstring("inlined local calls exceed 1 (max_inlined_calls)"));
 }
 
 TEST_CASE("AnalysisResult reports maximum nested BPF-to-BPF call depth", "[passes][stats]") {

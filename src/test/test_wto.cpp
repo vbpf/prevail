@@ -1,9 +1,12 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: MIT
+#include <sstream>
+
 #include <catch2/catch_all.hpp>
 
 #include "cfg/cfg.hpp"
 #include "cfg/wto.hpp"
+#include "config.hpp"
 
 using namespace prevail;
 
@@ -16,7 +19,8 @@ static Wto make_figure1_wto() {
                                         {Label{5}, {Label{6}}},
                                         {Label{6}, {Label{5}, Label{7}}},
                                         {Label{7}, {Label{3}, Label{8}}},
-                                        {Label{8}, {Label::exit}}}));
+                                        {Label{8}, {Label::exit}}}),
+               RuntimeConfig{}.max_loop_nesting_depth);
 }
 
 TEST_CASE("wto figure 1", "[wto]") {
@@ -37,7 +41,8 @@ TEST_CASE("wto figure 2a", "[wto]") {
                                            {Label{2}, {Label{3}}},
                                            {Label{3}, {Label::exit}},
                                            {Label{4}, {Label{3}, Label{5}}},
-                                           {Label{5}, {Label{4}}}}));
+                                           {Label{5}, {Label{4}}}}),
+                  RuntimeConfig{}.max_loop_nesting_depth);
 
     std::ostringstream os;
     os << wto;
@@ -51,7 +56,8 @@ TEST_CASE("wto figure 2b", "[wto]") {
                                            {Label{1}, {Label{2}, Label{4}}},
                                            {Label{2}, {Label{3}}},
                                            {Label{3}, {Label{1}, Label::exit}},
-                                           {Label{4}, {Label{3}}}}));
+                                           {Label{4}, {Label{3}}}}),
+                  RuntimeConfig{}.max_loop_nesting_depth);
 
     std::ostringstream os;
     os << wto;
@@ -86,15 +92,38 @@ static Cfg make_nested_cycles_cfg(const int depth) {
 }
 
 TEST_CASE("wto nesting depth is bounded", "[wto]") {
-    constexpr int limit = Wto::max_nesting_depth;
+    const int limit = RuntimeConfig{}.max_loop_nesting_depth;
 
-    const Wto wto(make_nested_cycles_cfg(limit));
+    const Wto wto(make_nested_cycles_cfg(limit), limit);
     int heads = 0;
     wto.for_each_loop_head([&](const Label&) { heads++; });
     REQUIRE(heads == limit);
 
-    REQUIRE_THROWS_WITH(Wto(make_nested_cycles_cfg(limit + 1)),
-                        Catch::Matchers::ContainsSubstring("loop nesting depth exceeds " + std::to_string(limit)));
+    REQUIRE_THROWS_WITH(Wto(make_nested_cycles_cfg(limit + 1), limit),
+                        Catch::Matchers::ContainsSubstring("loop nesting depth exceeds " + std::to_string(limit) +
+                                                           " (max_loop_nesting_depth)"));
     // Deep enough to overflow the C++ stack in any consumer that recurses on nesting depth.
-    REQUIRE_THROWS_AS(Wto(make_nested_cycles_cfg(20000)), RuntimeInputError);
+    REQUIRE_THROWS_AS(Wto(make_nested_cycles_cfg(20000), RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT),
+                      RuntimeInputError);
+}
+
+TEST_CASE("max_loop_nesting_depth sets the deepest nest a Wto accepts", "[wto][config]") {
+    // Lowered, it rejects a nest the default accepts.
+    REQUIRE_NOTHROW(Wto(make_nested_cycles_cfg(4), 4));
+    REQUIRE_THROWS_WITH(Wto(make_nested_cycles_cfg(5), 4),
+                        Catch::Matchers::ContainsSubstring("loop nesting depth exceeds 4 (max_loop_nesting_depth)"));
+
+    // At the ceiling, the structural consumers that recurse once per level (construction, printing and
+    // destruction) handle the deepest nest the option can admit.
+    constexpr int ceiling = RuntimeConfig::MAX_LOOP_NESTING_DEPTH_LIMIT;
+    {
+        const Wto wto(make_nested_cycles_cfg(ceiling), ceiling);
+        int heads = 0;
+        wto.for_each_loop_head([&](const Label&) { heads++; });
+        REQUIRE(heads == ceiling);
+        std::ostringstream os;
+        os << wto;
+        REQUIRE_FALSE(os.str().empty());
+    }
+    REQUIRE_THROWS_AS(Wto(make_nested_cycles_cfg(ceiling + 1), ceiling), RuntimeInputError);
 }

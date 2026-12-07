@@ -22,6 +22,52 @@ post:
   - "pc[1]=5"
   - "pc[1]=r0.svalue+1"
 ---
+# The loop makes four iterations; its head is reached a fifth time, to exit.
+test-case: while loop, unsigned gte, within max_loop_iterations
+options: ["termination", "max_loop_iterations=4"]
+pre: []
+
+code:
+  <start>: |
+    r0 = 0
+  <loop>: |
+    if r0 >= 4 goto <out>
+    r0 += 1
+    goto <loop>
+  <out>: |
+    exit
+
+post:
+  - "r0.type=number"
+  - "r0.svalue=4"
+  - "r0.uvalue=r0.svalue"
+  - "pc[1]=5"
+  - "pc[1]=r0.svalue+1"
+---
+test-case: while loop, unsigned gte, beyond max_loop_iterations
+options: ["termination", "max_loop_iterations=3"]
+pre: []
+
+code:
+  <start>: |
+    r0 = 0
+  <loop>: |
+    if r0 >= 4 goto <out>
+    r0 += 1
+    goto <loop>
+  <out>: |
+    exit
+
+post:
+  - "r0.type=number"
+  - "r0.svalue=4"
+  - "r0.uvalue=r0.svalue"
+  - "pc[1]=5"
+  - "pc[1]=r0.svalue+1"
+
+messages:
+  - "1 (counter): Loop counter is too large (max_loop_iterations) (pc[1] <= 3)"
+---
 test-case: until loop, unsigned leq
 options: ["termination"]
 pre: []
@@ -173,7 +219,7 @@ post:
   - "pc[1]=[1, +oo]"
 
 messages:
-  - "1 (counter): Loop counter is too large (pc[1] < 100000)"
+  - "1 (counter): Loop counter is too large (max_loop_iterations) (pc[1] <= 100000)"
 
 ---
 # The loop runs once per packet byte. max_packet_size does not bound the packet
@@ -247,7 +293,7 @@ post:
 
 messages:
   - "1:2: Code becomes unreachable (assume r0 >= 1)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 ---
 test-case: simple infinite loop, less than or equal
 options: ["termination"]
@@ -265,7 +311,7 @@ post:
 
 messages:
   - "1:2: Code becomes unreachable (assume r0 > 1)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 test-case: simple infinite loop, equal
@@ -284,7 +330,7 @@ post:
 
 messages:
   - "1:2: Code becomes unreachable (assume r0 != 0)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 test-case: simple infinite loop, greater than
@@ -303,7 +349,7 @@ post:
 
 messages:
   - "1:2: Code becomes unreachable (assume r0 <= 0)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 test-case: simple infinite loop, greater than or equal
@@ -322,7 +368,7 @@ post:
 
 messages:
   - "1:2: Code becomes unreachable (assume r0 < 0)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 ---
 test-case: infinite loop with multiple exits
 options: ["termination"]
@@ -340,7 +386,7 @@ post:
 messages:
   - "1:2: Code becomes unreachable (assume r0 <= 0)"
   - "3:4: Code becomes unreachable (assume r0 >= 2)"
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 # Note: This test case terminates after 1000001 iterations, but the verifier assumes that the loop is infinite
@@ -360,7 +406,7 @@ post:
   - r0.svalue=pc[0]
   - r0.type=number
 messages:
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 test-case: possible infinite loop
@@ -379,7 +425,7 @@ post:
   - r0.type=number
 
 messages:
-  - "0 (counter): Loop counter is too large (pc[0] < 100000)"
+  - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
 ---
 # Check for case where there are backwards jumps that don't form a loop.
@@ -429,7 +475,7 @@ post:
 messages:
   - "1:3: Code becomes unreachable (assume r0 > 10)"
   - "2:3: Code becomes unreachable (assume r0 <= 0)"
-  - "2 (counter): Loop counter is too large (pc[2] < 100000)"
+  - "2 (counter): Loop counter is too large (max_loop_iterations) (pc[2] <= 100000)"
 
 ---
 test-case: while loop with 32-bit truncation, variable bound
@@ -532,7 +578,7 @@ post:
   - pc[1]=[1, +oo]
 
 messages:
-  - "1 (counter): Loop counter is too large (pc[1] < 100000)"
+  - "1 (counter): Loop counter is too large (max_loop_iterations) (pc[1] <= 100000)"
 
 ---
 # True-positive regression for #783: the countdown SCC reaches a stationary
@@ -559,7 +605,7 @@ post:
   - "_|_"
 
 messages:
-  - "2 (counter): Loop counter is too large (pc[2] < 100000)"
+  - "2 (counter): Loop counter is too large (max_loop_iterations) (pc[2] <= 100000)"
 
 ---
 test-case: while loop with 16-bit AND truncation, variable bound

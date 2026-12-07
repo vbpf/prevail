@@ -101,12 +101,14 @@ class WtoBuilder final {
     void start_visit(const Label& vertex, WtoPartition& partition, const std::weak_ptr<WtoCycle>& containing_cycle);
     void continue_visit(const Label& vertex, WtoPartition& partition, const std::weak_ptr<WtoCycle>& containing_cycle);
 
+    int _max_nesting_depth;
+
   public:
     Wto wto;
     // Construct a Weak Topological Ordering from a control-flow graph using
     // the algorithm of figure 4 in the paper, where this constructor matches
     // what is shown there as the Partition function.
-    explicit WtoBuilder(const Cfg& cfg);
+    WtoBuilder(const Cfg& cfg, int max_nesting_depth);
 };
 
 void WtoBuilder::push_successors(const Label& vertex, WtoPartition& partition,
@@ -158,9 +160,9 @@ void WtoBuilder::start_visit(const Label& vertex, WtoPartition& partition,
             for (auto outer = containing_cycle.lock(); outer; outer = outer->_containing_cycle.lock()) {
                 ++nesting_depth;
             }
-            if (nesting_depth > Wto::max_nesting_depth) {
-                throw RuntimeInputError{"loop nesting depth exceeds " + std::to_string(Wto::max_nesting_depth) +
-                                        " (at " + to_string(vertex) + ")"};
+            if (nesting_depth > _max_nesting_depth) {
+                throw RuntimeInputError{"loop nesting depth exceeds " + std::to_string(_max_nesting_depth) +
+                                        " (max_loop_nesting_depth) (at " + to_string(vertex) + ")"};
             }
 
             while (element != vertex) {
@@ -210,7 +212,7 @@ void WtoBuilder::continue_visit(const Label& vertex, WtoPartition& partition,
     wto._containing_cycle.emplace(vertex, cycle);
 }
 
-WtoBuilder::WtoBuilder(const Cfg& cfg) : _cfg(cfg) {
+WtoBuilder::WtoBuilder(const Cfg& cfg, const int max_nesting_depth) : _cfg(cfg), _max_nesting_depth(max_nesting_depth) {
     // Create a map for holding a "depth-first number (DFN)" for each vertex.
     for (const Label& label : cfg.labels()) {
         _vertex_data.emplace(label, 0);
@@ -307,7 +309,7 @@ std::optional<Label> Wto::head(const Label& label) const {
     return {};
 }
 
-Wto::Wto(const Cfg& cfg) : Wto{std::move(WtoBuilder(cfg).wto)} {}
+Wto::Wto(const Cfg& cfg, const int max_nesting_depth) : Wto{std::move(WtoBuilder(cfg, max_nesting_depth).wto)} {}
 
 std::vector<Label> Wto::collect_heads(const Label& label) const {
     std::vector<Label> heads;
