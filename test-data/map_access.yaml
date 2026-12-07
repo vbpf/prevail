@@ -126,7 +126,7 @@ messages:
 test-case: a read-only pointer spilled to the stack and reloaded is read-only
 
 pre: ["r1.type=shared", "r1.shared_offset=0", "r1.shared_region_size=8", "r1.shared_access=-1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |

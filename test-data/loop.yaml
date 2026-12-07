@@ -602,7 +602,7 @@ test-case: stack counter type preserved through widening (issue 1071)
 pre: [
   "r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
   "r2.type=number", "r2.svalue=4294967296", "r2.uvalue=4294967296",
-  "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+  "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096", "r10.uvalue=[4096, 2147418112]",
   "meta_offset=0",
   "packet_size=0",
 ]
@@ -632,6 +632,7 @@ post:
   - r3.uvalue=r2.svalue
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - r10.uvalue=[4096, 2147418112]
   - r1.type=ctx
   - r1.ctx_offset=0
@@ -650,7 +651,7 @@ test-case: descending meet keeps apart what its operands say about a type altern
 # puts r3.svalue and r4.svalue on the line r3 - r4 == 4096. The next evaluation of the loop drops <never>, so r3.svalue
 # is 4104 again. Both facts hold only where r3 is a number: together they must not imply r4 == 8.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -692,7 +693,7 @@ test-case: bounded 32-bit stack counter loop with local call
 # relation between the slot and the loop counter is lost (issue #1236).
 
 options: ["termination"]
-pre: ["r10.type=stack", "r10.stack_offset=4096"]
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 code:
   <start>: |
     r0 = 0
@@ -729,6 +730,7 @@ post:
   - r6.uvalue=10
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - s[4084...4087].type=number
   - s[4084...4087].svalue=pc[6]
   - s[4084...4087].uvalue=pc[6]

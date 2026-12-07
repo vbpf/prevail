@@ -453,6 +453,7 @@ EbpfDomain EbpfDomain::setup_entry(const bool init_r1, const AnalysisContext& co
     inv.state.values.add_constraint(total_stack <= r10.uvalue);
     inv.state.values.add_constraint(r10.uvalue <= ptr_max(context.runtime().max_packet_size));
     inv.state.values.assign(r10.stack_offset, total_stack);
+    inv.state.values.assign(r10.stack_frame_top, total_stack);
     // stack_numeric_size would be 0, but TOP has the same result
     // so no need to assign it.
     inv.state.assign_type(r10_reg, T_STACK);

@@ -386,9 +386,9 @@ messages:
 # access that is in bounds under both types is accepted (issue #1237).
 test-case: stack and shared pointer add keeps both offsets
 
-pre: ["r10.type=stack", "r10.stack_offset=4096",
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
       "r8.type in {stack, shared}",
-      "r8.stack_offset=3936", "r8.stack_numeric_size=56",
+      "r8.stack_offset=3936", "r8.stack_frame_top=4096", "r8.stack_numeric_size=56",
       "r8.shared_offset=0", "r8.shared_region_size=56",
       "r8.uvalue=[1, 2147418112]",
       "s[3968...3968].type=number"]
@@ -404,6 +404,7 @@ post:
   - r0.type=number
   - r3.type in {stack, shared}
   - r3.stack_offset=3968
+  - r3.stack_frame_top=4096
   - r3.shared_offset=32
   - r3.shared_region_size=56
   - r3.stack_numeric_size=1
@@ -411,12 +412,14 @@ post:
   - r3.uvalue=r8.uvalue+32
   - r8.type=r3.type
   - r8.stack_offset=3936
+  - r8.stack_frame_top=4096
   - r8.stack_numeric_size=56
   - r8.shared_offset=0
   - r8.shared_region_size=56
   - r8.uvalue=[1, 2147418112]
   - r10.type=stack
   - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
   - s[3968].type=number
 
 ---
@@ -425,9 +428,9 @@ post:
 # shared path even though the stack path is fine, so the access is rejected.
 test-case: stack and shared pointer add past the shared region is rejected
 
-pre: ["r10.type=stack", "r10.stack_offset=4096",
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
       "r8.type in {stack, shared}",
-      "r8.stack_offset=3936", "r8.stack_numeric_size=160",
+      "r8.stack_offset=3936", "r8.stack_frame_top=4096", "r8.stack_numeric_size=160",
       "r8.shared_offset=0", "r8.shared_region_size=56",
       "r8.uvalue=[1, 2147418112]",
       "s[3936...4095].type=number"]
@@ -489,7 +492,7 @@ post:
 # recomputing uvalue from svalue gives uvalue=2, which excludes the stack address.
 test-case: mixed number-pointer add keeps the pointer address in uvalue
 
-pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.svalue=1", "r1.uvalue=[1, 2147418112]"]
+pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.stack_frame_top=4096", "r1.svalue=1", "r1.uvalue=[1, 2147418112]"]
 
 code:
   <start>: |
@@ -504,7 +507,7 @@ post:
 # Same on the register-register subtract path.
 test-case: mixed number-pointer sub keeps the pointer address in uvalue
 
-pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.svalue=3", "r1.uvalue=[3, 2147418112]",
+pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.stack_frame_top=4096", "r1.svalue=3", "r1.uvalue=[3, 2147418112]",
       "r2.type=number", "r2.svalue=1", "r2.uvalue=1"]
 
 code:
@@ -632,8 +635,8 @@ messages:
 test-case: possibly-null pointer arithmetic - add immediate
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -740,7 +743,7 @@ test-case: possibly-null pointer arithmetic - atomic add to spilled pointer
 
 pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]",
       "r2.type=number", "r2.svalue=4", "r2.uvalue=4",
-      "r10.type=stack", "r10.stack_offset=4096"]
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 
 code:
   <start>: |
@@ -760,8 +763,8 @@ messages:
 test-case: possibly-null pointer arithmetic - atomic add to spilled socket
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",

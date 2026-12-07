@@ -244,8 +244,8 @@ test-case: join stack
 
 pre: ["r0.type=number",
       "r1.type=packet", "r1.packet_offset=8",
-      "r2.type=stack", "r2.stack_offset=4", "r2.stack_numeric_size=8",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r2.type=stack", "r2.stack_offset=4", "r2.stack_frame_top=512", "r2.stack_numeric_size=8",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[4...11].type=number"]
 
 code:
@@ -265,13 +265,16 @@ post:
   - r1.packet_offset=8
   - r2.type=stack
   - r2.stack_offset=4
+  - r2.stack_frame_top=512
   - r2.stack_numeric_size=8
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[4...11].type=number
   - s[504...511].type in {packet, stack}
   - s[504...511].packet_offset=8
   - s[504...511].stack_offset=4
+  - s[504...511].stack_frame_top=512
   - s[504...511].stack_numeric_size=8
 ---
 test-case: same_type subtract
@@ -409,11 +412,11 @@ messages:
 test-case: multiple types compare
 
 pre: ["r0.type=number",
-      "r6.type=stack", "r6.stack_offset=4",
-      "r7.type=stack", "r7.stack_offset=0",
+      "r6.type=stack", "r6.stack_offset=4", "r6.stack_frame_top=512",
+      "r7.type=stack", "r7.stack_offset=0", "r7.stack_frame_top=512",
       "r8.type=packet", "r8.packet_offset=4",
       "r9.type=packet", "r9.packet_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "meta_offset=0"]
 
 code:
@@ -439,21 +442,26 @@ post:
   - r0.svalue=42
   - r0.uvalue=42
   - r1.stack_offset=4
+  - r1.stack_frame_top=512
   - r1.packet_offset=4
   - r1.type in {packet, stack}
   - r2.type=r1.type
   - r2.stack_offset=0
+  - r2.stack_frame_top=512
   - r2.packet_offset=0
   - r6.type=stack
   - r6.stack_offset=4
+  - r6.stack_frame_top=512
   - r7.type=stack
   - r7.stack_offset=0
+  - r7.stack_frame_top=512
   - r8.type=packet
   - r8.packet_offset=4
   - r9.type=packet
   - r9.packet_offset=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 
 messages:
   - "7:9: Code becomes unreachable (assume r1 == r2)"
@@ -1198,7 +1206,7 @@ messages:
 ---
 test-case: assume reg-vs-reg with different types (stack < number)
 
-pre: ["r1.type=stack", "r1.stack_offset=0", "r2.type=number", "r2.svalue=10", "r2.uvalue=10"]
+pre: ["r1.type=stack", "r1.stack_offset=0", "r1.stack_frame_top=512", "r2.type=number", "r2.svalue=10", "r2.uvalue=10"]
 
 code:
   <start>: |
@@ -1444,7 +1452,7 @@ test-case: 32-bit equality when a zone bound exceeds the 64-bit range
 # against r1.uvalue's upper bound gives r0.svalue <= 2^64 + 0x7f7f0000, a sound
 # bound that no int64_t can hold. Reading it raw aborted the analysis.
 pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096", "r10.uvalue=[4096, 2147418112]",
       "meta_offset=0", "packet_size=0"]
 
 code:

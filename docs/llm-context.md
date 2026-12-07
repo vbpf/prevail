@@ -74,6 +74,7 @@ Each register has multiple abstract properties:
 | `r<N>.shared_region_size` | Size of the shared region (for bounds checking) |
 | `r<N>.shared_access` | What the program may do with the shared region: -1 read-only, 0 read-write (not shown), 1 write-only |
 | `r<N>.stack_numeric_size` | Number of contiguous numeric bytes at stack location |
+| `r<N>.stack_frame_top` | Top of the call frame a stack pointer points into (the `r10.stack_offset` of the function that owns it) |
 | `r<N>.map_fd` | Map file descriptor value (if type=map_fd) |
 
 **Interval notation**: `[min, max]` means the value is constrained to that range. `[1, 2147418112]` is a typical pointer address range; a lower bound of 0 means the pointer may be null.
@@ -174,6 +175,9 @@ Where:
 | `Upper bound must be at most X` | Access extends past end of region |
 | `Lower bound must be at least meta_offset` | Packet access before metadata start |
 | `Lower bound must be at least r10.stack_offset - subprogram_stack_size` | Stack underflow |
+| `Lower bound must be at least r<N>.stack_frame_top - subprogram_stack_size` | Access through a stack pointer starts below the call frame the pointer points into |
+| `Upper bound must be at most r<N>.stack_frame_top` | Access through a stack pointer extends above the call frame the pointer points into (e.g. `r10 + 8` in a subprogram) |
+| `Cannot subtract pointers to different stack frames` | Stack pointers into different call frames are subtracted or compared |
 | `Stack content is not numeric` | Reading non-numeric data from stack |
 | `Possible null access` | Pointer might be NULL |
 | `Possible null argument` | Pointer passed to a helper might be NULL |
@@ -653,7 +657,8 @@ After this:
 
 **Stack Behavior:**
 - Each subprogram has its own stack frame
-- Stack offsets are validated per frame
+- Stack offsets are validated per frame: an access must lie within the frame the pointer was derived from (`stack_frame_top`), so a subprogram cannot reach above its own `r10`
+- Stack pointers into different frames cannot be compared or subtracted, and a pointer into a frame is forgotten when its function returns
 - Returning merges the callee's exit state into the caller
 
 **Common Failure:**
