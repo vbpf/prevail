@@ -192,13 +192,11 @@ class EbpfChecker final {
     const AnalysisContext& context;
 
   public:
-    /// The types that `reg` may have in any of `states`.
-    static TypeSet types_over(const std::vector<const EbpfDomain*>& states, const Reg& reg) {
+    /// The types that `reg` may have in `state`.
+    static TypeSet types_of(const EbpfDomain& state, const Reg& reg) {
         TypeSet types;
-        for (const EbpfDomain* state : states) {
-            for (const TypeEncoding type : state->state.enumerate_types(reg)) {
-                types |= TypeSet{type};
-            }
+        for (const TypeEncoding type : state.state.enumerate_types(reg)) {
+            types |= TypeSet{type};
         }
         return types;
     }
@@ -215,22 +213,38 @@ static std::optional<Reg> memory_base(const Instruction& ins) {
     return {};
 }
 
-std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
-                                                               const Instruction& ins, const AnalysisContext& context) {
-    // A runtime that lowers context and socket fields per instruction (see
-    // ebpf_platform_t::context_access_requires_zero_offset) lowers each load or store once, whatever state
-    // it runs in. So a base that is such a structure in one state must be the same kind of pointer in all
-    // of them. ValidAccess accepts each possible type of a base on its own, and sees one state of one copy.
+/// The base register that the rule of ebpf_domain_check_instruction() is about, if it applies to `ins`.
+///
+/// A runtime that lowers context and socket fields per instruction (see
+/// ebpf_platform_t::context_access_requires_zero_offset) lowers each load or store once, whatever state
+/// it runs in. So a base that is such a structure in one state must be the same kind of pointer in all
+/// of them. ValidAccess accepts each possible type of a base on its own, and sees one state of one copy.
+static std::optional<Reg> lowered_memory_base(const Instruction& ins, const AnalysisContext& context) {
     const auto* platform = context.program_info().platform;
     if (!platform || !platform->context_access_requires_zero_offset) {
         return {};
     }
-    const auto base = memory_base(ins);
-    if (!base) {
+    return memory_base(ins);
+}
+
+InstructionFacts ebpf_domain_instruction_facts(const EbpfDomain& state, const Instruction& ins,
+                                               const AnalysisContext& context) {
+    if (const auto base = lowered_memory_base(ins, context)) {
+        return {.memory_base_types = EbpfChecker::types_of(state, *base)};
+    }
+    return {};
+}
+
+std::optional<VerificationError> ebpf_domain_check_instruction(const std::span<const InstructionFacts> facts,
+                                                               const Instruction& ins, const AnalysisContext& context) {
+    if (!lowered_memory_base(ins, context)) {
         return {};
     }
     const TypeSet lowered{T_CTX, T_SOCKET};
-    const TypeSet base_types = EbpfChecker::types_over(states, *base);
+    TypeSet base_types;
+    for (const InstructionFacts& state_facts : facts) {
+        base_types |= state_facts.memory_base_types;
+    }
     if ((base_types & lowered).is_empty() || base_types.is_singleton()) {
         return {};
     }

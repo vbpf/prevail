@@ -142,6 +142,24 @@ struct FailureSlice {
 
 struct AnalysisResult {
     std::map<Label, InvariantMapPair> invariants;
+    /// Whether `invariants` holds the invariants (VerbosityOptions::keep_invariants).
+    ///
+    /// If not, `pre` and `post` of a label say only whether the point can be reached: each is bottom if
+    /// it cannot and, if it can, a placeholder that is not bottom: top over an empty stack, so that it costs
+    /// nothing whatever the configured stack size. It is not what the analysis found, and is not a state
+    /// of this program to combine with others. The functions that show or query invariants refuse to
+    /// (print_invariants, invariant_at, check_observation_at_label, compute_failure_slices). The errors,
+    /// find_first_error and find_unreachable are the same either way.
+    bool invariants_kept = true;
+    /// The largest number of reachable states that `invariants` held at one time during the analysis.
+    /// With the invariants kept it is their number at the end: two for every reachable instruction,
+    /// less the post-states that are bottom.
+    size_t peak_states_held{};
+
+    /// Throws InternalError if the invariants were not kept. For whoever is about to show or query one:
+    /// a top that stands for "not kept" must not pass for what the analysis found.
+    void require_invariants_kept() const;
+
     bool failed = false;
     /// Upper bound on the loop iterations of a whole run, all loops taken together.
     int max_loop_count{};

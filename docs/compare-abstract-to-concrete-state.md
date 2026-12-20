@@ -53,6 +53,10 @@ Consistency is the default because partial observations naturally omit facts (wh
 
 Prevail exposes this functionality via `prevail::AnalysisResult`.
 
+The checks need the invariants, so the analysis has to keep them: `VerbosityOptions::keep_invariants`, which is
+the default for `analyze()`. On a result without them (`AnalysisResult::invariants_kept` is `false`) every
+check fails with a message that says so.
+
 ```cpp
 namespace prevail {
 

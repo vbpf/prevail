@@ -181,6 +181,7 @@ void print_program(const Program& prog, std::ostream& os, const VerbosityOptions
 
 void print_invariants(std::ostream& os, const Program& prog, const AnalysisResult& result,
                       const VerbosityOptions& verbosity) {
+    result.require_invariants_kept();
     DetailedPrinter printer{os, prog, verbosity.print_line_info};
     for (const BasicBlock& bb : BasicBlock::collect_basic_blocks(prog.cfg(), verbosity.simplify)) {
         if (result.invariants.at(bb.first_label()).pre.is_bottom()) {
@@ -780,8 +781,11 @@ std::ostream& operator<<(std::ostream& os, const btf_line_info_t& line_info) {
 void print_invariants_filtered(std::ostream& os, const Program& prog, const AnalysisResult& result,
                                const std::set<Label>& filter, const VerbosityOptions& verbosity,
                                const std::map<Label, RelevantState>* relevance) {
-    DetailedPrinter printer{os, prog, verbosity.print_line_info};
     const bool compact = verbosity.compact_slice;
+    if (!compact) {
+        result.require_invariants_kept();
+    }
+    DetailedPrinter printer{os, prog, verbosity.print_line_info};
     const auto basic_blocks = BasicBlock::collect_basic_blocks(prog.cfg(), verbosity.simplify);
 
     // Build a mapping from each label in a basic block to the block's first label.

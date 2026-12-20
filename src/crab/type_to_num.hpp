@@ -80,6 +80,9 @@ struct TypeToNumDomain {
     TypeToNumDomain(const TypeToNumDomain& other) = default;
     TypeToNumDomain(TypeToNumDomain&& other) noexcept = default;
     TypeToNumDomain& operator=(const TypeToNumDomain& other) = default;
+    // Declaring the copy assignment suppresses the implicit move assignment, and assigning from a temporary
+    // would then copy every constraint into the buffers of the state it replaces.
+    TypeToNumDomain& operator=(TypeToNumDomain&& other) noexcept = default;
 
     static TypeToNumDomain bottom() { return TypeToNumDomain{TypeDomain::top(), NumAbsDomain::bottom()}; }
     static TypeToNumDomain top() { return TypeToNumDomain{TypeDomain::top(), NumAbsDomain::top()}; }

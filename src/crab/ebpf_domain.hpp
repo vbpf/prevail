@@ -43,14 +43,29 @@ void ebpf_domain_transform(EbpfDomain& inv, const Instruction& ins, const Analys
 std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
                                                    const Label& where, const AnalysisContext& context);
 
+/// What ebpf_domain_check_instruction() needs to know of one state in which an instruction runs.
+///
+/// It is a few bytes, where a state is not: the analysis can keep one for every instruction without keeping
+/// the states they were taken from.
+struct InstructionFacts final {
+    /// The types that the base register of a memory access may have in the state. Empty for an instruction
+    /// that the rules about whole instructions do not concern.
+    TypeSet memory_base_types;
+};
+
+/// The facts of `state`, a reachable pre-state of `ins`.
+[[nodiscard]]
+InstructionFacts ebpf_domain_instruction_facts(const EbpfDomain& state, const Instruction& ins,
+                                               const AnalysisContext& context);
+
 /// Checks what must hold of one instruction over all the states in which it runs, taken together.
 ///
 /// ebpf_domain_check() judges one state. A rule that relates states is out of its reach: one instruction
 /// runs in the states of every path that reaches it, and, since a subprogram is analyzed once per call
-/// site, in those of every copy that inlining makes of it. `states` are the reachable pre-states of all
-/// the copies of `ins`.
+/// site, in those of every copy that inlining makes of it. `facts` are those of the reachable pre-states of
+/// all the copies of `ins`.
 [[nodiscard]]
-std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
+std::optional<VerificationError> ebpf_domain_check_instruction(std::span<const InstructionFacts> facts,
                                                                const Instruction& ins, const AnalysisContext& context);
 
 // TODO: make this an explicit instruction
