@@ -166,9 +166,10 @@ class Wto final {
     // one native stack frame (or more) per level: the fixpoint iterator, operator<<, and the
     // destructor of the shared_ptr chain itself. Bounding the depth where cycles are created
     // keeps a crafted CFG from overflowing the C++ stack in any of them.
-    // The bound rejects nothing that could be analyzed in practice: the fixpoint iterator runs
-    // every cycle body at least twice (one ascending and one descending step), so a nest of
-    // depth d takes at least 2^d visits of the innermost head.
+    // The bound rejects little that could be analyzed in practice: the fixpoint iterator runs the
+    // body of a cycle several times unless the state at its head is stable from the start, and each
+    // run solves the cycles nested in it again, so the work on a nest grows geometrically with its
+    // depth (see RuntimeConfig::max_fixpoint_evaluations).
     static constexpr int max_nesting_depth = 32;
 
     // Throws RuntimeInputError if the cycles of cfg nest deeper than max_nesting_depth.

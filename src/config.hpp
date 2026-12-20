@@ -74,6 +74,13 @@ struct RuntimeConfig {
     // itself: helpers that reallocate the packet, and ordinary traffic, can make it longer.
     int max_packet_size = 0xffff;
 
+    // The most instruction evaluations that the analysis may spend on loops, on top of the one
+    // evaluation that every instruction takes. A loop is solved by evaluating its body a few times,
+    // and solved again on every such pass of each loop around it, so the work on a nest of loops
+    // grows geometrically with its depth. A program that needs more is rejected. The default is the
+    // number of instructions Linux lets its own verifier process (BPF_COMPLEXITY_LIMIT_INSNS).
+    int max_fixpoint_evaluations = 1'000'000;
+
     // A tail call replaces only the frame that makes it. The frames of that function's callers stay on the
     // stack, under the frames of the target program, until the target returns to them; a chain of tail calls
     // holds them once per call. So that a chain's stack stays bounded, a tail call is allowed only where the
@@ -84,6 +91,7 @@ struct RuntimeConfig {
     static constexpr int MAX_CALL_STACK_FRAMES_LIMIT = 128;
     static constexpr int MAX_INLINED_CALLS_LIMIT = (1 << 20);
     static constexpr int MAX_PACKET_SIZE_LIMIT = (1 << 30);
+    static constexpr int MAX_FIXPOINT_EVALUATIONS_LIMIT = (1 << 30);
 
     [[nodiscard]]
     int total_stack_size() const noexcept {
@@ -115,6 +123,11 @@ struct RuntimeConfig {
         if (max_packet_size <= 0 || max_packet_size > MAX_PACKET_SIZE_LIMIT) {
             throw std::invalid_argument("max_packet_size must be in [1, " + std::to_string(MAX_PACKET_SIZE_LIMIT) +
                                         "], got " + std::to_string(max_packet_size));
+        }
+        if (max_fixpoint_evaluations <= 0 || max_fixpoint_evaluations > MAX_FIXPOINT_EVALUATIONS_LIMIT) {
+            throw std::invalid_argument("max_fixpoint_evaluations must be in [1, " +
+                                        std::to_string(MAX_FIXPOINT_EVALUATIONS_LIMIT) + "], got " +
+                                        std::to_string(max_fixpoint_evaluations));
         }
     }
 };

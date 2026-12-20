@@ -268,9 +268,21 @@ Node 3 in (2 (3 4) 5):
 ```
 
 Nesting depth is limited to `Wto::max_nesting_depth` (32); constructing a `Wto` for a CFG that
-nests deeper throws `RuntimeInputError`. The fixpoint iterator recurses once per nesting level and
-runs each component body at least twice, so deeper nests would exhaust the native stack, and could
-not be analyzed in reasonable time anyway.
+nests deeper throws `RuntimeInputError`. The fixpoint iterator recurses once per nesting level, so
+deeper nests would exhaust the native stack.
+
+Depth is not the only cost of a nest. A component is solved by running its body until the state at
+its head is stable, and each run solves the components nested in it again, from their entry states.
+A component whose head state is stable when it is entered takes one run: the run returns a state
+equivalent to its input, which is then an exact fixpoint, and no descending step follows. A
+component whose head state changes, such as a counted loop, takes four or five runs, so the work on
+a nest of counted loops grows about fivefold with each level.
+
+The iterator counts instruction evaluations to bound this. Every instruction is evaluated once;
+loops may add `max_fixpoint_evaluations` more (default 1,000,000, `--max-fixpoint-evaluations`).
+A program that needs more is rejected with `Program is too complex to analyze`, since states that
+have not reached a fixpoint prove nothing. The count bounds the number of evaluations, not their
+time: one evaluation costs more the more registers and stack cells the program's state tracks.
 
 ### Iteration with WTO
 
