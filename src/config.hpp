@@ -68,6 +68,13 @@ struct RuntimeConfig {
     // breadth that max_call_stack_frames leaves unconstrained.
     int max_inlined_calls = 256;
 
+    // Maximum number of CFG nodes that inlining local calls may add to one program.
+    // Each call instance clones its whole callee, so max_inlined_calls alone leaves
+    // the inlined program at up to max_inlined_calls times the size of the program
+    // as written. With this bound it is that size plus a fixed number of nodes, so
+    // the memory that the analysis keeps per node is not multiplied by the calls.
+    int max_inlined_nodes = 1 << 14;
+
     // The largest offset from the packet's start at which a packet pointer that is not
     // known to lie inside the packet may be compared or subtracted, so that its address
     // cannot wrap around (Linux's MAX_PACKET_OFF). It is not assumed to bound the packet
@@ -83,6 +90,7 @@ struct RuntimeConfig {
     static constexpr int MAX_SUBPROGRAM_STACK_SIZE = 1024 * 1024;
     static constexpr int MAX_CALL_STACK_FRAMES_LIMIT = 128;
     static constexpr int MAX_INLINED_CALLS_LIMIT = (1 << 20);
+    static constexpr int MAX_INLINED_NODES_LIMIT = (1 << 24);
     static constexpr int MAX_PACKET_SIZE_LIMIT = (1 << 30);
 
     [[nodiscard]]
@@ -111,6 +119,10 @@ struct RuntimeConfig {
         if (max_inlined_calls <= 0 || max_inlined_calls > MAX_INLINED_CALLS_LIMIT) {
             throw std::invalid_argument("max_inlined_calls must be in [1, " + std::to_string(MAX_INLINED_CALLS_LIMIT) +
                                         "], got " + std::to_string(max_inlined_calls));
+        }
+        if (max_inlined_nodes <= 0 || max_inlined_nodes > MAX_INLINED_NODES_LIMIT) {
+            throw std::invalid_argument("max_inlined_nodes must be in [1, " + std::to_string(MAX_INLINED_NODES_LIMIT) +
+                                        "], got " + std::to_string(max_inlined_nodes));
         }
         if (max_packet_size <= 0 || max_packet_size > MAX_PACKET_SIZE_LIMIT) {
             throw std::invalid_argument("max_packet_size must be in [1, " + std::to_string(MAX_PACKET_SIZE_LIMIT) +
