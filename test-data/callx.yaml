@@ -99,7 +99,7 @@ post:
 messages:
   - "0: Upper bound must be at most r2.shared_region_size (within(r2:key_size(r1)))"
 ---
-test-case: callx bpf_map_lookup_elem shared key - too small
+test-case: callx bpf_map_lookup_elem shared key - starts before the region
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
       "r2.type=shared", "r2.shared_offset=-2", "r2.shared_region_size=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=[1, 2147418112]",

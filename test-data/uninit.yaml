@@ -496,7 +496,7 @@ post:
 messages: []
 
 ---
-test-case: Read uninitialized stack range - aligned
+test-case: Read uninitialized stack range - aligned, at the top of the stack
 
 pre:
   - r10.type=stack

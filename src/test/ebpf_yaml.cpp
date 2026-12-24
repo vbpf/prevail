@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <map>
 #include <ranges>
@@ -11,6 +12,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <variant>
 
 #include <yaml-cpp/yaml.h>
@@ -254,6 +256,17 @@ static ObservationCheckMode parse_mode(const YAML::Node& node) {
     throw RuntimeInputError("Invalid observation mode: " + s);
 }
 
+// A key that nothing reads is an error: with a misspelled `messages` or `observe`, a case would pass without
+// checking what it says it checks.
+static void require_known_keys(const YAML::Node& node, const std::initializer_list<std::string_view> known) {
+    for (const auto& entry : node) {
+        const auto key = entry.first.as<string>();
+        if (std::ranges::find(known, key) == known.end()) {
+            throw RuntimeInputError("unknown key '" + key + "'");
+        }
+    }
+}
+
 static std::vector<TestCase::Observation> parse_observations(const YAML::Node& observe_node) {
     std::vector<TestCase::Observation> res;
     if (!observe_node.IsDefined() || observe_node.IsNull()) {
@@ -266,6 +279,7 @@ static std::vector<TestCase::Observation> parse_observations(const YAML::Node& o
         if (!item.IsMap()) {
             throw RuntimeInputError("observe item must be a map");
         }
+        require_known_keys(item, {"at", "point", "mode", "constraints"});
         const Label label = parse_label_scalar(item["at"]);
         const InvariantPoint point = parse_point(item["point"]);
         const ObservationCheckMode mode = parse_mode(item["mode"]);
@@ -289,7 +303,6 @@ static std::vector<TestCase::Observation> parse_observations(const YAML::Node& o
 
 struct RawTestCase {
     string test_case;
-    std::optional<string> expected_exception;
     std::set<string> options;
     vector<string> pre;
     vector<std::tuple<string, vector<string>>> raw_blocks;
@@ -331,9 +344,10 @@ static std::optional<string> as_optional_string(const YAML::Node& optional_node)
 }
 
 static RawTestCase parse_case(const YAML::Node& case_node) {
+    require_known_keys(case_node,
+                       {"test-case", "expected-exception", "options", "pre", "code", "post", "messages", "observe"});
     return RawTestCase{
         .test_case = case_node["test-case"].as<string>(),
-        .expected_exception = as_optional_string(case_node["expected-exception"]),
         .options = as_set_empty_default(case_node["options"]),
         .pre = case_node["pre"].as<vector<string>>(),
         .raw_blocks = parse_code(case_node["code"]),
@@ -341,6 +355,21 @@ static RawTestCase parse_case(const YAML::Node& case_node) {
         .messages = as_set_empty_default(case_node["messages"]),
         .observe = case_node["observe"],
     };
+}
+
+// A line that is no instruction is an error of the test, not a program with an undefined instruction in it.
+static Instruction parse_code_line(const string& line, const std::map<string, Label>& label_name_to_label) {
+    const string context = "cannot parse instruction '" + line + "'";
+    Instruction ins = Undefined{0};
+    try {
+        ins = parse_instruction(line, label_name_to_label, {});
+    } catch (const RuntimeInputError& e) {
+        throw RuntimeInputError(context + ": " + e.what());
+    }
+    if (std::holds_alternative<Undefined>(ins)) {
+        throw RuntimeInputError(context);
+    }
+    return ins;
 }
 
 static InstructionSeq raw_cfg_to_instruction_seq(const vector<std::tuple<string, vector<string>>>& raw_blocks) {
@@ -357,16 +386,7 @@ static InstructionSeq raw_cfg_to_instruction_seq(const vector<std::tuple<string,
     label_index = 0;
     for (const auto& [label_name, raw_block] : raw_blocks) {
         for (const string& line : raw_block) {
-            try {
-                const Instruction& ins = parse_instruction(line, label_name_to_label, {});
-                if (std::holds_alternative<Undefined>(ins)) {
-                    std::cout << "text:" << line << "; ins: " << ins << "\n";
-                }
-                res.emplace_back(label_index, ins, std::optional<btf_line_info_t>());
-            } catch (const std::exception& e) {
-                std::cout << "text:" << line << "; error: " << e.what() << "\n";
-                res.emplace_back(label_index, Undefined{0}, std::optional<btf_line_info_t>());
-            }
+            res.emplace_back(label_index, parse_code_line(line, label_name_to_label), std::optional<btf_line_info_t>());
             label_index++;
         }
     }
@@ -422,22 +442,23 @@ static TestCase read_case(const RawTestCase& raw_case) {
                     .observations = parse_observations(raw_case.observe)};
 }
 
-static vector<TestCase> read_suite(const string& path) {
-    std::ifstream f{path};
-    if (!f) {
-        throw RuntimeInputError("could not open YAML suite: " + path);
-    }
+vector<TestCase> read_yaml_suite(std::istream& input, const string& path) {
     vector<TestCase> res;
+    std::set<string> names;
     try {
-        for (const YAML::Node& config : YAML::LoadAll(f)) {
-            const RawTestCase raw_case = parse_case(config);
-            if (raw_case.expected_exception.has_value()) {
+        for (const YAML::Node& config : YAML::LoadAll(input)) {
+            const auto name = config["test-case"].as<string>();
+            // Each case is a Catch2 section, and Catch2 runs only one of the sections that share a name.
+            if (!names.insert(name).second) {
+                throw RuntimeInputError("in YAML suite " + path + ": two test cases are named '" + name + "'");
+            }
+            if (const auto expected_exception = as_optional_string(config["expected-exception"])) {
                 TestCase tc;
-                tc.name = raw_case.test_case;
-                tc.expected_exception = raw_case.expected_exception;
+                tc.name = name;
+                tc.expected_exception = expected_exception;
 
                 try {
-                    (void)read_case(raw_case);
+                    (void)read_case(parse_case(config));
                     tc.actual_exception = std::nullopt;
                 } catch (const RuntimeInputError& ex) {
                     tc.actual_exception = ex.what();
@@ -449,7 +470,11 @@ static vector<TestCase> read_suite(const string& path) {
 
                 res.push_back(std::move(tc));
             } else {
-                res.push_back(read_case(raw_case));
+                try {
+                    res.push_back(read_case(parse_case(config)));
+                } catch (const RuntimeInputError& e) {
+                    throw RuntimeInputError("in YAML suite " + path + ", test case '" + name + "': " + e.what());
+                }
             }
         }
     } catch (const YAML::Exception& e) {
@@ -699,7 +724,11 @@ void foreach_suite(const string& path, const std::function<void(const TestCase&)
     auto [it, inserted] = cache.try_emplace(path);
     if (inserted) {
         try {
-            it->second = read_suite(path);
+            std::ifstream input{path};
+            if (!input) {
+                throw RuntimeInputError("could not open YAML suite: " + path);
+            }
+            it->second = read_yaml_suite(input, path);
         } catch (...) {
             cache.erase(it);
             throw;
