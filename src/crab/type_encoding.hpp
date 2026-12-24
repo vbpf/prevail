@@ -25,6 +25,7 @@ enum class DataKind {
     shared_region_sizes,
     shared_accesses,
     stack_numeric_sizes,
+    stack_frame_tops,
     socket_offsets,
     btf_id_offsets,
     alloc_mem_offsets,

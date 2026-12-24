@@ -27,6 +27,10 @@ struct RegPack {
     Variable shared_region_size;
     Variable shared_access; // What the program may do with the region, as an EbpfMapAccess value.
     Variable stack_numeric_size;
+    // The stack_offset of the top of the call frame that a T_STACK register points into: the value r10 has
+    // in the function that owns the frame. A stack pointer belongs to the frame of the r10 it was derived
+    // from, wherever arithmetic has moved its stack_offset since.
+    Variable stack_frame_top;
     Variable socket_offset;
     Variable btf_id_offset;
     Variable alloc_mem_offset;

@@ -4,8 +4,8 @@
 test-case: bpf_map_lookup_elem
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -19,15 +19,16 @@ post:
   - r0.uvalue=[0, 2147418112]
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
 ---
 test-case: bpf_map_lookup_elem null check discards stale destination kind values
 
 pre: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
       "r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r6.type=stack", "r6.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r6.type=stack", "r6.stack_offset=504", "r6.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -49,9 +50,9 @@ messages:
 test-case: bpf_map_lookup_elem copied null check discards stale destination kind values
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r6.type=stack", "r6.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r6.type=stack", "r6.stack_offset=504", "r6.stack_frame_top=512",
       "r7.type=number", "r7.svalue=-1",
       "s[504...511].type=number"]
 
@@ -75,8 +76,8 @@ messages:
 test-case: skc_lookup_tcp checked socket can read common state field
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -97,13 +98,14 @@ post:
   - r0.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...507].type=number
 ---
 test-case: skc_lookup_tcp checked socket can read narrow common fields
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -134,13 +136,14 @@ post:
   - r3.uvalue=[0, 255]
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...507].type=number
 ---
 test-case: skc_lookup_tcp checked socket can read dst_port as u32
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -161,13 +164,14 @@ post:
   - r1.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...507].type=number
 ---
 test-case: skc_lookup_tcp rejects socket type-priority access
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -190,8 +194,8 @@ messages:
 test-case: skc_lookup_tcp rejects socket padding access
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -214,8 +218,8 @@ messages:
 test-case: skc_lookup_tcp rejects narrow bound_dev_if access
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -317,7 +321,7 @@ messages:
 test-case: bpf_map_lookup_elem with non-numeric stack key
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "r2.type=stack"]
 
 code:
@@ -333,8 +337,8 @@ messages:
 test-case: bpf_map_lookup_elem with stack key running past the top of the stack
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096",
-      "r2.type=stack", "r2.stack_offset=4094",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
+      "r2.type=stack", "r2.stack_offset=4094", "r2.stack_frame_top=4096",
       "s[4094...4095].type=number"]
 
 code:
@@ -350,8 +354,8 @@ messages:
 test-case: bpf_map_lookup_elem with stack key running below the current frame
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=-2",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=-2", "r2.stack_frame_top=512",
       "s[0...1].type=number"]
 
 code:
@@ -367,9 +371,9 @@ messages:
 test-case: bpf_map_update_elem with numeric stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r3.type=stack", "r3.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r3.type=stack", "r3.stack_offset=496", "r3.stack_frame_top=512",
       "r4.type=number",
       "s[496...511].type=number"]
 
@@ -381,14 +385,15 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...511].type=number
 
 ---
 test-case: bpf_map_update_elem with shared value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=4", "r3.svalue=[1, 2147418112]", "r3.uvalue=[1, 2147418112]",
       "r4.type=number",
       "s[496...511].type=number"]
@@ -401,14 +406,15 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...511].type=number
 
 ---
 test-case: bpf_map_update_elem with shared value too small
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=2", "r3.svalue=[1, 2147418112]", "r3.uvalue=[1, 2147418112]",
       "r4.type=number",
       "s[496...511].type=number"]
@@ -427,8 +433,8 @@ messages:
 test-case: bpf_map_update_elem with shared value larger than target region
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=64", "r3.svalue=[1, 2147418112]", "r3.uvalue=[1, 2147418112]",
       "r4.type=number",
       "s[496...511].type=number"]
@@ -441,14 +447,15 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...511].type=number
 
 ---
 test-case: bpf_map_update_elem with shared value may be null
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=4", "r3.svalue=[0, 2147418112]", "r3.uvalue=[0, 2147418112]",
       "r4.type=number",
       "s[496...511].type=number"]
@@ -468,8 +475,8 @@ test-case: bpf_map_update_elem with packet value
 
 pre: ["meta_offset=0",
       "r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=packet", "r3.packet_offset=0", "packet_size=4",
       "r4.type=number",
       "s[496...511].type=number"]
@@ -482,6 +489,7 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...511].type=number
   - meta_offset=0
   - packet_size=4
@@ -490,9 +498,9 @@ post:
 test-case: bpf_map_update_elem with non-numeric stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
-      "r3.type=stack", "r3.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
+      "r3.type=stack", "r3.stack_offset=496", "r3.stack_frame_top=512",
       "r4.type=number",
       "s[504...511].type=number"]
 
@@ -509,9 +517,9 @@ messages:
 test-case: bpf_map_update_elem with stack value running past the top of the stack
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096",
-      "r2.type=stack", "r2.stack_offset=4088",
-      "r3.type=stack", "r3.stack_offset=4094",
+      "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096",
+      "r2.type=stack", "r2.stack_offset=4088", "r2.stack_frame_top=4096",
+      "r3.type=stack", "r3.stack_offset=4094", "r3.stack_frame_top=4096",
       "r4.type=number",
       "s[4088...4095].type=number"]
 
@@ -528,8 +536,8 @@ messages:
 test-case: bpf_map_update_elem with context value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=ctx", "r3.ctx_offset=0",
       "r4.type=number",
       "s[504...511].type=number"]
@@ -549,8 +557,8 @@ messages:
 test-case: bpf_map_pop_elem forgets the previous stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=508",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=508", "r2.stack_frame_top=512",
       "s[504...507].type=number", "s[504...507].svalue=7", "s[504...507].uvalue=7",
       "s[508...511].type=number", "s[508...511].svalue=0", "s[508...511].uvalue=0"]
 
@@ -562,6 +570,7 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=7
   - s[504...507].uvalue=7
@@ -569,8 +578,8 @@ post:
 test-case: bpf_map_peek_elem forgets the previous stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=508",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=508", "r2.stack_frame_top=512",
       "s[504...507].type=number", "s[504...507].svalue=7", "s[504...507].uvalue=7",
       "s[508...511].type=number", "s[508...511].svalue=0", "s[508...511].uvalue=0"]
 
@@ -582,6 +591,7 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
   - s[504...507].svalue=7
   - s[504...507].uvalue=7
@@ -589,8 +599,8 @@ post:
 test-case: bpf_map_pop_elem forgets the previous stack value for a stack-or-shared pointer
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type in {stack, shared}", "r2.stack_offset=508",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type in {stack, shared}", "r2.stack_offset=508", "r2.stack_frame_top=512",
       "r2.shared_offset=0", "r2.shared_region_size=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=[1, 2147418112]",
       "s[508...511].type=number", "s[508...511].svalue=0", "s[508...511].uvalue=0"]
 
@@ -602,13 +612,14 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[508...511].type=number
 ---
 test-case: bpf_map_pop_elem result guards reachable code
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r2.type=stack", "r2.stack_offset=508",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r2.type=stack", "r2.stack_offset=508", "r2.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[508...511].type=number", "s[508...511].svalue=0", "s[508...511].uvalue=0"]
 
 code:
@@ -631,6 +642,7 @@ post:
   - r7.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[508...511].type=number
   - s[508...511].svalue=r7.svalue
   - s[508...511].uvalue=r7.uvalue
@@ -641,8 +653,8 @@ messages:
 test-case: bpf_map_pop_elem with non-numeric stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=508"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=508", "r2.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -657,10 +669,10 @@ messages:
 test-case: bpf_ringbuf_output with numeric stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -671,15 +683,16 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[504...511].type=number
 ---
 test-case: bpf_ringbuf_output with non-numeric stack value
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -712,10 +725,10 @@ messages:
 test-case: bpf_get_stack simple
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -726,6 +739,7 @@ post:
   - s[504...511].type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_get_stack overwriting ctx
 
@@ -764,10 +778,10 @@ post:
 test-case: bpf_get_stack with variable size forgets the type of a spilled pointer
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=[1, 8]", "r3.uvalue=[1, 8]",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -779,14 +793,15 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_get_stack at variable address forgets the type of a spilled pointer
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=[496, 504]",
+      "r2.type=stack", "r2.stack_offset=[496, 504]", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -798,14 +813,15 @@ post:
   - r0.type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_get_stack leaves no stale type cell under the bytes it marks numeric
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -817,14 +833,15 @@ post:
   - s[504...511].type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_get_stack with variable size keeps numeric bytes numeric
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=[1, 8]", "r3.uvalue=[1, 8]",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -836,14 +853,15 @@ post:
   - s[504...511].type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_get_stack over half of a numeric cell keeps the other half
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=4", "r3.uvalue=4",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -857,15 +875,16 @@ post:
   - s[508...511].uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_strtol result at variable address forgets the type of a spilled pointer
 
-pre: ["r1.type=stack", "r1.stack_offset=488",
+pre: ["r1.type=stack", "r1.stack_offset=488", "r1.stack_frame_top=512",
       "r2.type=number", "r2.svalue=8", "r2.uvalue=8",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0",
-      "r4.type=stack", "r4.stack_offset=[496, 504]",
+      "r4.type=stack", "r4.stack_offset=[496, 504]", "r4.stack_frame_top=512",
       "r6.type=ctx", "r6.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[488...495].type=number"]
 
 code:
@@ -881,11 +900,12 @@ post:
   - s[488...495].type=number
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_fib_lookup forgets the params it may overwrite
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -905,14 +925,15 @@ post:
   - s[504...511].uvalue=r5.uvalue
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
 ---
 test-case: bpf_fib_lookup with non-numeric stack params
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=8", "r3.uvalue=8",
       "r4.type=number",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -926,9 +947,9 @@ messages:
 ---
 test-case: bpf_trace_printk with negative size buffer
 
-pre: ["r1.type=stack", "r1.stack_offset=504",
+pre: ["r1.type=stack", "r1.stack_offset=504", "r1.stack_frame_top=512",
       "r2.type=number", "r2.svalue=-13", "r2.uvalue=18446744073709551603",
-      "r10.type=stack", "r10.stack_offset=512"]
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -959,7 +980,7 @@ messages:
 ---
 test-case: bpf_tail_call that fails does not turn a pointer in r0 into a number
 
-pre: ["r0.type=stack", "r0.stack_offset=512",
+pre: ["r0.type=stack", "r0.stack_offset=512", "r0.stack_frame_top=512",
       "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
       "r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=8", "r7.svalue=[1, 2147418112]", "r7.uvalue=[1, 2147418112]"]
 
@@ -1110,8 +1131,8 @@ messages:
 ---
 test-case: bpf_spin_unlock with lock on the stack
 
-pre: ["r1.type=stack", "r1.stack_offset=504",
-      "r10.type=stack", "r10.stack_offset=512"]
+pre: ["r1.type=stack", "r1.stack_offset=504", "r1.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |
@@ -1193,8 +1214,8 @@ post:
 test-case: bpf_sk_fullsock rejects unchecked skc_lookup_tcp result
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -1216,8 +1237,8 @@ messages:
 test-case: bpf_sk_fullsock accepts checked skc_lookup_tcp result
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r10.type=stack", "r10.stack_offset=512",
-      "r2.type=stack", "r2.stack_offset=496",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r2.type=stack", "r2.stack_offset=496", "r2.stack_frame_top=512",
       "r3.type=number", "r3.svalue=12", "r3.uvalue=12",
       "r4.type=number", "r4.svalue=0", "r4.uvalue=0",
       "r5.type=number", "r5.svalue=0", "r5.uvalue=0",
@@ -1239,12 +1260,13 @@ post:
   - r0.uvalue=0
   - r10.type=stack
   - r10.stack_offset=512
+  - r10.stack_frame_top=512
   - s[496...507].type=number
 ---
 test-case: bpf_map_lookup_elem rejects possibly-null map descriptor
 
 pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[0, 2147418112]",
-      "r2.type=stack", "r2.stack_offset=504",
+      "r2.type=stack", "r2.stack_offset=504", "r2.stack_frame_top=512",
       "s[504...511].type=number"]
 
 code:
@@ -1333,12 +1355,12 @@ post:
 ---
 test-case: bpf_strtol with stack-or-shared result pointer does not mark stack numeric
 
-pre: ["r1.type=stack", "r1.stack_offset=488",
+pre: ["r1.type=stack", "r1.stack_offset=488", "r1.stack_frame_top=512",
       "r2.type=number", "r2.svalue=8", "r2.uvalue=8",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0",
-      "r4.type in {stack, shared}", "r4.stack_offset=504",
+      "r4.type in {stack, shared}", "r4.stack_offset=504", "r4.stack_frame_top=512",
       "r4.shared_offset=0", "r4.shared_region_size=8", "r4.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[488...495].type=number"]
 
 code:
@@ -1356,9 +1378,9 @@ messages:
 test-case: bpf_strtol with stack-or-shared result pointer does not retype spilled pointer
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r4.type in {stack, shared}", "r4.stack_offset=504",
+      "r4.type in {stack, shared}", "r4.stack_offset=504", "r4.stack_frame_top=512",
       "r4.shared_offset=0", "r4.shared_region_size=8", "r4.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
       "s[488...495].type=number"]
 
 code:

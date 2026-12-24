@@ -310,7 +310,7 @@ post:
 # because the verifier computed r1 = r10 - 1 where the CPU computes r10 + 0xFFFFFFFF.
 test-case: movsx8 into the same register cannot hide an out-of-bounds stack write
 
-pre: ["r10.type=stack", "r10.stack_offset=512"]
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
 
 code:
   <start>: |

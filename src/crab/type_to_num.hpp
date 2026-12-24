@@ -20,7 +20,7 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_MAP_PROGRAMS, {DataKind::map_fd_programs}},
     {T_PACKET, {DataKind::packet_offsets}},
     {T_SHARED, {DataKind::shared_offsets, DataKind::shared_region_sizes, DataKind::shared_accesses}},
-    {T_STACK, {DataKind::stack_offsets, DataKind::stack_numeric_sizes}},
+    {T_STACK, {DataKind::stack_offsets, DataKind::stack_numeric_sizes, DataKind::stack_frame_tops}},
     {T_NUM, {DataKind::svalues}},
     {T_SOCKET, {DataKind::socket_offsets}},
     {T_BTF_ID, {DataKind::btf_id_offsets}},
