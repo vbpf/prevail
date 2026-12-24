@@ -43,6 +43,12 @@ post:
 | `pre` | Expected preconditions |
 | `post` | Expected postconditions |
 | `messages` | Expected error messages |
+| `observe` | States to compare with the invariant at a given instruction |
+| `expected-exception` | The error that reading the case must end with |
+
+A suite that would not test what it says is an error, which names the case: a key that is not in this table, a
+line of `code` that is no instruction, or two cases of the same name in one file. Catch2 would run only the first
+of the two.
 
 ### 2. Conformance Tests
 

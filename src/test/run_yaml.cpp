@@ -27,7 +27,7 @@ int main(const int argc, char** argv) {
 
     CLI11_PARSE(app, argc, argv);
     bool res = true;
-    foreach_suite(filename, [&](const TestCase& test_case) {
+    const auto run = [&](const TestCase& test_case) {
         if (!pattern.empty() && test_case.name.find(pattern) == test_case.name.npos) {
             return;
         }
@@ -48,6 +48,12 @@ int main(const int argc, char** argv) {
         } else {
             std::cout << "pass\n";
         }
-    });
+    };
+    try {
+        foreach_suite(filename, run);
+    } catch (const RuntimeInputError& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
     return !res;
 }

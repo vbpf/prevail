@@ -78,3 +78,24 @@ pre: []
 code:
   <start>: r1 = 0xffffffffffffffffll
 post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615"]
+---
+test-case: a line that is no instruction is an error
+expected-exception: "cannot parse instruction 'mov r1, 7'"
+pre: []
+code:
+  <start>: mov r1, 7
+post: []
+---
+test-case: an unknown operator is an error
+expected-exception: "cannot parse instruction 'r1 == 7': unknown binary operator: '='"
+pre: []
+code:
+  <start>: r1 == 7
+post: []
+---
+test-case: a jump to a label that names no block is an error
+expected-exception: "cannot parse instruction 'goto <out>': undefined label: '<out>'"
+pre: []
+code:
+  <start>: goto <out>
+post: []

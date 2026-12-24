@@ -279,46 +279,6 @@ post:
 messages:
   - "0: Code becomes unreachable (assume r1 w< r2)"
 ---
-test-case: "assume 1 < [0, 1] implies bottom"
-pre: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-      "r2.type=number", "r2.svalue=[0, 1]", "r2.uvalue=[0, 1]", "r2.uvalue=r2.svalue"]
-code:
-  <start>: assume r1 < r2
-post:
-  - "_|_"
-messages:
-  - "0: Code becomes unreachable (assume r1 < r2)"
----
-test-case: "assume 1 w< [0, 1] implies bottom"
-pre: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-      "r2.type=number", "r2.svalue=[0, 1]", "r2.uvalue=[0, 1]", "r2.uvalue=r2.svalue"]
-code:
-  <start>: assume w1 < r2
-post:
-  - "_|_"
-messages:
-  - "0: Code becomes unreachable (assume r1 w< r2)"
----
-test-case: "assume 2 < [0, 1] implies bottom"
-pre: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-      "r2.type=number", "r2.svalue=[0, 1]", "r2.uvalue=[0, 1]", "r2.uvalue=r2.svalue"]
-code:
-  <start>: assume r1 < r2
-post:
-  - "_|_"
-messages:
-  - "0: Code becomes unreachable (assume r1 < r2)"
----
-test-case: "assume 2 w< [0, 1] implies bottom"
-pre: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-      "r2.type=number", "r2.svalue=[0, 1]", "r2.uvalue=[0, 1]", "r2.uvalue=r2.svalue"]
-code:
-  <start>: assume w1 < r2
-post:
-  - "_|_"
-messages:
-  - "0: Code becomes unreachable (assume r1 w< r2)"
----
 test-case: "assume [2, 3] < [1, 2] implies bottom"
 pre: ["r1.type=number", "r1.svalue=[2, 3]", "r1.uvalue=[2, 3]", "r1.uvalue=r1.svalue",
       "r2.type=number", "r2.svalue=[1, 2]", "r2.uvalue=[1, 2]", "r2.uvalue=r2.svalue"]
@@ -1256,12 +1216,6 @@ pre: ["r1.type=number", "r1.svalue=[-2, 2]"]
 code:
   <start>: assume r1 s> -2
 post: ["r1.type=number", "r1.svalue=[-1, 2]"]
----
-test-case: "assume [0, 3] s> 1"
-pre: ["r1.type=number", "r1.svalue=[0, 3]", "r1.uvalue=[0, 3]", "r1.uvalue=r1.svalue"]
-code:
-  <start>: assume r1 s> 1
-post: ["r1.type=number", "r1.svalue=[2, 3]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume [0, 3] s> 1"
 pre: ["r1.type=number", "r1.svalue=[0, 3]", "r1.uvalue=[0, 3]", "r1.uvalue=r1.svalue"]

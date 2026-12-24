@@ -1265,7 +1265,7 @@ post:
   - r3.svalue=0
 
 ---
-test-case: check that signed right shift by 0 is idempotent - MAX_INT64
+test-case: check that signed right shift by 0 is idempotent - MAX_INT64 - via register
 
 pre:
   - r0.type=number

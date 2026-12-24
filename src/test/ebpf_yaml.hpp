@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <functional>
+#include <istream>
 #include <optional>
 #include <set>
 #include <span>
@@ -31,6 +32,10 @@ struct TestCase {
     };
     std::vector<Observation> observations;
 };
+
+// Read the test cases of one YAML suite; `path` names it in errors. Throws RuntimeInputError if the suite would
+// not test what it says: a key that nothing reads, a line that is no instruction, two cases of one name.
+std::vector<TestCase> read_yaml_suite(std::istream& input, const std::string& path);
 
 void foreach_suite(const std::string& path, const std::function<void(const TestCase&)>& f);
 

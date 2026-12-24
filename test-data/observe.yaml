@@ -238,6 +238,22 @@ observe:
   - at: exit
 
 ---
+test-case: observe invalid - unknown key
+expected-exception: unknown key 'constraint'
+
+pre: []
+
+code:
+  <start>: |
+    exit
+
+post: []
+
+observe:
+  - at: exit
+    constraint: []
+
+---
 test-case: observe invalid - constraints not sequence
 expected-exception: observe.constraints must be a sequence of strings
 
