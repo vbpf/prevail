@@ -78,7 +78,13 @@ Each register has multiple abstract properties:
 
 **Interval notation**: `[min, max]` means the value is constrained to that range. `[1, 2147418112]` is a typical pointer address range; a lower bound of 0 means the pointer may be null.
 
-**Relational constraints**: Entries like `r2.packet_offset=packet_size` indicate relationships between variables.
+**Relational constraints** relate two variables:
+
+| Form | Meaning |
+|------|---------|
+| `r2.svalue=r1.svalue` | The two are equal. Only one of them is given an interval, which holds for both. |
+| `r2.svalue=r1.svalue+4` | The first exceeds the second by exactly 4. |
+| `r1.packet_offset-packet_size<=-4` | The first is at least 4 below the second. `x-y<=0` means `x <= y`; it does not say that they are equal. |
 
 ### 2.3 Stack State Format
 

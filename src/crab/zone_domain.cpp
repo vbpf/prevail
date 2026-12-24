@@ -726,7 +726,7 @@ StringInvariant ZoneDomain::to_set() const {
     const Graph& g = core_->graph();
 
     // Extract all the edges
-    SubGraph g_excl{g, 0};
+    const SubGraph g_excl{g, 0};
 
     // A shared_access is shown only by its interval, and only where it is not read-write (0): it relates only to
     // other registers' shared_access, and read-write is what an invariant that does not mention it means.
@@ -746,7 +746,11 @@ StringInvariant ZoneDomain::to_set() const {
             }
             const Variable vd = *rev_map_.at(d);
             const Weight w = g_excl.edge_val(s, d);
-            if (w == 0) {
+            // This edge alone says vd - vs <= w, so for w == 0 it says vd <= vs. It takes the opposite edge as
+            // well to make the two equal, and only then may one of them stand for both: the other one's interval
+            // and differences are not shown.
+            const Weight* const opposite = g_excl.lookup(d, s);
+            if (w == 0 && opposite && *opposite == 0) {
                 least = std::min(least, vd, VariableRegistry::printing_order);
             } else {
                 diff_csts.emplace(vd, vs, w);
