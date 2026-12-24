@@ -52,7 +52,7 @@ Prevail verifies that eBPF programs:
                                  ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                    ELF Loader & Unmarshaller                    │
-│              (elf_loader.cpp, unmarshal.cpp)                    │
+│           (src/io/elf_*.cpp, src/ir/unmarshal.cpp)              │
 └─────────────────────────────────────────────────────────────────┘
                                  │
                                  ▼
@@ -94,6 +94,10 @@ Prevail verifies that eBPF programs:
 ```text
 src/
 ├── main.cpp        # CLI entry point
+├── verifier.hpp    # Library entry point: analyze()
+├── platform.hpp    # What a platform defines for the verifier
+├── io/             # ELF loading: programs, maps, BTF, relocations
+├── spec/           # Instruction encoding, prototypes and context descriptions
 ├── ir/             # Intermediate representation
 │   ├── syntax.hpp  # Instruction definitions
 │   └── cfg_builder.cpp
@@ -114,7 +118,7 @@ src/
 ## Getting Started
 
 1. **Build the verifier**: See [Building](building.md)
-2. **Run on an ELF file**: `./bin/prevail path/to/program.o section/function`
+2. **Run on an ELF file**: `./bin/prevail path/to/program.o section function` (without a section, it lists the programs of the file)
 3. **Understand the output**: The verifier prints invariants and any errors found
 
 ## Further Reading
@@ -145,7 +149,7 @@ See [llm-context.md](llm-context.md) for the context document and [test-data/llm
 When you discover a verification failure that isn't covered by the existing patterns in Section 4 of `llm-context.md`, please contribute it:
 
 1. **Identify the pattern**: Run `./bin/prevail <sample> <section> -v` and capture the error message and pre-invariant
-2. **Add to Section 4**: Create a new subsection (e.g., `### 4.12 <Pattern Name>`) following the existing format:
+2. **Add to Section 4**: Create a new subsection (e.g., `### 4.17 <Pattern Name>`) following the existing format:
    - **Symptom**: The error message text
    - **Red Flags**: Key invariant properties that indicate this failure
    - **Cause**: Why the verifier rejects this

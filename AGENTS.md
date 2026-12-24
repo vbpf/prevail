@@ -8,8 +8,8 @@
 - **Optimize for auditability.** Choose designs that are easy to step through and review by hand—even if they are marginally slower or more verbose—so that a future engineer can re-establish the soundness argument quickly.
 
 ## Quick project facts
-- **Language & standards:** Core verifier is implemented in modern C++20 (see `CMakeLists.txt`).
-- **Primary deliverables:**
+- **Language & standards:** Core verifier is implemented in modern C++23 (see `CMakeLists.txt`).
+- **Primary deliverables** (built into `bin/`):
   - `prevail`: command-line verifier for eBPF object files.
   - `tests`: Catch2-based regression suite.
   - `run_yaml`: YAML test case runner.
@@ -17,25 +17,31 @@
 
 ## Repository map
 - `src/`
-  - `asm_*`, `cfg/`, `arith/`, `crab/`, `linux/`: verifier implementation broken down by domain.
-  - `main/`: entry points for command-line tools: `check`.
+  - `main.cpp`: entry point of the command-line tool.
+  - `io/`: ELF loading. `ir/`: decoding, control-flow graph, assertions. `spec/`: instruction encoding, prototypes and
+    context descriptions.
+  - `crab/`: abstract domains, instruction semantics (`ebpf_transformer.cpp`) and checks (`ebpf_checker.cpp`).
+    `arith/`, `cfg/`, `crab_utils/`: what they build on.
+  - `linux/`: the Linux platform: program types, helpers, kfuncs.
   - `test/`: Catch2 unit and integration tests.
 - `ebpf-samples/`: sample ELF objects used for manual experimentation.
 - `scripts/`: developer utilities (formatting, license checks, git hooks).
-- `test-data/` and `test-schema.yaml`: YAML-driven verification fixtures.
+- `test-data/`: YAML-driven verification fixtures, and `elf_inventory.json`, the expected verdict of every sample program.
+- `docs/`: how the verifier works. [Testing](docs/testing.md) says where a new test belongs.
 
 ## Build & test workflow
 1. **Configure** (tests are enabled automatically when working from a git checkout):
    ```bash
    cmake -B build -DCMAKE_BUILD_TYPE=Release
    ```
-2. **Build everything** (produces binaries in the repo root via `RUNTIME_OUTPUT_DIRECTORY`):
+2. **Build everything** (produces binaries in `bin/` via `RUNTIME_OUTPUT_DIRECTORY`):
    ```bash
    cmake --build build
    ```
-3. **Run tests** using the generated `tests` executable:
+3. **Run tests** from the repo root:
    ```bash
-   ./tests                      # from the repo root
+   ctest --test-dir build -j4   # everything, in parallel
+   ./bin/tests "~[samples]"     # everything but the sample programs
    ```
 4. **Spot-check the verifier** against bundled samples:
    ```bash
@@ -44,7 +50,7 @@
 5. **Capture reasoning.** When a change introduces or relies on a new invariant, add a targeted regression test and document the invariant in code comments or `docs/` notes so future auditors can reconstruct the argument.
 
 ### Platform notes
-- Linux & macOS: require `cmake`, `clang++`/`g++` with C++20 support, Boost, yaml-cpp, and Microsoft GSL (fetched automatically).
+- Linux & macOS: require `cmake`, `clang++`/`g++` with C++23 support, Boost, yaml-cpp, and Microsoft GSL (fetched automatically).
 - Windows: use Visual Studio Build Tools 2022; NuGet will fetch Boost, and yaml-cpp is built via `ExternalProject_Add`.
 - Docker: `docker build -t verifier .` then run the resulting image for a hermetic environment. Use `--privileged` to exercise the Linux kernel verifier.
 
@@ -58,7 +64,7 @@
 ## Working efficiently
 - Prefer adding new verifier logic under the matching subsystem directory (`cfg/`, `crab/`, etc.) to keep separation of concerns.
 - Tests live beside the production code in `src/test`; add focused Catch2 cases when modifying verifier behavior.
-- When touching YAML-driven fixtures, update schemas in `test-schema.yaml` if new fields are introduced and exercise them via `run_yaml`.
+- YAML-driven fixtures are described in `docs/testing.md` and checked by the reader in `src/test/ebpf_yaml.cpp`; update both if new fields are introduced.
 - Avoid editing vendored sources beneath `external/` unless the task explicitly targets them; instead, wrap behavior in our own code where possible.
 - Keep runtime/tooling flags documented by updating `README.md` if you introduce new CLI options.
 - When in doubt, favor explicit error handling and early exits to surface problems instead of deferring to implicit behavior.

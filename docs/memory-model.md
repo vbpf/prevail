@@ -1,37 +1,43 @@
 # Memory Model
 
-This document describes how Prevail models memory regions.
+This document describes how Prevail models memory. [Type system](type-system.md) describes how it tells the regions
+apart, and lists what an access to each of them requires.
+
+**Files**: `src/crab/ebpf_transformer.cpp` (what an access does), `src/crab/ebpf_checker.cpp` (what it must satisfy),
+`src/crab/array_domain.hpp` (the stack)
 
 ## Memory Regions
 
-eBPF programs can access several memory regions:
+| Region | Type | Reached through | Contents |
+|--------|------|-----------------|----------|
+| Stack | `T_STACK` | `r10` | tracked |
+| Context | `T_CTX` | `r1` at entry | known to be packet pointers or numbers, by field |
+| Packet | `T_PACKET` | fields of the context | unknown numbers |
+| Map values and other shared memory | `T_SHARED` | helpers, addresses of global variables | unknown numbers |
+| Socket | `T_SOCKET` | helpers | unknown numbers |
+| Memory allocated by a helper | `T_ALLOC_MEM` | helpers | unknown numbers |
 
-| Region     | Register | Description                                               |
-|------------|----------|-----------------------------------------------------------|
-| Stack      | R10      | Private stack (configurable, default 512 bytes per frame) |
-| Context    | R1       | Program context (varies by type)                          |
-| Packet     | Derived  | Network packet data                                       |
-| Shared     | Derived  | Shared memory regions                                     |
-| Map Values | Derived  | BPF map contents                                          |
+A pointer is a type and an offset into its region. The offset is a variable of the numeric domain, so it may be an
+interval, or related to other variables.
 
 ## Stack Memory
 
 ### Stack Layout
 
-```text
-R10 (frame pointer) ───────────┐
-                               │
-    ┌──────────────────────────▼───────┐
-    │  Subprogram frame                │  offset: -stack_size to 0
-    ├──────────────────────────────────┤
-    │  Parent frame                    │  offset: -2*stack_size to -stack_size
-    ├──────────────────────────────────┤
-    │  ...                             │
-    └──────────────────────────────────┘
+Stack offsets are absolute. They count from the lowest byte of the whole stack, and the stack grows down. With the
+default sizes (`subprogram_stack_size` = 512, `max_call_stack_frames` = 8) the stack has 4096 bytes:
 
-stack_size = subprogram_stack_size (default 512)
-Total: stack_size × max_call_stack_frames (default 8)
+```text
+4096 ┬───────────────────────────────────┐ ◄── r10 of the entry function
+     │  frame of the entry function      │
+3584 ├───────────────────────────────────┤ ◄── r10 of a function that it calls
+     │  frame of that function           │
+3072 ├───────────────────────────────────┤
+     │  ...                              │
+   0 └───────────────────────────────────┘
 ```
+
+So `*(u64 *)(r10 - 8)` in the entry function is `s[4088...4095]`.
 
 The total is the stack of one program. A tail call replaces only the frame that makes it, so the frames of
 its callers stay on the stack under the target program, once for each call of a chain of tail calls. A tail
@@ -39,340 +45,122 @@ call is therefore allowed only where those frames hold less than 256 bytes: a ch
 then uses less than 33 × 256 bytes more than the total above. With the default frame size that means the
 entry function only.
 
-### Stack Tracking
+### What is tracked
 
-The stack is modeled using `ArrayDomain`:
+`ArrayDomain` keeps two things about the stack:
 
-```cpp
-class ArrayDomain {
-    std::set<Cell> cells;    // Non-overlapping cells
-    std::bitset initialized; // Which bytes are written
-    
-    struct Cell {
-        Interval offset;     // Byte range [lb, ub)
-        Var value;           // Variable tracking cell value
-        Type type;           // Type of stored value
-    };
-};
-```
+- **Cells**: a range of bytes that was written as one value, with a type and the variables of that type, like a
+  register. A pointer that is spilled to the stack is a pointer again when it is loaded.
+- **Numeric bytes**: the set of bytes that are known to hold numbers. The log prints it as `Stack: Numbers -> {...}`.
 
-### Stack Store
+A store with a known offset and width replaces the cells that it overlaps. A load of exactly the bytes of a cell gives
+its value. A load of other bytes gives a number if all of them are numeric, with a value that is known only in simple
+cases, and otherwise a register that the program may not use. The latter covers bytes that were never written and parts
+of a pointer.
 
-```cpp
-void store_to_stack(int offset, int width, Reg value) {
-    // Kill overlapping cells
-    cells.erase_if([&](Cell& c) {
-        return c.offset.overlaps(offset, offset + width);
-    });
-    
-    // Create new cell
-    Var cell_var = fresh_variable();
-    inv.assign(cell_var, value.svalue);
-    
-    cells.insert(Cell{
-        .offset = {offset, offset + width},
-        .value = cell_var,
-        .type = inv.get_type(value)
-    });
-    
-    // Mark bytes as initialized
-    initialized.set(offset, offset + width);
-}
-```
-
-### Stack Load
-
-```cpp
-void load_from_stack(Reg dest, int offset, int width) {
-    // Find exact matching cell
-    Cell* cell = find_cell(offset, width);
-    
-    if (cell && cell->offset == Interval{offset, offset + width}) {
-        // Exact match - copy value
-        inv.assign(dest.svalue, cell->value);
-        inv.assign_type(dest, cell->type);
-    } else {
-        // Partial match or uninitialized - unknown value
-        inv.havoc(dest);
-        inv.assign_type(dest, T_NUM);  // Must be numeric
-    }
-}
-```
+A store at an offset that is not known may have changed any byte that it could reach, so what was known about those
+bytes is forgotten.
 
 ### Stack Access Validation
 
-```cpp
-void check_stack_access(Reg base, int offset, int width) {
-    // base must be stack pointer
-    require(inv.get_type(base) == T_STACK);
-    
-    // Compute absolute offset
-    Interval stack_off = inv.get_interval(base.stack_offset);
-    int abs_offset = stack_off.lb + offset;
-    
-    // Check bounds: must be within current frame
-    require(abs_offset >= total_stack_size - subprogram_stack_size);
-    require(abs_offset + width <= total_stack_size);
-}
-```
+An access must lie between the end of the frame of the current function (`r10.stack_offset - subprogram_stack_size`)
+and the top of the stack (`total_stack_size`). A function may therefore use the frames of its callers, through a pointer
+that they passed to it, but no memory below its own frame. A read by a helper, or by a load whose base is not `r10`,
+must also find only numeric bytes: `Stack content is not numeric` is the message otherwise.
 
 ## Context Memory
 
-The context is a structure passed to the eBPF program.
+The context is the structure that the program gets in `r1`. The program type determines its layout, in
+`EbpfProgramType` (`src/spec/type_descriptors.hpp`):
 
-### Context Types
-
-Different program types have different contexts:
-
-| Program Type  | Context     | Example Fields            |
-|---------------|-------------|---------------------------|
-| XDP           | `xdp_md`    | data, data_end, data_meta |
-| Socket Filter | `__sk_buff` | data, data_end, protocol  |
-| Tracepoint    | varies      | Architecture-specific     |
+- `ctx_descriptor` gives its size, and the offsets of the fields that hold `data`, `data_end` and `data_meta`.
+- `ctx_layout`, if there is one, lists the fields: the offset and span of each, whether it may be read or written, and
+  with which widths.
+- `ctx_writable` says whether the program may store into it at all.
 
 ### Context Access
 
-```cpp
-void load_from_context(Reg dest, int offset, int width) {
-    // Look up field in context descriptor
-    ContextField* field = ctx_descriptor.find(offset, width);
-    
-    if (field) {
-        switch (field->type) {
-            case FIELD_DATA:
-                // Returns packet data pointer
-                inv.assign_type(dest, T_PACKET);
-                inv.assign(dest.packet_offset, 0);
-                break;
-                
-            case FIELD_DATA_END:
-                // Returns packet end pointer
-                inv.assign_type(dest, T_PACKET);
-                // packet_offset set to packet length
-                break;
-                
-            case FIELD_NUMERIC:
-                // Returns numeric value
-                inv.assign_type(dest, T_NUM);
-                inv.assume(dest.svalue >= field->min);
-                inv.assume(dest.svalue <= field->max);
-                break;
-        }
-    } else {
-        // Unknown field - conservative
-        inv.havoc(dest);
-        inv.assign_type(dest, T_NUM);
-    }
-}
-```
+A load of a whole pointer field gives a packet pointer: `data` has `packet_offset` 0, `data_end` has the offset
+`packet_size`, and `data_meta` the offset `data_meta_offset`. A load of a part of such a field gives a register that the
+program may not use, since it holds bytes of an address. Any other load gives a number that is limited only by its
+width.
 
 ### Context Bounds
 
-Context access is bounds-checked:
+An access must lie in `[0, size)`, and a store must not touch a pointer field. That is not enough where the runtime
+rewrites context accesses, as Linux does: what runs is then an access to whatever is behind the field that the offset
+names. There the access must also
 
-```cpp
-void check_context_access(Reg base, int offset, int width) {
-    require(inv.get_type(base) == T_CTX);
-    
-    Interval ctx_off = inv.get_interval(base.ctx_offset);
-    
-    require(ctx_off.lb + offset >= 0);
-    require(ctx_off.ub + offset + width <= CTX_SIZE);
-}
-```
+- have an offset and a width that are known,
+- match a field of `ctx_layout`, with a width that the field allows, and
+- use the context alone as its base. The same instruction cannot access the context on one path and other memory on
+  another, because it is rewritten once.
+
+A platform whose contexts are plain memory says so with `runs_ctx_access_as_written`.
+
+A helper that takes the context needs it unmodified, with `ctx_offset` 0.
 
 ## Packet Memory
 
-Packet data is accessed via pointers derived from context.
-
-### Packet Pointer Derivation
-
-```asm
-R1 = ctx                    ; type: CTX
-R2 = *(u32*)(R1 + data)     ; type: PACKET, offset: 0
-R3 = *(u32*)(R1 + data_end) ; type: PACKET, offset: packet_len
-```
-
 ### Safe Packet Access
 
-Packet access requires bounds checking:
+`packet_size` is the length of the packet, `data_end - data`. Nothing is known about it at first except that it is not
+negative. A comparison with `data_end` is what gives it a bound:
 
-```cpp
-// Safe pattern:
-// if (data + 14 > data_end) return XDP_DROP;
-// eth = (struct ethhdr*)data;
-
-void check_packet_access(Reg ptr, int offset, int width) {
-    require(inv.get_type(ptr) == T_PACKET);
-    
-    Interval pkt_off = inv.get_interval(ptr.packet_offset);
-    
-    // Must have proven: ptr + offset + width <= data_end
-    require(pkt_off.ub + offset + width <= inv.packet_size);
-}
+```c
+if (data + 14 > data_end)
+    return XDP_DROP;
+// here packet_size >= 14, so bytes 0 to 13 can be accessed
+struct ethhdr* eth = data;
 ```
 
-### Packet Bounds Tracking
+An access must lie between `meta_offset` (0, or below it if the program type has a `data_meta` field) and
+`packet_size`. A store also needs a program type that may write the packet (`packet_writable`).
 
-Branch conditions refine packet bounds:
-
-```cpp
-// Before: data in [0, ?], data_end in [0, ?]
-if (data + 14 > data_end) return;
-// After: packet_size >= 14
-
-void assume_packet_bounds(Condition cond) {
-    if (cond == "data + N <= data_end") {
-        inv.assume(packet_size >= N);
-    }
-}
-```
+A helper that may move or resize the packet, such as `bpf_xdp_adjust_head`, ends the life of all packet pointers. The
+program has to load them from the context again.
 
 ## Shared Memory
 
-Shared memory regions are similar to packet data:
-
-```cpp
-struct SharedRegion {
-    Reg base;           // Base pointer
-    Interval size;      // Region size bounds
-};
-
-void check_shared_access(Reg ptr, int offset, int width) {
-    require(inv.get_type(ptr) == T_SHARED);
-    
-    Interval off = inv.get_interval(ptr.shared_offset);
-    Interval size = inv.get_interval(ptr.shared_region_size);
-    
-    // Access must be within region
-    require(off.lb + offset >= 0);
-    require(off.ub + offset + width <= size.lb);
-}
-```
-
-## Map Memory
-
-BPF maps provide key-value storage.
+An access through a `T_SHARED` pointer must lie in `[0, shared_region_size)`. The pointer must be known not to be null,
+and `shared_access` must allow the access: the values of a map may be read-only or write-only for the program.
 
 ### Map Lookup
 
-```cpp
-// r1 = map_fd
-// r2 = &key (stack pointer)
-// r0 = bpf_map_lookup_elem(r1, r2)
+`bpf_map_lookup_elem` returns a `T_SHARED` pointer with `shared_offset` 0 and the value size of the map as
+`shared_region_size`. Its `uvalue` may be 0, which is what says that it may be null. A comparison with 0 splits the
+state:
 
-void handle_map_lookup() {
-    // Return value is either NULL (0) or pointer to value.
-    // The analysis splits into two states:
-    //
-    // Non-null branch (R0 != 0):
-    inv.assign_type(R0, T_MAP);
-    inv.assume(R0.svalue > 0);
-    inv.assume(R0.map_value_size == map_descriptor.value_size);
-
-    // Null branch (R0 == 0):
-    // inv.assign_type(R0, T_NUM);
-    // inv.assume(R0.svalue == 0);
-    //
-    // Programs must check for NULL before dereferencing.
-}
+```text
+call 1             ; r0.type=shared, r0.shared_region_size=4, r0.uvalue=[0, 2147418112]
+if r0 == 0 goto <out>
+                   ; r0.uvalue=[1, 2147418112]
+r1 = *(u32 *)(r0 + 0)
 ```
 
-### Map Value Access
-
-```cpp
-void check_map_access(Reg ptr, int offset, int width) {
-    // Must be non-null
-    require(inv.entails(ptr.svalue > 0));
-    
-    // Must be within value bounds
-    Interval val_size = inv.get_interval(ptr.map_value_size);
-    require(offset >= 0);
-    require(offset + width <= val_size.lb);
-}
-```
+The type is the same on both sides. Only `uvalue` differs.
 
 ## Pointer Arithmetic
 
-### Valid Operations
+| Operation | Result |
+|-----------|--------|
+| context, stack, packet or shared pointer ± number | a pointer into the same region, with the offset changed by the number |
+| number + pointer | the same |
+| pointer - pointer, into the same one of context, stack and packet | a number |
+| anything else | refused |
 
-| Base Type | Operation | Result Type           |
-|-----------|-----------|-----------------------|
-| STACK     | + number  | STACK                 |
-| PACKET    | + number  | PACKET                |
-| CTX       | + number  | CTX (if valid field)  |
-| MAP       | + number  | MAP                   |
-| SHARED    | + number  | SHARED                |
-| NUMBER    | + pointer | Same as pointer       |
-| Pointer   | - pointer | NUMBER (if same type) |
+There are no bounds on the result here. They are checked where the pointer is used.
 
 A SHARED pointer that may still be null (a map lookup result before its null check) cannot be
 moved: `NULL + K` is not a valid address, and comparing the moved value to 0 says nothing
 about the original pointer. ADD and SUB assert that their pointer operands are non-null, so
 programs must check for NULL before doing arithmetic on the pointer.
 
-### Offset Tracking
-
-```cpp
-void do_pointer_add(Reg dst, Reg ptr, Value offset) {
-    Type ptr_type = inv.get_type(ptr);
-    
-    switch (ptr_type) {
-        case T_STACK:
-            inv.add(dst.stack_offset, ptr.stack_offset, offset);
-            inv.assign_type(dst, T_STACK);
-            break;
-            
-        case T_PACKET:
-            inv.add(dst.packet_offset, ptr.packet_offset, offset);
-            inv.assign_type(dst, T_PACKET);
-            // Also update distance to data_end
-            break;
-            
-        // Similar for other pointer types
-    }
-}
-```
-
-## Uninitialized Memory
-
-### Detection
-
-Uninitialized reads are detected:
-
-```cpp
-void check_initialized(int offset, int width) {
-    for (int i = offset; i < offset + width; i++) {
-        if (!initialized.test(i)) {
-            throw VerificationError("read of uninitialized stack");
-        }
-    }
-}
-```
-
-### Spilled Registers
-
-When registers are spilled to stack, their types are preserved:
-
-```cpp
-// Store pointer to stack
-stxdw [r10-8], r1    ; r1 is CTX pointer
-
-// Load pointer from stack
-ldxdw r2, [r10-8]    ; r2 becomes CTX pointer
-
-// The array domain preserves type information
-```
-
 ## Memory Aliasing
 
-Prevail assumes no aliasing between:
-
-- Stack and other memory regions
-- Different map values
-- Packet and context
-
-This simplifies analysis but matches eBPF semantics.
+Prevail assumes that regions of different types do not overlap. A store to the packet or to a map value therefore does
+not change what is known about the stack. It also need not track which map values may be the same, since it keeps
+nothing about the contents of any memory but the stack.
 
 ### Comparing pointers
 
