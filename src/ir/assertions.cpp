@@ -341,7 +341,7 @@ class AssertExtractor {
             Assertion{make_valid_access(ins.access.basereg, ins.access.offset, width, false, AccessType::write)},
             Assertion{make_valid_access(ins.access.basereg, ins.access.offset, width, false, AccessType::read)},
         };
-        if (info.platform && info.platform->context_access_requires_zero_offset) {
+        if (rewrites_ctx_access(info)) {
             // A runtime that lowers context accesses rewrites plain loads and stores only. An atomic
             // executes as written, on the object the context register really points to, whose layout
             // is not the one the context descriptor describes: it must not target the context.

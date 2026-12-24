@@ -117,7 +117,9 @@ ebpf_platform_t g_platform_test = {.get_program_type = ebpf_get_program_type,
                                    .sock_common_layout = g_ebpf_platform_linux.sock_common_layout,
                                    .supported_conformance_groups = bpf_conformance_groups_t::default_groups |
                                                                    bpf_conformance_groups_t::packet |
-                                                                   bpf_conformance_groups_t::callx};
+                                                                   bpf_conformance_groups_t::callx,
+                                   // The context that a test case declares is memory.
+                                   .runs_ctx_access_as_written = true};
 
 static EbpfProgramType make_program_type(const string& name, const ebpf_ctx_descriptor_t* ctx_descriptor) {
     return EbpfProgramType{.name = name,
@@ -125,8 +127,10 @@ static EbpfProgramType make_program_type(const string& name, const ebpf_ctx_desc
                            .platform_specific_data = 0,
                            .section_prefixes = {},
                            .is_privileged = false,
+                           .ctx_writable = true,
                            // The test declares the context, so the packet group alone decides LD_ABS/LD_IND.
-                           .legacy_packet_access = true};
+                           .legacy_packet_access = true,
+                           .packet_writable = true};
 }
 
 // An invariant that does not state a register's shared_access lets the program read and write the shared memory

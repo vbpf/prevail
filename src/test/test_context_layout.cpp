@@ -886,7 +886,7 @@ TEST_CASE("Program type without a context layout admits no context access where 
     // A context that is not accessed needs no layout.
     CHECK(accepts_context_program(platform, {"r3 = r1"}, "kprobe/k"));
     // A platform that runs context accesses as written has contexts that are memory.
-    platform.context_access_requires_zero_offset = false;
+    platform.runs_ctx_access_as_written = true;
     CHECK(accepts_context_program(platform, {"r3 = *(u64 *)(r1 + 0)"}, "kprobe/k"));
     CHECK(accepts_context_program(platform, {"r3 = *(u16 *)(r1 + 3)"}, "kprobe/k"));
 }

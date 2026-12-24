@@ -263,7 +263,7 @@ inline constexpr EbpfStructDescriptor sk_filter_ctx_layout = struct_layout(sk_sk
 // cg_skb_is_valid_access(): cgroup_skb. Two of its rules depend on whether the loader has CAP_BPF, which is
 // not known here. Without it Linux admits no store to tstamp, so none is admitted. Without it Linux also
 // withholds data and data_end, but those stay: the program type is modeled as one that reads the packet
-// (EbpfProgramType::packet_read_only; see docs/parity/program-types.md).
+// (EbpfProgramType::packet_writable; see docs/parity/program-types.md).
 inline constexpr auto cg_skb_ctx_fields = select_fields(
     sk_buff_fields,
     {u32_at(sk_buff_field::tc_classid), u32_at(sk_buff_field::data_meta), u32_at(sk_buff_field::wire_len)},
