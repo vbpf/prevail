@@ -221,6 +221,7 @@ post:
   - meta_offset=[-4098, 0]
   - packet_size=1
   - pc[8]=[1, 255]
+  - pc[8]-packet_size<=0
   - r0.type=number
   - r1.packet_offset=0
   - r1.packet_offset-packet_size<=-1  # unclear if this should be here
@@ -527,8 +528,9 @@ post:
   - r1.svalue=[1, 255]
   - r1.uvalue=r1.svalue
   - r2.type=number
-  - r2.svalue=r1.svalue
-  - r2.uvalue=r1.svalue
+  - r2.svalue=[1, 255]
+  - r2.uvalue=r2.svalue
+  - r1.svalue-r2.svalue<=0
   - pc[1]=[1, +oo]
 
 messages:
@@ -727,6 +729,7 @@ post:
   - r6.type=number
   - r6.svalue=10
   - r6.uvalue=10
+  - r6.svalue-pc[6]<=0
   - r10.type=stack
   - r10.stack_offset=4096
   - s[4084...4087].type=number
@@ -862,19 +865,26 @@ post:
   - r0.uvalue=0
   - r4.type=number
   - r6.svalue-r7.shared_offset<=8
+  - r6.svalue-r9.svalue<=0
+  - r6.svalue-r9.uvalue<=0
   - r6.svalue=[0, 1]
   - r6.type=number
   - r6.uvalue=r6.svalue
   - r7.shared_offset=[-8, 0]
+  - r7.shared_offset-r9.uvalue<=-1
   - r7.shared_region_size=8
   - r7.type=shared
   - r8.shared_offset=0
   - r8.shared_region_size=8
   - r8.type=shared
   - r8.uvalue=[0, 2147418112]
-  - r9.svalue=r6.svalue
   - r9.type=number
-  - r9.uvalue=r6.svalue
+  - r9.svalue=[0, 8]
+  - r9.svalue=r7.shared_offset+8
+  - r9.uvalue=[0, 8]
+  - r9.svalue-r9.uvalue<=7
+  - r9.uvalue-r9.svalue<=7
+  - r9.uvalue-r7.shared_offset<=15
 
 messages:
   - "12: Invalid type (r3.type in {ctx, stack, packet, shared, socket, alloc_mem})"

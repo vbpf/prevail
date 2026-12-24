@@ -53,3 +53,35 @@ TEST_CASE("A disequality excludes only the difference it names", "[zone]") {
     CHECK(zone.intersect(x - y != 0));
     CHECK_FALSE(zone.add_constraint(x - y != 4));
 }
+
+// An invariant is read by people and compared by the YAML tests in its printed form only, so the printed form
+// must not state more than the domain holds, and must not leave out a relation that it does hold.
+TEST_CASE("A bound of zero on a difference is printed as an inequality", "[zone]") {
+    using namespace dsl_syntax;
+    ZoneDomain zone;
+    const Variable x = variable_registry.reg_pack(0).svalue;
+    const Variable y = variable_registry.reg_pack(1).svalue;
+    zone.set(x, Interval{0, 100});
+    zone.set(y, Interval{0, 100});
+
+    // Which of the two names is printed first must not matter.
+    SECTION("x <= y") {
+        REQUIRE(zone.add_constraint(x <= y));
+        CHECK(zone.to_set() == StringInvariant{{"r0.svalue=[0, 100]", "r1.svalue=[0, 100]", "r0.svalue-r1.svalue<=0"}});
+    }
+    SECTION("y <= x") {
+        REQUIRE(zone.add_constraint(y <= x));
+        CHECK(zone.to_set() == StringInvariant{{"r0.svalue=[0, 100]", "r1.svalue=[0, 100]", "r1.svalue-r0.svalue<=0"}});
+    }
+    SECTION("x <= y <= x + 3") {
+        REQUIRE(zone.add_constraint(x <= y));
+        REQUIRE(zone.add_constraint(y <= x + 3));
+        CHECK(zone.to_set() == StringInvariant{{"r0.svalue=[0, 100]", "r1.svalue=[0, 100]", "r0.svalue-r1.svalue<=0",
+                                                "r1.svalue-r0.svalue<=3"}});
+    }
+    SECTION("both make an equality") {
+        REQUIRE(zone.add_constraint(x <= y));
+        REQUIRE(zone.add_constraint(y <= x));
+        CHECK(zone.to_set() == StringInvariant{{"r0.svalue=[0, 100]", "r1.svalue=r0.svalue"}});
+    }
+}
