@@ -162,14 +162,14 @@ TEST_CASE("linux program-type table marks contexts the kernel keeps read-only", 
                                 "sk_reuseport/r",    "flow_dissector",   "lirc_mode2", "netfilter/n",
                                 "cgroup/post_bind4", "cgroup/post_bind6"}) {
         CAPTURE(section);
-        REQUIRE(g_ebpf_platform_linux.get_program_type(section, "").ctx_read_only);
+        REQUIRE_FALSE(g_ebpf_platform_linux.get_program_type(section, "").ctx_writable);
     }
     // Program types with at least one field the kernel lets the program store to.
     for (const char* section :
          {"socket", "cgroup/skb", "cgroup/sock", "lwt_in", "lwt_out", "lwt_xmit", "lwt_seg6local", "classifier",
           "action", "sk_skb", "sockops", "cgroup/setsockopt", "cgroup/connect4", "cgroup/sysctl", "syscall/s"}) {
         CAPTURE(section);
-        REQUIRE_FALSE(g_ebpf_platform_linux.get_program_type(section, "").ctx_read_only);
+        REQUIRE(g_ebpf_platform_linux.get_program_type(section, "").ctx_writable);
     }
 }
 
@@ -298,13 +298,13 @@ TEST_CASE("packet writes are rejected where the packet is read-only", "[platform
     for (const char* section :
          {"cgroup/skb", "lwt_in", "lwt_out", "lwt_seg6local", "sk_reuseport/r", "flow_dissector"}) {
         CAPTURE(section);
-        REQUIRE(g_ebpf_platform_linux.get_program_type(section, "").packet_read_only);
+        REQUIRE_FALSE(g_ebpf_platform_linux.get_program_type(section, "").packet_writable);
         REQUIRE_THAT(write_packet(section, false), ContainsSubstring("Packet is read-only"));
         REQUIRE_THAT(write_packet(section, true), ContainsSubstring("Packet is read-only"));
     }
     for (const char* section : {"classifier", "action", "xdp", "lwt_xmit", "sk_skb"}) {
         CAPTURE(section);
-        REQUIRE_FALSE(g_ebpf_platform_linux.get_program_type(section, "").packet_read_only);
+        REQUIRE(g_ebpf_platform_linux.get_program_type(section, "").packet_writable);
         REQUIRE(write_packet(section, false).empty());
         REQUIRE(write_packet(section, true).empty());
     }
@@ -1038,7 +1038,7 @@ TEST_CASE("an argument-array context is a trampoline's only where a trampoline r
         const EbpfProgramType type = g_ebpf_platform_linux.get_program_type(section, "");
         REQUIRE(type.ctx_descriptor == descriptor);
         REQUIRE(type.ctx_descriptor->size == 12 * 8);
-        REQUIRE(type.ctx_read_only);
+        REQUIRE_FALSE(type.ctx_writable);
         // bpf_get_func_arg, bpf_get_func_ret and bpf_get_func_arg_cnt read the words around the array, where
         // only a trampoline puts the argument count and the traced function's result.
         for (const int32_t id : {183, 184, 185}) {

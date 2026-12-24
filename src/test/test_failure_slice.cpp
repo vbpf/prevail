@@ -20,7 +20,7 @@ static bool sample_exists(const std::string& filename) { return std::filesystem:
 static void treat_context_as_memory(RawProgram& raw_prog) {
     static const ebpf_platform_t platform = [] {
         ebpf_platform_t flat = g_ebpf_platform_linux;
-        flat.context_access_requires_zero_offset = false;
+        flat.runs_ctx_access_as_written = true;
         return flat;
     }();
     raw_prog.info.platform = &platform;

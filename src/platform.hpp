@@ -55,6 +55,18 @@ typedef void (*ebpf_resolve_inner_map_references_fn)(std::vector<EbpfMapDescript
 typedef const EbpfMapDescriptor& (*ebpf_get_map_descriptor_fn)(int map_fd,
                                                                const std::vector<EbpfMapDescriptor>& descriptors);
 
+// What the safety of a program rests on is stated by the platform, here and in the types that these functions
+// return. An attribute that can be put as something a program may do is put that way and defaults to false, so
+// that what a platform does not grant is refused.
+//
+// Some attributes cannot be put that way, since they describe a hazard or a limit that only some programs, maps or
+// helpers have. Left out, they mean that there is none, and nothing reports the omission. A platform must set them
+// wherever they apply:
+// - EbpfProgramType: is_sleepable, return_range;
+// - EbpfMapType: is_array, one_per_program;
+// - EbpfMapDescriptor: program_access;
+// - EbpfHelperPrototype: reallocate_packet, zero_args_mask, allowed_map_types, modifies_map. The verifier does not
+//   read might_sleep and unsupported: they are there for the platform's own is_helper_usable to act on.
 struct ebpf_platform_t {
     ebpf_get_program_type_fn get_program_type;
     ebpf_get_helper_prototype_fn get_helper_prototype;
@@ -75,19 +87,30 @@ struct ebpf_platform_t {
     const EbpfStructDescriptor* sock_common_layout;
     bpf_conformance_groups_t supported_conformance_groups;
 
-    // Some runtimes lower context fields using only the instruction offset,
-    // not the effective address. Such accesses require an unshifted base.
-    // The lowering is also chosen once per instruction, so a load or store
-    // whose base is the context (or a socket, which is lowered the same way)
-    // in one reachable state must have that kind of base in all of them.
-    // Only plain loads and stores are lowered, so an atomic must not target
-    // the context at all.
-    bool context_access_requires_zero_offset{};
+    // Whether the runtime runs a load or store through the context as it is written, on memory that is laid out as
+    // the context descriptor says. A program type without a layout may then load from anywhere within its context,
+    // and store there if it is ctx_writable. One with a layout is held to it all the same.
+    //
+    // A runtime that does not, such as Linux, replaces each load and store by an access to whatever backs the field
+    // at the instruction's offset. It does so once per instruction, and sees only the offset in the instruction. So
+    // unless this is set, the checker requires that
+    // - the access is one that a field of EbpfProgramType::ctx_layout admits; without a layout, none is;
+    // - the base register holds the context at offset zero, since the runtime does not see its offset;
+    // - a base that is the context in one reachable state is the context in all of them, and likewise for a socket,
+    //   whose accesses are replaced the same way;
+    // - an atomic instruction does not target the context, since only plain loads and stores are replaced.
+    bool runs_ctx_access_as_written{};
 
     bool supports_group(const bpf_conformance_groups_t group) const {
         return (supported_conformance_groups & group) == group;
     }
 };
+
+/// Whether the context accesses of a program are replaced by the runtime (see runs_ctx_access_as_written), as they
+/// must be taken to be where no platform says otherwise.
+inline bool rewrites_ctx_access(const ProgramInfo& info) {
+    return !info.platform || !info.platform->runs_ctx_access_as_written;
+}
 
 extern const ebpf_platform_t g_ebpf_platform_linux;
 } // namespace prevail

@@ -218,11 +218,10 @@ static std::optional<Reg> memory_base(const Instruction& ins) {
 std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
                                                                const Instruction& ins, const AnalysisContext& context) {
     // A runtime that lowers context and socket fields per instruction (see
-    // ebpf_platform_t::context_access_requires_zero_offset) lowers each load or store once, whatever state
+    // ebpf_platform_t::runs_ctx_access_as_written) lowers each load or store once, whatever state
     // it runs in. So a base that is such a structure in one state must be the same kind of pointer in all
     // of them. ValidAccess accepts each possible type of a base on its own, and sees one state of one copy.
-    const auto* platform = context.program_info().platform;
-    if (!platform || !platform->context_access_requires_zero_offset) {
+    if (!rewrites_ctx_access(context.program_info())) {
         return {};
     }
     const auto base = memory_base(ins);
@@ -528,7 +527,7 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
             LinearExpression ub = LinearExpression{lb} + LinearExpression{width};
             require_lower_bound(lb, variable_registry.meta_offset(), "Lower bound must be at least meta_offset");
             require_upper_bound(ub, variable_registry.packet_size(), "Upper bound must be at most packet_size");
-            if (s.access_type == AccessType::write && context.program_info().type.packet_read_only) {
+            if (s.access_type == AccessType::write && !context.program_info().type.packet_writable) {
                 throw_fail("Packet is read-only");
             }
             if (array_max_entries.has_value() && s.key) {
@@ -633,8 +632,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             break;
         }
         case T_CTX: {
-            const auto* platform = context.program_info().platform;
-            if (!is_comparison_check && platform && platform->context_access_requires_zero_offset) {
+            if (!is_comparison_check && rewrites_ctx_access(context.program_info())) {
                 // Linux rewrites a context access according to its instruction
                 // offset alone. A shifted base would select a different runtime
                 // field than the total offset used by our abstract transformer.
@@ -674,7 +672,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                                 "Upper bound must be at most " + std::to_string(ctx_size));
             // Being in bounds does not make a store safe when the context is live kernel
             // state (the pt_regs of a probed function, the saved arguments of a traced one).
-            if (s.access_type == AccessType::write && context.program_info().type.ctx_read_only) {
+            if (s.access_type == AccessType::write && !context.program_info().type.ctx_writable) {
                 throw_fail("Context is read-only");
             }
             // Where the runtime rewrites a context access by the field it names, being in bounds is not
@@ -694,7 +692,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                                             s.sign_extending)) {
                     throw_fail("Invalid context access");
                 }
-            } else if (!layout && !is_comparison_check && platform && platform->context_access_requires_zero_offset) {
+            } else if (!layout && !is_comparison_check && rewrites_ctx_access(context.program_info())) {
                 // Such a runtime does not run the access as written, and without a layout nothing says what
                 // it runs instead: the bounds above describe memory that the context is not.
                 throw_fail("Context layout is unavailable");
@@ -727,7 +725,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             } else {
                 require_upper_bound(ub, variable_registry.packet_size(), "Upper bound must be at most packet_size");
             }
-            if (s.access_type == AccessType::write && context.program_info().type.packet_read_only) {
+            if (s.access_type == AccessType::write && !context.program_info().type.packet_writable) {
                 throw_fail("Packet is read-only");
             }
             break;

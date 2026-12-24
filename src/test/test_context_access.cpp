@@ -212,14 +212,39 @@ TEST_CASE("Linux context offset guard checks all possible base offsets", "[conte
 }
 
 TEST_CASE("Flat context platforms retain shifted base accesses", "[context][platform]") {
-    CHECK_FALSE(ebpf_platform_t{}.context_access_requires_zero_offset);
-    CHECK(g_ebpf_platform_linux.context_access_requires_zero_offset);
+    CHECK_FALSE(g_ebpf_platform_linux.runs_ctx_access_as_written);
     auto flat = g_ebpf_platform_linux;
-    flat.context_access_requires_zero_offset = false;
+    flat.runs_ctx_access_as_written = true;
     CHECK(accepts_context_program(flat, {"r2 = 8", "r1 += r2", "r3 = *(u32 *)(r1 + 0)"}));
     CHECK(accepts_context_program(flat, {"r1 += 12", "*(u32 *)(r1 + 0) = 0"}, writable_ctx_section));
     // A flat context is laid out as described, so an atomic may target it like any other store.
     CHECK(accepts_context_program(flat, {"r2 = 1", "lock *(u32 *)(r1 + 8) += r2"}, writable_ctx_section));
+}
+
+TEST_CASE("A platform that states no permission grants none", "[context][platform]") {
+    // An embedder that fills these structures in field by field, or that was written before a field existed, gets the
+    // value a field has when nobody states it. That value must be the one that refuses.
+    CHECK_FALSE(ebpf_platform_t{}.runs_ctx_access_as_written);
+    CHECK_FALSE(EbpfProgramType{}.is_privileged);
+    CHECK_FALSE(EbpfProgramType{}.ctx_writable);
+    CHECK_FALSE(EbpfProgramType{}.legacy_packet_access);
+    CHECK_FALSE(EbpfProgramType{}.packet_writable);
+    CHECK_FALSE(EbpfMapType{}.usable_in_sleepable);
+    CHECK(rewrites_ctx_access(ProgramInfo{}));
+
+    // Not only are the defaults false: the checks refuse because of them.
+    const ebpf_platform_t& linux_platform = g_ebpf_platform_linux;
+    const std::vector<std::string> store_ctx{"*(u32 *)(r1 + 8) = 0"};
+    const std::vector<std::string> shifted_load{"r1 += 12", "r3 = *(u32 *)(r1 + 0)"};
+    CHECK(accepts_context_program(linux_platform, store_ctx, writable_ctx_section));
+    CHECK_FALSE(accepts_context_program(linux_platform, shifted_load, writable_ctx_section));
+    ebpf_platform_t silent = linux_platform;
+    silent.get_program_type = [](const std::string& section, const std::string& path) {
+        EbpfProgramType type = g_ebpf_platform_linux.get_program_type(section, path);
+        type.ctx_writable = EbpfProgramType{}.ctx_writable;
+        return type;
+    };
+    CHECK_FALSE(accepts_context_program(silent, store_ctx, writable_ctx_section));
 }
 
 namespace {
@@ -274,7 +299,7 @@ TEST_CASE("Context accesses behind a null test rely on the runtime contract", "[
 
 TEST_CASE("Flat context platforms retain accesses through a context or other base", "[context][platform]") {
     auto flat = g_ebpf_platform_linux;
-    flat.context_access_requires_zero_offset = false;
+    flat.runs_ctx_access_as_written = true;
     CHECK(accepts_program(flat, through_ctx_or("r5", "r3 = *(u32 *)(r2 + 12)")));
     CHECK(accepts_program(flat, through_ctx_or("r5", "*(u32 *)(r2 + 8) = 0"), writable_ctx_section));
     CHECK(accepts_program(flat, load_through_socket_or_stack()));

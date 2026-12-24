@@ -79,22 +79,24 @@ struct EbpfReturnRange {
 };
 
 struct EbpfProgramType {
-    std::string name{}; // For ease of display, not used by the verifier.
+    // Identifies the program type to the platform, which may go by it to tell what a program may call (Linux does,
+    // for helpers and kfuncs). The verifier itself does not read it.
+    std::string name{};
     const ebpf_ctx_descriptor_t* ctx_descriptor{};
     uint64_t platform_specific_data{}; // E.g., integer program type.
     std::vector<std::string> section_prefixes{};
     bool is_privileged{};
     bool is_sleepable{};
-    // No store through the context pointer is allowed: the context is live kernel
+    // The program may store through the context pointer. Not so where the context is live kernel
     // state (e.g. the pt_regs of a probed function) rather than a scratch structure.
-    bool ctx_read_only{};
+    bool ctx_writable{};
     // LD_ABS/LD_IND may be used: they read through R6 as the platform's packet buffer object (an sk_buff on Linux),
     // so the context must be one.
     bool legacy_packet_access{};
-    // Direct packet access may read but not write the packet.
-    bool packet_read_only{};
+    // Direct packet access may write the packet. It may always read it.
+    bool packet_writable{};
     // The fields of the context and the accesses each one admits, for a runtime that does not run a context
-    // access as written but rewrites it by the field it names (see context_access_requires_zero_offset in
+    // access as written but rewrites it by the field it names (see runs_ctx_access_as_written in
     // ebpf_platform_t). A load or store through the context must then be an access that one field admits.
     // Null when the context is plain memory: any access within ctx_descriptor->size is allowed. That is for a
     // platform that runs context accesses as written. On one that rewrites them, a program type without a
