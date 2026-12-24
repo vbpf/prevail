@@ -170,7 +170,7 @@ The structure pointed to by R1 at entry, containing program-type-specific fields
 
 ### Map Value
 
-Memory returned by `bpf_map_lookup_elem`, containing the value associated with a key.
+Memory returned by `bpf_map_lookup_elem`, containing the value associated with a key. A pointer to it has type `T_SHARED`.
 
 ### Packet Memory
 
@@ -186,17 +186,33 @@ The program's private stack, accessed via R10 and negative offsets.
 
 ## Types (Prevail-specific)
 
+### Kind Variable
+
+A numeric variable of a register that means something only for one type, such as `packet_offset` for `T_PACKET`. See [Type System](type-system.md#kind-variables).
+
+### T_ALLOC_MEM
+
+Type indicating a pointer to memory that a helper allocated.
+
+### T_BTF_ID
+
+Type indicating a pointer to a kernel object that BTF describes.
+
 ### T_CTX
 
 Type indicating a pointer to the program context structure.
 
+### T_FUNC
+
+Type indicating the address of a function of the program.
+
 ### T_MAP
 
-Type indicating a pointer to a map value.
+Type indicating a map, as passed to a helper (printed as `map_fd`). It is not a pointer to a map value.
 
-### T_MAP_FD
+### T_MAP_PROGRAMS
 
-Type indicating a map file descriptor (not a pointer).
+Type indicating a map of programs, as passed to `bpf_tail_call` (printed as `map_fd_programs`).
 
 ### T_NUM
 
@@ -208,7 +224,11 @@ Type indicating a pointer to packet data.
 
 ### T_SHARED
 
-Type indicating a pointer to shared memory.
+Type indicating a pointer to a map value, or to other memory that is visible outside the program.
+
+### T_SOCKET
+
+Type indicating a pointer to a socket structure.
 
 ### T_STACK
 

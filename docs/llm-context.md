@@ -64,9 +64,9 @@ Each register has multiple abstract properties:
 
 | Property | Meaning |
 |----------|---------|
-| `r<N>.type` | Type: `number`, `ctx`, `stack`, `packet`, `shared`, `map_fd`, or `map_fd_programs` |
-| `r<N>.svalue` | Signed value or interval `[min, max]` |
-| `r<N>.uvalue` | Unsigned value or interval `[min, max]` |
+| `r<N>.type` | Type, or a set of types such as `r1.type in {number, packet}`. Section 3 lists them. A register without a type may not be used |
+| `r<N>.svalue` | Signed value or interval `[min, max]`, if the register is a number. It says nothing about a pointer |
+| `r<N>.uvalue` | Unsigned value or interval `[min, max]`. For a pointer this is the address, and 0 means null |
 | `r<N>.ctx_offset` | Offset within context struct (if type=ctx) |
 | `r<N>.stack_offset` | Offset within stack (if type=stack) |
 | `r<N>.packet_offset` | Offset within packet (if type=packet) |
@@ -146,6 +146,10 @@ Where:
 | `shared` | Pointer to shared memory (e.g., map values) |
 | `map_fd` | Map file descriptor (not directly dereferenceable) |
 | `map_fd_programs` | Program array map FD |
+| `socket` | Pointer to a socket structure |
+| `btf_id` | Pointer to a kernel object that BTF describes |
+| `alloc_mem` | Pointer to memory that a helper allocated, such as a ring buffer record |
+| `func` | Address of a function of the program |
 
 ### Type Groups
 
@@ -192,9 +196,9 @@ Where:
 
 ### 4.1 Uninitialized Register Use
 
-**Symptom**: `Invalid type (r<N>.type in {number, ctx, stack, packet, shared})`
+**Symptom**: `Invalid type (r<N>.type in {number, ctx, stack, packet, shared})`, and no type for `r<N>` in the pre-invariant
 
-**Cause**: Using a register before it has been assigned a value.
+**Cause**: Using a register before it has been assigned a value. This includes `r1` to `r5` after a call, which a call destroys, and a register loaded from stack bytes that were not written.
 
 **Example**:
 
@@ -274,7 +278,7 @@ if (value) {
 
 ### 4.5 Type Mismatch (Number as Pointer)
 
-**Symptom**: `Only pointers can be dereferenced (valid_access(...))`
+**Symptom**: `Invalid type (r<N>.type in {ctx, stack, packet, shared, socket, alloc_mem})` at a load or store, or `Only pointers can be dereferenced (valid_access(...))` for an argument of a helper
 
 **Cause**: Trying to dereference a register that contains a number instead of a pointer.
 
@@ -283,7 +287,7 @@ if (value) {
 ```text
 Pre-invariant:[r1.type=number, r1.svalue=42]
    0: r2 = *(u64 *)(r1 + 0)
-Error: 0: Only pointers can be dereferenced
+Error: 0: Invalid type (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})
 ```
 
 **Fix**: Ensure the register contains a valid pointer type before dereferencing.
@@ -292,7 +296,7 @@ Error: 0: Only pointers can be dereferenced
 
 ### 4.6 Type Mismatch
 
-**Symptom**: Type mismatch errors such as `Only numbers can be added to pointers`, `Only pointers can be dereferenced`, `Invalid type (rN.type == ...)`, or `Invalid type for operation`.
+**Symptom**: Type mismatch errors such as `Only numbers can be added to pointers`, `Only pointers can be dereferenced`, or `Invalid type (rN.type == ...)`.
 
 **Cause**: Using a register with the wrong abstract type for a given operation—for example, adding a pointer to a pointer, dereferencing a number, passing a scalar where a pointer is expected, or using the wrong pointer subtype (e.g., `map_fd` where `map_fd_programs` is required for `bpf_tail_call`).
 
@@ -346,7 +350,7 @@ if (divisor != 0) {
 
 **Cause**: The pointer passed to map helper doesn't point to enough numeric bytes, or the key/value size doesn't match the map definition.
 
-**Variant - Pointer Exposure**: If `s[N...M].type=ctx` (or other pointer type) appears in the stack range being used as a map value, the code is attempting to store a pointer into a map. This is a security violation—maps can only store numeric data.
+**Variant - Pointer Exposure**: If a pointer was stored to the stack bytes that are used as a map key or value, those bytes are missing from `Stack: Numbers -> {...}`, and the code is attempting to store a pointer into a map. This is a security violation—maps can only store numeric data.
 
 **Fix**: Ensure the stack buffer used for key/value is properly sized and initialized with numeric data. Never store pointers in maps.
 
@@ -354,11 +358,11 @@ if (divisor != 0) {
 
 ### 4.10 Context Field Bounds Violation
 
-**Symptom**: `Upper bound must be at most <size>` for context access, or `Nonzero context offset (r<N>.ctx_offset == 0)`
+**Symptom**: `Upper bound must be at most <size>` for context access, `Invalid context access`, `Context is read-only`, `Cannot write to context pointer field`, `Context access offset must be precise`, or `Nonzero context offset (r<N>.ctx_offset == 0)`
 
-**Cause**: Reading past the end of the context structure, or passing a modified context pointer to a helper that requires the original.
+**Cause**: Reading past the end of the context structure, an access that no field of it allows (between fields, too wide, or a store to a read-only field), or passing a modified context pointer to a helper that requires the original.
 
-**Example**: XDP context is 20 bytes, accessing at offset 24 fails. Or adding an offset to the context pointer before passing it to a helper like `bpf_sock_map_update`.
+**Example**: The XDP context is 24 bytes, accessing at offset 24 fails. Or adding an offset to the context pointer before passing it to a helper like `bpf_sock_map_update`.
 
 **Fix**: Only access defined fields within the context structure. Pass unmodified context pointers to helpers that require `ctx_offset == 0`.
 
@@ -401,7 +405,7 @@ val = *(u64 *)data;  // Verifier directly tracks the pointer comparison
 
 ### 4.12 Stale Pointer After Reallocation
 
-**Symptom**: `Invalid type (rN.type in {ctx, stack, packet, shared})` after a helper call that may resize the packet buffer.
+**Symptom**: `Invalid type (rN.type in {ctx, stack, packet, shared, socket, alloc_mem})` after a helper call that may resize the packet buffer.
 
 **Cause**: A register held a `packet` pointer before a helper call (e.g., `bpf_xdp_adjust_head`, `bpf_skb_change_head`) that can reallocate the packet buffer. After the call, all previously-derived packet pointers are invalidated by the verifier because the underlying memory may have moved.
 
@@ -440,6 +444,44 @@ __builtin_memset(buf, 0, sizeof(buf));
 
 ---
 
+### 4.14 Pointer Arithmetic Before the Null Check
+
+**Symptom**: `Pointer arithmetic on a possibly null pointer (non_null(r<N>))`
+
+**Cause**: The result of a map lookup, or of another helper that may return null, is moved before it is compared with zero. `NULL + 8` is not null, so a check after the arithmetic says nothing.
+
+**Red Flags**: `r<N>.uvalue=[0, ...]` for a `shared` register in an addition or subtraction.
+
+**Fix**: Compare the pointer with zero first, then add. If the source does so already, look at the disassembly: the compiler may have moved the addition above the check.
+
+---
+
+### 4.15 Return Value Out of Range
+
+**Symptom**: `Invalid return value for the program type (r0.value in [min, max])`
+
+**Cause**: The program type allows only some return values, and `r0` may have another one at `exit`.
+
+**Fix**: Return only the documented values. If the value comes from a function or a map, limit it before returning.
+
+---
+
+### 4.16 Refusals Before the Analysis
+
+**Symptom**: `error: ...`, usually `error: rejected: ...`, and no invariants, for example:
+
+| Message | Cause |
+|---------|-------|
+| `helper function is unavailable on this platform` | The helper does not exist for this program type |
+| `helper takes a callback, and callback bodies are not analyzed` | `bpf_loop`, `bpf_for_each_map_elem` and similar helpers are not supported |
+| `tail call not allowed where the frames of the callers hold N bytes of stack` | A tail call inside a function of the program |
+
+**Cause**: The program uses something that is not available to it, or that the verifier does not analyze.
+
+**Fix**: Use a helper that the program type has. Replace a callback with a bounded loop. Make tail calls from the entry function, or inline the function that makes them.
+
+---
+
 ## 5. LLM Reasoning Protocol
 
 When diagnosing a Prevail verification failure:
@@ -466,7 +508,7 @@ For the register(s) mentioned in the error:
 
 Common missing constraints:
 - **For packet access**: `packet_size >= access_end` relationship is missing
-- **For shared access**: `r<N>.svalue > 0` (null check) is missing
+- **For shared access**: `r<N>.uvalue > 0` (null check) is missing: the lower bound of `r<N>.uvalue` is 0
 - **For stack access**: `stack_numeric_size` is too small
 - **For loops**: No counter increment or wrong comparison
 
@@ -505,10 +547,11 @@ When analyzing failures, you may need more context. Here's how to request it:
 
 ### Verbose Output
 
-Run with `-v` flag for verbose output showing invariants at each step:
+Run with the `-v` flag for the invariants at each step, or with `--failure-slice` for only the steps that led to the failure:
 
 ```bash
-./bin/run_yaml test-data/<file>.yaml "<test name>" -v
+./bin/prevail <elf-file> <section> -v
+./bin/prevail <elf-file> <section> --failure-slice
 ```
 
 ### Full Program Listing
@@ -539,7 +582,7 @@ For map-related errors, request:
 
 - **Prevail Build Identifier**: From the repository root, run `git describe --tags --always --dirty` (or `git rev-parse HEAD`) to record the verifier build/commit.
 - **Document Version**: 1.0
-- **Last Updated**: 2026-02-10
+- **Last Updated**: 2026-12-24
 
 ---
 
@@ -556,9 +599,9 @@ For map-related errors, request:
 
 ### Stack Layout
 
-- Main program: offsets 0 to subprogram_stack_size-1 (accessed as r10-1 through r10-subprogram_stack_size)
-- Subprograms: additional subprogram_stack_size bytes per call depth
-- Total: up to subprogram_stack_size × max_call_stack_frames
+- Total size: subprogram_stack_size × max_call_stack_frames, 4096 bytes by default. Offsets count from the lowest byte
+- Main program: the highest subprogram_stack_size bytes, `s[3584...4095]` by default (accessed as r10-1 through r10-subprogram_stack_size)
+- Subprograms: the next subprogram_stack_size bytes below, for each level of calls
 
 ### Common Helper Patterns
 
@@ -634,20 +677,20 @@ After widening:
 Prevail tracks pointer provenance strictly:
 
 - Pointers belong to regions: stack, map value, packet, shared memory
-- Pointer-to-pointer storage collapses provenance
+- A pointer keeps its type when it is stored to the stack and loaded again, 8 bytes at a known offset
+- A pointer cannot be stored anywhere else: `Only numbers can be stored to externally-visible regions`
 - Arithmetic must stay within the same region
 - Subtracting pointers yields a number and destroys provenance
 
-**Example: Storing a Stack Pointer**
+**Example: Losing a Spilled Pointer**
 
-```c
-*(u64 *)buf = (u64)stack_ptr;
+```text
+*(u64 *)(r10 - 8) = r1    ; r1 is a ctx pointer: s[4088...4095].type=ctx
+r2 = *(u64 *)(r10 - 8)    ; r2.type=ctx
+r3 = *(u32 *)(r10 - 8)    ; half of an address: r3 has no type and cannot be used
 ```
 
-After this:
-- The stored value is a number
-- Reloading it yields a number, not a pointer
-- Any use as a pointer fails
+The same happens to `r2` if the stack bytes may have been overwritten in between, for example by a store at an offset that is not known.
 
 ### Subprogram and Call-Frame Semantics
 
@@ -663,7 +706,7 @@ After this:
 - Returning merges the callee's exit state into the caller
 
 **Common Failure:**
-Using r6 as a pointer without reinitializing after a call.
+Using r1 to r5 after a call. They have no type then; a value that is needed later must be kept in r6 to r9 or on the stack.
 
 ### Helper Function Contracts
 
@@ -676,7 +719,7 @@ Prevail enforces helper contracts strictly.
 - Side effects (packet size changes, map value lifetime)
 
 **Example: bpf_map_lookup_elem**
-- r1: map handle (scalar)
+- r1: map (`map_fd`)
 - r2: pointer to key (stack or packet)
 - Returns:
   - pointer to map value (shared region), or
@@ -709,7 +752,7 @@ LLMs must not assume Linux-accepted code will pass Prevail.
 - Avoid induction variables tied to pointer offsets
 
 **Pointer Fixes:**
-- Avoid storing pointers in memory
+- Store pointers only on the stack, at constant offsets
 - Recompute pointers from base + constant offsets
 - Use helper-returned pointers directly
 
@@ -736,7 +779,7 @@ LLMs must not assume Linux-accepted code will pass Prevail.
 Pre-invariant:[
     meta_offset=0,
     packet_size=[0, 65534],
-    r1.packet_offset=0, r1.type=packet, r1.svalue=[4098, 2147418112]]
+    r1.packet_offset=0, r1.type=packet, r1.uvalue=[4098, 2147418112]]
    0: r4 = *(u64 *)(r1 + 0)
 ```
 

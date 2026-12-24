@@ -241,10 +241,8 @@ void EbpfTransformer::do_load(const Mem& mem, const Reg& data_reg) {
         // Read from array domain
         inv.stack.load(data_reg, offset, width);
     } else if (ptr_type == T_CTX) {
-        // Read from context - result is unknown but bounded
-        inv.havoc(data_reg);
-        inv.assume(data_reg.svalue >= ctx_field_min);
-        inv.assume(data_reg.svalue <= ctx_field_max);
+        // Read from context - a packet pointer or a number, depending on the field
+        inv.load_context_field(data_reg, offset, width);
     }
 }
 ```
@@ -255,9 +253,9 @@ Safety properties are checked via domain entailment:
 
 ```cpp
 void EbpfChecker::operator()(const ValidAccess& va) {
-    if (va.access_type == AccessType::STACK) {
-        // Check: stack_offset - STACK_SIZE <= access_offset
-        // Check: access_offset + access_width <= 0
+    if (inv.may_have_type(va.reg, T_STACK)) {
+        // Check: r10.stack_offset - subprogram_stack_size <= access_offset
+        // Check: access_offset + access_width <= total_stack_size
         if (!inv.entails(access_in_bounds)) {
             throw VerificationError("stack out of bounds");
         }

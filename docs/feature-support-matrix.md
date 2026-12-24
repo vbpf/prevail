@@ -50,8 +50,8 @@ Capability and configuration checks are described in `Notes / Evidence`; they do
 | `LDX/ST/STX` memory width forms (B/H/W/DW) | Supported | `src/ir/unmarshal.cpp`: `makeMemOp`; `src/ir/syntax.hpp`: `Mem` |
 | Legacy packet access (`LD_ABS`/`LD_IND`) | Supported | `src/ir/unmarshal.cpp`; `src/ir/cfg_builder.cpp`: `check_instruction_feature_support` (packet conformance group, and `EbpfProgramType::legacy_packet_access` for the program type) |
 | LDDW immediate (`src=0`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_IMM`) |
-| LDDW map FD pseudo (`src=1`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_MAP_FD`, `LoadMapFd`); `src/elf_loader.cpp`: `try_reloc`. In an ELF object the loader's relocation must produce it: one stored in the file is refused by `find_literal_map_load` in `src/io/elf_reader.cpp`. |
-| LDDW map value pseudo (`src=2`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_MAP_VALUE`, `LoadMapAddress`); `src/elf_loader.cpp`: `try_reloc`. In an ELF object the loader's relocation must produce it: one stored in the file is refused by `find_literal_map_load` in `src/io/elf_reader.cpp`. |
+| LDDW map FD pseudo (`src=1`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_MAP_FD`, `LoadMapFd`); `src/io/elf_reader.cpp`: `try_reloc`. In an ELF object the loader's relocation must produce it: one stored in the file is refused by `find_literal_map_load` in `src/io/elf_reader.cpp`. |
+| LDDW map value pseudo (`src=2`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_MAP_VALUE`, `LoadMapAddress`); `src/io/elf_reader.cpp`: `try_reloc`. In an ELF object the loader's relocation must produce it: one stored in the file is refused by `find_literal_map_load` in `src/io/elf_reader.cpp`. |
 | LDDW variable address pseudo (`src=3`) | Not implemented | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_VARIABLE_ADDR`, `LoadPseudo`); `src/ir/cfg_builder.cpp`: `check_instruction_feature_support` rejects it (no platform description of the variable behind an id) |
 | LDDW code address pseudo (`src=4`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw` (`INST_LD_MODE_CODE_ADDR`, `LoadPseudo`); `src/crab/ebpf_transformer.cpp`: `operator()(LoadPseudo)` assigns `T_FUNC` |
 | LDDW map-by-index pseudo (`src=5`) | Supported | `src/ir/unmarshal.cpp`: `makeLddw`; `src/ir/cfg_builder.cpp`: `resolve_pseudo_load` converts to `LoadMapFd`. In an ELF object the loader's relocation must produce it: one stored in the file is refused by `find_literal_map_load` in `src/io/elf_reader.cpp`. |
@@ -71,7 +71,7 @@ Capability and configuration checks are described in `Notes / Evidence`; they do
 |---|---|---|
 | Helper arg/return typing model | Supported | `src/ir/unmarshal.cpp`: `makeCall`; `src/platform.hpp`: `get_helper_prototype` |
 | Helper unavailable in platform tables | Supported | `src/ir/unmarshal.cpp`: helper-unavailable path in `makeJmp`; `src/ir/cfg_builder.cpp`: `check_instruction_feature_support` |
-| BPF-to-BPF non-recursive local call expansion | Supported | `src/ir/cfg_builder.cpp`; `src/elf_loader.cpp` |
+| BPF-to-BPF non-recursive local call expansion | Supported | `src/ir/cfg_builder.cpp`; `src/io/elf_reader.cpp` |
 | Maximum call depth guard | Supported | `src/ir/cfg_builder.cpp`: `max_call_stack_frames` option (default 8) |
 | Maximum inlined call count guard | Supported | `src/ir/cfg_builder.cpp`: `max_inlined_calls` option (default 256) |
 | Tail call chain depth guard | Supported | `src/ir/cfg_builder.cpp`: `pass_validate_tail_calls` (`RuntimeConfig::TAIL_CALL_CHAIN_LIMIT` = 33, Linux's `MAX_TAIL_CALL_CNT`) |
@@ -82,8 +82,8 @@ Capability and configuration checks are described in `Notes / Evidence`; they do
 
 | Feature | Status | Notes / Evidence |
 |---|---|---|
-| BTF data handling | Supported | `src/elf_loader.cpp`: `parse_btf_section`; invalid data rejected as `UnmarshalError` |
-| CO-RE/BTF relocation handling | Supported | `src/elf_loader.cpp`: `process_core_relocations`, `apply_core_relocation`; invalid/unsupported relocation data rejected as `UnmarshalError` |
+| BTF data handling | Supported | `src/io/elf_map_parser.cpp`: `parse_btf_section`; invalid data rejected as `UnmarshalError` |
+| CO-RE/BTF relocation handling | Supported | `src/io/elf_core_reloc.cpp`: `process_core_relocations`, `apply_core_relocation`; invalid/unsupported relocation data rejected as `UnmarshalError` |
 | Sections found by name (`.BTF`, `.BTF.ext`, `.maps`) | Supported | `src/io/elf_reader.cpp`: `validate_sections_found_by_name`. ELF section names need not be unique, and loaders that find these sections by name differ in which of several they use (libbpf keeps the last). An object that repeats one of the names, or whose `.BTF` or `.BTF.ext` is not `SHT_PROGBITS`, is rejected as `UnmarshalError`, so the BTF and CO-RE records a program is verified with are the only ones in the file |
 
 ## Diagnostics

@@ -30,7 +30,7 @@ If it is ruled out, that is a strong signal of a semantic mismatch:
 Prevail supports two related checks (modes) when comparing an observation against an invariant:
 
 1. **Consistency** (default): the observation is *not ruled out* by the invariant.
-2. **Entailment** (stricter): the invariant *entails* the observation.
+2. **Entailment** (stricter): the observation *entails* the invariant, so every state that it describes is one that the invariant admits.
 
 In abstract-interpretation terms, let:
 
@@ -97,7 +97,9 @@ Semantics:
 - Prevail converts `observation` constraints into an `EbpfDomain` element ($C_L$).
 - Prevail selects the computed `pre`/`post` invariant as the abstract state ($A_L$).
 - When `mode == ObservationCheckMode::consistent`, the check passes iff the meet is not bottom.
-- When `mode == ObservationCheckMode::entailed`, the check passes iff the observation is entailed by the invariant.
+- When `mode == ObservationCheckMode::entailed`, the check passes iff the observation entails the invariant.
+
+Both ask whether the invariant is wide enough for the observation. Neither notices an invariant that is wider than it should be.
 
 When the observation constraints themselves are unsatisfiable (i.e., they map to bottom), the check fails and returns a diagnostic message.
 
@@ -114,7 +116,7 @@ An observation may be *partial*.
 
 YAML tests support an optional `observe` section that specifies one or more observation checks to run against the computed invariants.
 
-Schema (see `test-schema.yaml`):
+Its keys (see [Testing](testing.md#observations)):
 
 - `observe`: sequence of maps
   - `at` (required): `entry`, `exit`, or instruction index
@@ -130,11 +132,11 @@ observe:
     point: pre
     mode: consistent
     constraints:
-      - r1.type == map_value
+      - r1.type=shared
   - at: 12
     point: post
     constraints:
-      - r0.svalue == 0
+      - r0.svalue=0
 ```
 
 ## Diagnostics

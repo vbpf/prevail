@@ -39,26 +39,13 @@ struct EbpfDomain {
 
 ### Entry State Setup
 
-```cpp
-EbpfDomain EbpfDomain::setup_entry(bool check_termination) {
-    EbpfDomain inv;
-    
-    // R1 = context pointer
-    inv.assign_type(R1, T_CTX);
-    inv.assign(R1.ctx_offset, 0);
-    
-    // R10 = stack frame pointer
-    inv.assign_type(R10, T_STACK);
-    inv.assign(R10.stack_offset, total_stack_size);
-    
-    // R0, R2-R9 = uninitialized
-    for (r in {R0, R2..R9}) {
-        inv.assign_type(r, T_UNINIT);
-    }
-    
-    return inv;
-}
-```
+`EbpfDomain::setup_entry` builds the state at the start of a program. It knows only this:
+
+- `r1` is a context pointer with offset 0. It may be null.
+- `r10` is a stack pointer whose offset is the size of the whole stack.
+- `packet_size` is not negative, and `meta_offset` is 0 unless the program type has a `data_meta` field.
+
+Nothing is known about any other register or about the contents of the stack, so the program may not read them.
 
 ## TypeToNumDomain (Type-Guided Numeric Constraints)
 
@@ -75,12 +62,17 @@ Each register has multiple associated variables:
 | Variable | When Meaningful | Purpose |
 |----------|-----------------|---------|
 | `svalue` | type = NUM | Signed 64-bit value |
-| `uvalue` | type = NUM | Unsigned 64-bit value |
+| `uvalue` | always | Unsigned 64-bit value; for a pointer, its address |
 | `ctx_offset` | type = CTX | Offset into context struct |
 | `stack_offset` | type = STACK | Offset from stack base |
 | `packet_offset` | type = PACKET | Offset into packet buffer |
 | `shared_offset` | type = SHARED | Offset into shared memory |
-| `map_fd` | type = MAP_FD | Map file descriptor |
+| `shared_region_size` | type = SHARED | Size of the shared region |
+| `shared_access` | type = SHARED | Whether the program may read and write the region |
+| `stack_numeric_size` | type = STACK | Number of bytes from the pointer on that are known to be numeric |
+| `map_fd` | type = MAP | Map file descriptor |
+| `map_fd_programs` | type = MAP_PROGRAMS | Descriptor of a map of programs |
+| `func_offset` | type = FUNC | Label of the function |
 | `socket_offset` | type = SOCKET | Offset into socket structure |
 | `btf_id_offset` | type = BTF_ID | Offset into BTF-typed kernel object |
 | `alloc_mem_offset` | type = ALLOC_MEM | Offset into helper-allocated memory |
@@ -375,20 +367,13 @@ When joining two domains at a merge point:
 EbpfDomain join(EbpfDomain a, EbpfDomain b) {
     EbpfDomain result;
     
-    // Type domain: join each register's type
+    // Type domain: a register may have the types that it has in either state
     for (r in registers) {
-        Type ta = a.get_type(r);
-        Type tb = b.get_type(r);
-        if (ta == tb) {
-            result.set_type(r, ta);
-        } else {
-            result.set_type(r, T_TOP);
-            // Havoc all type-specific variables
-            result.havoc(r.ctx_offset, r.stack_offset, ...);
-        }
+        result.set_types(r, a.get_types(r) | b.get_types(r));
     }
-    
+
     // Numeric domain: join constraints
+    // (the bounds of a kind variable are kept if only one state has its type)
     result.num = a.num | b.num;
     
     // Array domain: join cells
@@ -438,7 +423,7 @@ struct RegPack {
 };
 ```
 
-> See [instruction-semantics.md](instruction-semantics.md#register-packing) for the complete RegPack definition.
+> See [instruction-semantics.md](instruction-semantics.md#register-model) for the complete RegPack definition.
 
 This is managed by a thread-local variable registry.
 

@@ -61,7 +61,7 @@ Skip any test marked as SLOW unless specifically requested.
 
 **Expected error**: `Possible null access (valid_access(r0.offset, width=4) for write)`
 **Pattern**: 4.4 - Null Pointer After Map Lookup
-**Key invariant**: `r0.svalue=[0, 2147418112]` - lower bound of 0 means NULL is possible
+**Key invariant**: `r0.uvalue=[0, 2147418112]` - lower bound of 0 means NULL is possible
 **Fix**: Add null check after `bpf_map_lookup_elem`
 
 ---
@@ -100,7 +100,7 @@ Skip any test marked as SLOW unless specifically requested.
 
 **Expected error**: `Illegal map update with a non-numerical value [4088-4096) (within(r3:value_size(r1)))`
 **Pattern**: 4.9 - Map Key/Value Size Mismatch (non-numeric variant)
-**Key invariant**: `s[4088...4095].type=ctx` - context pointer stored on stack, passed as map value
+**Key invariant**: `Numbers -> {[4084...4087]}` - bytes 4088 to 4095, where the context pointer was stored to be passed as map value, are not among the numeric ones
 **Fix**: Store numeric data only in maps (security: prevents kernel address leaks)
 
 ---
@@ -137,9 +137,9 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/ptr_arith.o xdp -v
 ```
 
-**Expected error**: `Invalid type (r<N>.type == number)`
+**Expected error**: `Only numbers can be added to pointers (r2.type in {ctx, stack, packet, shared} -> r1.type == number)`
 **Pattern**: 4.6 - Pointer Arithmetic with Non-Number
-**Key invariant**: Register used in arithmetic has `type=packet` instead of `type=number`
+**Key invariant**: Both registers of the addition are pointers: neither has `number` as its type
 **Fix**: Only add/subtract numeric values to/from pointers
 
 ---
@@ -161,13 +161,13 @@ Skip any test marked as SLOW unless specifically requested.
 ### Test 9: Infinite Loop (Unbounded)
 
 ```bash
-./bin/prevail ebpf-samples/build/infinite_loop.o test -v --termination
+./bin/prevail ebpf-samples/linux-selftests/loop4.o socket -v --termination
 ```
 
-**Expected error**: `Could not prove termination` or loop counter shows `[1, +oo]`
+**Expected error**: `Loop counter is too large (max_loop_iterations) (pc[8] <= 100000)`
 **Pattern**: 4.7 - Infinite Loop / Termination Failure
-**Key invariant**: Loop bound comes from map value with unbounded range `[0, UINT32_MAX]`
-**Fix**: Use compile-time constant bounds or restructure loop
+**Key invariant**: `pc[8]=[1, +oo]` - nothing bounds the number of iterations
+**Fix**: Use a counter with a constant bound
 **Note**: Requires `--termination` flag (termination checking is disabled by default)
 
 ---
@@ -178,7 +178,7 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/bounded_loop.o test -v --termination
 ```
 
-**Expected error**: `Could not prove termination`
+**Expected error**: `Loop counter is too large (max_loop_iterations) (pc[7] <= 100000)`
 **Pattern**: 4.7 - Infinite Loop / Termination Failure (compiler transformation variant)
 **Key invariant**: Clang transforms `i < 1000` to `i != 1000`; verifier can't prove equality will be reached
 **Fix**: This is a verifier limitation; the loop is actually bounded but unprovable
@@ -246,7 +246,7 @@ Skip any test marked as SLOW unless specifically requested.
 
 **Expected error**: `Illegal map update with a non-numerical value [4088-4096) (within(r2:key_size(r1)))`
 **Pattern**: 4.9 - Map Key/Value Size Mismatch (non-numeric variant)
-**Key invariant**: `s[4088...4095].type=ctx` — context pointer stored on stack, passed as map key
+**Key invariant**: `Numbers -> {[4084...4087]}` - bytes 4088 to 4095, where the context pointer was stored to be passed as map key, are not among the numeric ones
 **Fix**: Store only numeric data in map keys (security: prevents kernel address leaks)
 
 ---
@@ -257,7 +257,7 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/packet_reallocate.o socket_filter -v
 ```
 
-**Expected error**: `Invalid type (r7.type in {ctx, stack, packet, shared})`, once the sample is built as a tc program. As built, it is a socket filter, which may not call `bpf_skb_change_head`, and is refused at the call: `rejected: helper function is unavailable on this platform (at 12)`.
+**Expected error**: `Invalid type (r7.type in {ctx, stack, packet, shared, socket, alloc_mem})`, once the sample is built as a tc program. As built, it is a socket filter, which may not call `bpf_skb_change_head`, and is refused at the call: `rejected: helper function is unavailable on this platform (at 12)`.
 **Pattern**: 4.12 - Stale Pointer After Reallocation
 **Key invariant**: `r7.type=packet` — r7 held a packet pointer before a helper call that may reallocate the packet buffer; after the call, the pointer is invalidated
 **Fix**: Re-derive packet pointers from `ctx->data` / `ctx->data_end` after any helper call that may resize the packet
@@ -279,16 +279,16 @@ Skip any test marked as SLOW unless specifically requested.
 
 ## Test Cases — Large Programs
 
-### Test 18: Map Lookup After Conditional (xdp_ddos, xdp_prog)
+### Test 18: Helper with a Callback
 
 ```bash
-./bin/prevail ebpf-samples/prototype-kernel/xdp_ddos01_blacklist_kern.o xdp_prog -v
+./bin/prevail ebpf-samples/build/bpf_loop_helper.o xdp -v
 ```
 
-**Expected error**: `Invalid type (r1.type == map_fd)`
-**Pattern**: 4.11 - Lost Correlations (type domain)
-**Key invariant**: `r1.type in {map_fd, number}` — after a conditional, one path sets r1 to a map_fd and the other leaves it as number; the join produces a union type that fails the `map_fd` assertion
-**Fix**: Restructure to ensure `bpf_map_lookup_elem` is only called when r1 is definitely a map_fd (move the call inside the branch)
+**Expected error**: `rejected: helper takes a callback, and callback bodies are not analyzed: loop (at 8)`
+**Pattern**: 4.16 - Refusals Before the Analysis
+**Key invariant**: None - the program is refused before the analysis
+**Fix**: Replace `bpf_loop` with a bounded loop
 
 ---
 
@@ -331,16 +331,16 @@ Skip any test marked as SLOW unless specifically requested.
 
 ---
 
-### Test 22: Unbounded Packet Access (bpf_xdp core)
+### Test 22: Number or Pointer (bpf_xdp core)
 
 ```bash
 ./bin/prevail ebpf-samples/cilium-core/bpf_xdp.o "xdp/entry" -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r5.offset, width=1) for read)`
+**Expected error**: `Invalid type (r5.type == number)`
 **Pattern**: 4.11 - Lost Correlations
-**Key invariant**: `packet_size=34` but `r5.packet_offset=34` — reading 1 byte at offset 34 needs `packet_size ≥ 35`; a bounds check on a different path established `packet_size=35` but the join lost it
-**Fix**: Restructure bounds check to directly guard the failing access path
+**Key invariant**: `r5.type in {number, packet}` - one path leaves a number in r5 and another a packet pointer; the join keeps both types, and what tells the paths apart is lost
+**Fix**: Restructure so that the value is used only on the path that computes it
 
 ---
 
@@ -402,10 +402,10 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/cilium/bpf_xdp_dsr_linux.o 2/21 -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r4.offset, width=2) for write)`
+**Expected error**: `Upper bound must be at most packet_size (valid_access(r4.offset, width=8) for write)`
 **Pattern**: 4.2 - Unbounded Packet Access
-**Key invariant**: `packet_size=12` but `r4.packet_offset=12` — writing 2 bytes at offset 12 needs `packet_size ≥ 14`
-**Fix**: Add bounds check `if (data + 14 > data_end)` before the write
+**Key invariant**: `packet_size=58` but `r4.packet_offset=54` - writing 8 bytes at offset 54 needs `packet_size ≥ 62`
+**Fix**: Add bounds check `if (data + 62 > data_end)` before the write
 
 ---
 
@@ -484,7 +484,7 @@ These tests take significantly longer to run. Skip unless specifically requested
 ./bin/prevail ebpf-samples/cilium/bpf_xdp_dsr_linux.o 2/16 -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r3.offset, width=2) for read)`
+**Expected error**: `Upper bound must be at most packet_size (valid_access(r8.offset, width=2) for read)`
 **Pattern**: 4.11 - Lost Correlations in Computed Branches
 **Key invariant**: Packet offset exceeds proven packet_size
 **Fix**: Verifier limitation with indirect bounds communication
@@ -510,7 +510,7 @@ These tests take significantly longer to run. Skip unless specifically requested
 ./bin/prevail ebpf-samples/cilium/bpf_xdp_dsr_linux.o 2/24 -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r5.offset, width=2) for read)`
+**Expected error**: `Upper bound must be at most packet_size (valid_access(r9.offset, width=2) for read)`
 **Pattern**: 4.11 - Lost Correlations in Computed Branches
 **Key invariant**: Packet offset exceeds proven packet_size
 **Fix**: Verifier limitation with indirect bounds communication
@@ -536,7 +536,7 @@ These tests take significantly longer to run. Skip unless specifically requested
 ./bin/prevail ebpf-samples/cilium/bpf_xdp_snat_linux.o 2/16 -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r3.offset, width=2) for read)`
+**Expected error**: `Upper bound must be at most packet_size (valid_access(r8.offset, width=2) for read)`
 **Pattern**: 4.11 - Lost Correlations in Computed Branches
 **Key invariant**: Packet offset exceeds proven packet_size
 **Fix**: Verifier limitation with indirect bounds communication
@@ -562,7 +562,7 @@ These tests take significantly longer to run. Skip unless specifically requested
 ./bin/prevail ebpf-samples/cilium/bpf_xdp_snat_linux.o 2/24 -v
 ```
 
-**Expected error**: `Upper bound must be at most packet_size (valid_access(r5.offset, width=2) for read)`
+**Expected error**: `Upper bound must be at most packet_size (valid_access(r9.offset, width=2) for read)`
 **Pattern**: 4.11 - Lost Correlations in Computed Branches
 **Key invariant**: Packet offset exceeds proven packet_size
 **Fix**: Verifier limitation with indirect bounds communication

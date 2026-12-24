@@ -6,8 +6,8 @@ This document covers building the Prevail eBPF verifier on all supported platfor
 
 ### All Platforms
 
-- CMake 3.14 or later
-- C++20-compatible compiler
+- CMake 3.24 or later
+- C++23-compatible compiler
 - Git (with submodule support)
 
 ### Linux
@@ -248,13 +248,13 @@ git submodule update --init --recursive
 ### Compiler Too Old
 
 ```text
-error: 'span' is not a member of 'std'
+error: 'unreachable' is not a member of 'std'
 ```
 
-You need a C++20 compatible compiler:
-- GCC 10+
-- Clang 10+
-- MSVC 19.29+ (VS 2019 16.10+)
+You need a compiler whose standard library has `std::unreachable` (C++23):
+- GCC 12+
+- Clang 15+
+- MSVC 19.32+ (VS 2022 17.2+)
 
 ## Cross-Compilation
 

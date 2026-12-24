@@ -93,16 +93,8 @@ void do_signed_div_mod(const Bin& bin) {
 
 ### 32-bit Operations
 
-32-bit operations zero the upper 32 bits:
-
-```cpp
-void apply_32bit(Reg dst) {
-    // Upper 32 bits are cleared
-    inv.assume(dst.uvalue <= 0xFFFFFFFF);
-    inv.assume(dst.svalue >= -0x80000000LL);
-    inv.assume(dst.svalue <= 0x7FFFFFFFLL);
-}
-```
+32-bit operations zero the upper 32 bits. The result is therefore the same number in both views, between 0 and
+0xFFFFFFFF: after `w1 = -1`, `r1.svalue` and `r1.uvalue` are both 4294967295.
 
 ### Sign Extension (MOVSX)
 
@@ -215,9 +207,10 @@ void do_load(const Mem& mem) {
             inv.havoc(mem.valuereg);  // Unknown value
             break;
             
-        case T_MAP:
-            // Read from map value
-            inv.load_from_map(mem.valuereg, offset, width);
+        case T_SHARED:
+            // Read from a map value - numeric value
+            inv.assign_type(mem.valuereg, T_NUM);
+            inv.havoc(mem.valuereg);  // Unknown value
             break;
     }
 }
@@ -248,19 +241,23 @@ void do_store(const Mem& mem) {
 Jumps don't modify state directly but affect control flow:
 
 ```cpp
-struct Jmp {
+struct Condition {
     enum class Op {
-        EQ, NE, GT, GE, LT, LE,      // Unsigned comparisons
-        SGT, SGE, SLT, SLE,          // Signed comparisons
-        SET,                          // Bitwise AND != 0
-        JSET = SET                    // Alias
+        EQ, NE,
+        SET, NSET,           // (left & right) != 0, and its negation, which eBPF does not have
+        LT, LE, GT, GE,      // Unsigned comparisons
+        SLT, SLE, SGT, SGE   // Signed comparisons
     };
-    
+
     Op op;
     Reg left;
     Value right;
-    Label target;       // Jump target
-    bool is64;          // 64-bit comparison
+    bool is64;               // 64-bit comparison
+};
+
+struct Jmp {
+    std::optional<Condition> cond;  // None for an unconditional jump
+    Label target;
 };
 ```
 
@@ -341,8 +338,10 @@ void apply_helper_contract(int func) {
     switch (func) {
         case BPF_FUNC_map_lookup_elem:
             // Returns pointer to map value or NULL
-            inv.assign_type(R0, T_MAP | T_NUM);
-            inv.assume(R0.svalue >= 0);  // NULL or valid
+            inv.assign_type(R0, T_SHARED);
+            inv.assign(R0.shared_offset, 0);
+            inv.assign(R0.shared_region_size, value_size);
+            inv.assume(R0.uvalue >= 0);  // 0 is NULL
             break;
             
         case BPF_FUNC_get_prandom_u32:
@@ -378,7 +377,7 @@ struct Atomic {
 ```cpp
 void operator()(const Atomic& atomic) {
     // Memory location is updated atomically
-    // For FETCH variants, old value is returned in valreg
+    // For FETCH variants, old value is returned in valreg (CMPXCHG: in R0)
     
     if (atomic.fetch) {
         inv.havoc(atomic.valreg);
@@ -400,8 +399,9 @@ Each register (R0-R10) is tracked with multiple variables:
 ```cpp
 struct RegPack {
     // Common to all types
-    Var svalue;              // Signed interpretation
-    Var uvalue;              // Unsigned interpretation
+    Var uvalue;              // Unsigned interpretation; for a pointer, its address
+
+    Var svalue;              // For T_NUM: signed interpretation
 
     // Type-specific offsets
     Var ctx_offset;          // For T_CTX
@@ -411,16 +411,17 @@ struct RegPack {
     Var socket_offset;       // For T_SOCKET
     Var btf_id_offset;       // For T_BTF_ID
     Var alloc_mem_offset;    // For T_ALLOC_MEM
+    Var func_offset;         // For T_FUNC: label of the function
 
     // Size tracking
     Var shared_region_size;  // For T_SHARED
     Var shared_access;       // For T_SHARED
-    Var stack_numeric_size;  // For T_STACK spills
+    Var stack_numeric_size;  // For T_STACK: numeric bytes from the pointer on
     Var alloc_mem_size;      // For T_ALLOC_MEM
 
     // Map-related
-    Var map_fd;              // For T_MAP_FD
-    Var map_value_size;      // For T_MAP
+    Var map_fd;              // For T_MAP
+    Var map_fd_programs;     // For T_MAP_PROGRAMS
 };
 ```
 
@@ -429,12 +430,12 @@ struct RegPack {
 Both signed and unsigned interpretations are tracked:
 
 ```cpp
-// Example: after "mov r1, -1"
+// Example: after "r1 = -1"
 R1.svalue = [-1, -1]
 R1.uvalue = [0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF]
 
-// Example: after "mov32 r1, -1"
-R1.svalue = [-1, -1]  // or [0xFFFFFFFF, 0xFFFFFFFF] as unsigned 32-bit
+// Example: after "w1 = -1"
+R1.svalue = [0xFFFFFFFF, 0xFFFFFFFF]
 R1.uvalue = [0xFFFFFFFF, 0xFFFFFFFF]  // Upper bits zeroed
 ```
 
@@ -445,8 +446,8 @@ Each instruction type generates specific assertions:
 | Instruction | Assertions |
 |-------------|------------|
 | Load/Store | `ValidAccess` (bounds check) |
-| Store | `ValidStore` (type check) |
-| DIV/MOD | `ValidDivisor` (non-zero) |
+| Store | `ValidStore` (only numbers leave the stack) |
+| DIV/MOD | `ValidDivisor` (non-zero, unless division by zero is allowed) |
 | Call | Type/size/map assertions for helper arguments |
 | Pointer arith | `Addable` (valid operands), `NonNull` (null-checked pointer operands) |
 | Comparison | `Comparable` (compatible types) |

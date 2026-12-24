@@ -1,410 +1,146 @@
 # Type System
 
-This document describes the type system used in Prevail.
+The analysis tracks, for every register and stack cell, which kinds of value it may hold. This is what tells a
+pointer from a number, and what decides which region an access is checked against.
 
-## Overview
+**Files**: `src/crab/type_encoding.hpp`, `src/crab/type_domain.hpp`, `src/crab/type_to_num.hpp`
 
-Prevail uses types to:
-1. **Track pointer provenance**: Know which memory region a pointer references
-2. **Guide numeric precision**: Track different variables for different pointer types
-3. **Enforce safety rules**: Prevent mixing incompatible pointer types
+## Types
 
-## Type Lattice
+| Type | Printed as | A register of this type holds |
+|------|------------|-------------------------------|
+| `T_UNINIT` | `uninit` | nothing that the program may read |
+| `T_NUM` | `number` | a number |
+| `T_CTX` | `ctx` | a pointer into the context |
+| `T_STACK` | `stack` | a pointer into the stack |
+| `T_PACKET` | `packet` | a pointer into the packet |
+| `T_SHARED` | `shared` | a pointer into a map value, or other memory that is visible outside the program |
+| `T_MAP` | `map_fd` | a map, as the argument of a helper. It cannot be dereferenced |
+| `T_MAP_PROGRAMS` | `map_fd_programs` | a map of programs, for a tail call |
+| `T_SOCKET` | `socket` | a pointer to a socket structure |
+| `T_BTF_ID` | `btf_id` | a pointer to a kernel object that BTF describes |
+| `T_ALLOC_MEM` | `alloc_mem` | a pointer to memory that a helper allocated, such as a ring buffer record |
+| `T_FUNC` | `func` | the address of a function of the program |
+
+A pointer to a map value is `T_SHARED`. `T_MAP` is the map itself, not its value.
+
+## Sets of types
+
+Where paths meet, a register may hold different kinds of value. The analysis does not give up on its type then: it
+keeps the exact set of types that the register may have (`TypeSet`).
+
+- **Join** is the union of the sets, **meet** is the intersection, and one state is below another if its sets are
+  subsets.
+- The set of all types says nothing about a register. The empty set means that the state is unreachable.
+- `r1.type in {ctx, stack}` is how a set of more than one type is printed.
+
+`TypeDomain` also records which registers and cells must have the same type, whatever that type is. After `r2 = r1`, a
+test that shows `r1` to be a number shows it of `r2` as well.
+
+## Kind variables
+
+What the numeric domain tracks about a register depends on its type. Each type has its own variables, called kind
+variables:
+
+| Type | Kind variables |
+|------|----------------|
+| `T_NUM` | `svalue` |
+| `T_CTX` | `ctx_offset` |
+| `T_STACK` | `stack_offset`, `stack_numeric_size` |
+| `T_PACKET` | `packet_offset` |
+| `T_SHARED` | `shared_offset`, `shared_region_size`, `shared_access` |
+| `T_MAP` | `map_fd` |
+| `T_MAP_PROGRAMS` | `map_fd_programs` |
+| `T_SOCKET` | `socket_offset` |
+| `T_BTF_ID` | `btf_id_offset` |
+| `T_ALLOC_MEM` | `alloc_mem_offset`, `alloc_mem_size` |
+| `T_FUNC` | `func_offset` |
+
+`uvalue` is not a kind variable. It is the value of the register as an unsigned number, whatever the type: for a
+pointer it is the address.
+
+`func_offset` is the label of the first instruction of the function. It is not the address, of which only
+`uvalue > 0` is known.
+
+**A kind variable means something only in the states where the register has its type.** For a register that is a
+number or a packet pointer, `svalue` describes the numbers and `packet_offset` the pointers, and neither says
+anything about the other. Two rules follow, and breaking either is unsound:
+
+- A transfer function may decide something by a kind variable only for the states in which the register has that
+  type. `TypeToNumDomain::join_over_types()` splits a state by the type of a register, runs a function on each part
+  and joins the results.
+- When a register can no longer have a type, the variables of that type are forgotten. Meet, narrowing and
+  `join_over_types()` do this, so that a fact about an alternative that was ruled out does not become a fact about
+  what remains.
+
+[Abstract domains](abstract-domains.md) describes how join, meet and subsumption treat these variables.
+
+## Null
+
+A pointer that may be null is not a type of its own. It is a pointer whose `uvalue` may be 0:
 
 ```text
-                    T_TOP (any type, imprecise)
-                   /  |  \  \  \  \  \  \
-                  /   |   \  \  \  \  \  \
-            T_CTX T_STACK T_PACKET T_SHARED T_MAP T_MAP_FD T_NUM T_UNINIT
-                  \   |   /  /  /  /  /  /
-                   \  |  /  /  /  /  /  /
-                    T_BOTTOM (contradiction)
+call 1             ; bpf_map_lookup_elem, in a map whose values have 4 bytes
+                   ; r0.type=shared, r0.shared_offset=0, r0.shared_region_size=4, r0.uvalue=[0, 2147418112]
+assume r0 != 0     ; r0.uvalue=[1, 2147418112]
 ```
 
-### Type Definitions
+An access through a `T_SHARED`, `T_SOCKET` or `T_ALLOC_MEM` pointer requires `uvalue > 0`, and so does arithmetic
+on it. `NULL + 8` is not null, so a check after the arithmetic would not say anything about the original pointer.
+`svalue` plays no part in this, since it belongs to `T_NUM`.
 
-```cpp
-enum class Type {
-    T_UNINIT,     // Uninitialized (no valid value)
-    T_NUM,        // Numeric value (not a pointer)
-    T_CTX,        // Context structure pointer
-    T_STACK,      // Stack frame pointer
-    T_PACKET,     // Packet data pointer
-    T_SHARED,     // Shared memory pointer
-    T_MAP,        // Map value pointer
-    T_MAP_FD,     // Map file descriptor
-    T_MAP_PROG,   // Map programs array
-    T_SOCKET,     // Socket structure pointer
-    T_BTF_ID,     // BTF-typed kernel object pointer
-    T_ALLOC_MEM,  // Helper-allocated memory pointer
-    T_FUNC,       // BPF function pointer (callback)
-    T_TOP,        // Unknown type (any of the above)
-    T_BOTTOM,     // Contradiction (unreachable)
-};
-```
+Pointers into the context, the stack and the packet need no null check. The context may in fact be null, but a runtime
+does not start a program without a context if the program accesses it.
 
-## Type Domain Operations
+## What each type allows
 
-**File**: `src/crab/type_domain.hpp`
+These are the assertions of `src/ir/syntax.hpp`, generated by `src/ir/assertions.cpp` and checked by
+`src/crab/ebpf_checker.cpp`. For a register that may have several types, each one is checked, and all of them must pass.
 
-### Join (⊔)
+**Access** (`ValidAccess`):
 
-When paths merge, types are joined:
+| Type | A load or store must |
+|------|----------------------|
+| `T_STACK` | lie in the frame of the function or of its callers; a load that is not through `r10` needs bytes known to be numbers |
+| `T_CTX` | lie in the context, be one that the layout of the program type admits, and store only if the context is writable |
+| `T_PACKET` | lie between `meta_offset` and `packet_size`, and store only if the program type may write the packet |
+| `T_SHARED` | lie within `shared_region_size`, through a non-null pointer, and do only what `shared_access` allows |
+| `T_SOCKET` | be a load that the layout of the socket admits, through a non-null pointer |
+| `T_ALLOC_MEM` | lie within `alloc_mem_size`, through a non-null pointer |
+| any other | is refused |
 
-```cpp
-Type join(Type a, Type b) {
-    if (a == b) return a;
-    if (a == T_BOTTOM) return b;
-    if (b == T_BOTTOM) return a;
-    return T_TOP;  // Different types -> unknown
-}
-```
+**Store** (`ValidStore`): only a number may be stored outside the stack, so that no address leaves the program. A
+privileged program is exempt.
 
-**Example**:
+**Arithmetic** (`Addable`, `NonNull`): a number may be added to a pointer into the context, the stack, the packet or
+shared memory. Two pointers cannot be added.
 
-```cpp
-// Path 1: R1 = ctx
-// Path 2: R1 = stack_ptr
-// After merge: R1 type = T_TOP
-```
+**Subtraction** (`Comparable`): from a pointer, the program may subtract a number, or a pointer into the same one of
+context, stack and packet.
 
-### Meet (⊓)
+**Comparison** (`Comparable`): two registers must be numbers, or pointers into the same one of context, stack and
+packet. A pointer may also be compared with zero, which is a null check. Any other number would be compared with an
+address. A signed or a 32-bit comparison takes numbers only, since its outcome for a pointer depends on where the region
+lies. [Memory model](memory-model.md#comparing-pointers) says what the analysis learns from a comparison. A privileged
+program is exempt.
 
-When refining, types are intersected:
+**Other arithmetic**: numbers only.
 
-```cpp
-Type meet(Type a, Type b) {
-    if (a == b) return a;
-    if (a == T_TOP) return b;
-    if (b == T_TOP) return a;
-    return T_BOTTOM;  // Contradiction
-}
-```
-
-**Example**:
-
-```cpp
-// State: R1 type = T_TOP
-// Assume: R1 is pointer (not null check passed)
-// After: R1 type = T_TOP (still uncertain which pointer type)
-```
-
-### Ordering (⊑)
-
-```cpp
-bool operator<=(Type a, Type b) {
-    if (a == b) return true;
-    if (a == T_BOTTOM) return true;  // Bottom ⊑ anything
-    if (b == T_TOP) return true;     // Anything ⊑ Top
-    return false;
-}
-```
-
-## Type-Guided Variable Tracking
-
-Each pointer type has associated numeric variables:
-
-| Type | Tracked Variables |
-|------|-------------------|
-| T_NUM | svalue, uvalue |
-| T_CTX | ctx_offset |
-| T_STACK | stack_offset, stack_numeric_size |
-| T_PACKET | packet_offset |
-| T_SHARED | shared_offset, shared_region_size, shared_access |
-| T_MAP | map_value_size |
-| T_MAP_FD | map_fd |
-| T_SOCKET | socket_offset |
-| T_BTF_ID | btf_id_offset |
-| T_ALLOC_MEM | alloc_mem_offset, alloc_mem_size |
-| T_FUNC | func_offset |
-
-> **Note:** `func_offset` is the label of the first instruction of the function a `T_FUNC` register points to. It is not the pointer's address: like any pointer, a function pointer has a non-null `uvalue` of which nothing else is known.
-
-### Register Pack
-
-```cpp
-struct RegPack {
-    // Common to all types
-    Var svalue;              // Signed interpretation
-    Var uvalue;              // Unsigned interpretation
-    
-    // Type-specific offsets
-    Var ctx_offset;          // For T_CTX
-    Var stack_offset;        // For T_STACK
-    Var packet_offset;       // For T_PACKET
-    Var shared_offset;       // For T_SHARED
-    Var socket_offset;       // For T_SOCKET
-    Var btf_id_offset;       // For T_BTF_ID
-    Var alloc_mem_offset;    // For T_ALLOC_MEM
-    
-    // Size tracking
-    Var shared_region_size;  // For T_SHARED
-    Var shared_access;       // For T_SHARED
-    Var stack_numeric_size;  // For T_STACK spills
-    Var alloc_mem_size;      // For T_ALLOC_MEM
-    
-    // Map-related
-    Var map_fd;              // For T_MAP_FD
-    Var map_value_size;      // For T_MAP
-};
-```
-
-### Reduction
-
-When type changes, irrelevant variables are havocked:
-
-```cpp
-void assign_type(Reg r, Type t) {
-    Type old_type = get_type(r);
-    type_domain.assign(r, t);
-    
-    // Havoc variables not relevant to new type
-    if (t != T_CTX && old_type == T_CTX) {
-        num_domain.havoc(r.ctx_offset);
-    }
-    if (t != T_STACK && old_type == T_STACK) {
-        num_domain.havoc(r.stack_offset);
-    }
-    // ... etc
-}
-```
-
-## Type Checking Rules
-
-### Memory Access
-
-```cpp
-void check_valid_access(Reg base, int offset, int width) {
-    Type t = get_type(base);
-    
-    switch (t) {
-        case T_CTX:
-            check_context_bounds(base, offset, width);
-            break;
-        case T_STACK:
-            check_stack_bounds(base, offset, width);
-            break;
-        case T_PACKET:
-            check_packet_bounds(base, offset, width);
-            break;
-        case T_MAP:
-            check_map_bounds(base, offset, width);
-            break;
-        case T_NUM:
-            fail("cannot dereference number");
-            break;
-        case T_UNINIT:
-            fail("dereference of uninitialized register");
-            break;
-        case T_TOP:
-            fail("dereference of unknown pointer type");
-            break;
-    }
-}
-```
-
-### Pointer Arithmetic
-
-```cpp
-void check_addable(Reg ptr, Value offset) {
-    Type t = get_type(ptr);
-    
-    // Only pointers can have offsets added
-    if (t == T_NUM) {
-        fail("cannot add offset to number");
-    }
-    
-    // Offset must be numeric
-    if (is_register(offset)) {
-        require(get_type(offset.reg) == T_NUM);
-    }
-}
-```
-
-### Comparison Rules
-
-```cpp
-void check_comparable(Reg left, Value right) {
-    Type lt = get_type(left);
-    Type rt = is_register(right) ? get_type(right.reg) : T_NUM;
-    
-    // Same type: OK
-    if (lt == rt) return;
-    
-    // Pointer vs number: OK (null checks)
-    if (lt != T_NUM && rt == T_NUM) return;
-    if (lt == T_NUM && rt != T_NUM) return;
-    
-    // Different pointer types: error
-    fail("comparing incompatible pointer types");
-}
-```
-
-## Type Inference
-
-Types are inferred from operations:
-
-### From Instructions
-
-```cpp
-void infer_types(const Instruction& inst) {
-    visit(inst, [&](const LoadMapFd& lmf) {
-        assign_type(lmf.dst, T_MAP_FD);
-    });
-    
-    visit(inst, [&](const Mem& mem) {
-        if (mem.is_load) {
-            Type base_type = get_type(mem.access.basereg);
-            if (base_type == T_CTX) {
-                // Load from ctx might return pointer
-                assign_type(mem.valuereg, infer_ctx_field_type(...));
-            } else {
-                // Other loads return numbers
-                assign_type(mem.valuereg, T_NUM);
-            }
-        }
-    });
-}
-```
-
-### From Helper Calls
-
-```cpp
-void apply_helper_types(int func) {
-    switch (func) {
-        case BPF_FUNC_map_lookup_elem:
-            // Returns T_MAP (value pointer) or null (T_NUM with 0)
-            assign_type(R0, T_MAP);
-            // Actually: type might be null, tracked separately
-            break;
-            
-        case BPF_FUNC_get_current_pid_tgid:
-            assign_type(R0, T_NUM);
-            break;
-            
-        case BPF_FUNC_skb_load_bytes:
-            // Copies to stack, returns error code
-            assign_type(R0, T_NUM);
-            break;
-    }
-}
-```
-
-## Nullable Pointers
-
-Some operations return nullable pointers:
-
-```cpp
-// map_lookup_elem returns NULL on miss
-void* val = bpf_map_lookup_elem(&map, &key);
-if (val == NULL) return 0;
-// After null check, val is definitely T_MAP
-```
-
-### Null Tracking
-
-```cpp
-void check_null_dereference(Reg ptr) {
-    Type t = get_type(ptr);
-    
-    if (t == T_MAP) {
-        // Map pointers may be null
-        require(entails(ptr.svalue > 0), 
-                "possible null pointer dereference");
-    }
-}
-
-void assume_nonnull(Reg ptr) {
-    // After: if (ptr != NULL)
-    assume(ptr.svalue > 0);
-    // Now safe to dereference
-}
-```
-
-## Type Assertions
-
-Generated assertions verify type rules:
-
-### ValidAccess
-
-```cpp
-struct ValidAccess {
-    Reg reg;
-    int offset;
-    int width;
-    AccessType access_type;  // READ or WRITE
-    
-    // Checked by:
-    // 1. reg has pointer type (not NUM, UNINIT, or TOP)
-    // 2. offset is within bounds for that pointer type
-};
-```
-
-### ValidStore
-
-```cpp
-struct ValidStore {
-    Reg mem_reg;    // Destination pointer
-    Reg val_reg;    // Value being stored
-    
-    // Checked by:
-    // 1. mem_reg is valid pointer
-    // 2. val_reg type is compatible with destination
-    //    (e.g., can't store random number to ctx field expecting pointer)
-};
-```
-
-### TypeConstraint
-
-```cpp
-struct TypeConstraint {
-    Reg reg;
-    TypeGroup expected;  // Set of acceptable types
-    
-    // Examples:
-    // - "must be pointer" -> {CTX, STACK, PACKET, SHARED, MAP}
-    // - "must be numeric" -> {NUM}
-};
-```
+**Helper arguments** (`TypeConstraint`): the type must be in the group that the prototype of the helper names. The
+groups are listed in `TypeGroup` in `src/crab/type_encoding.hpp`.
 
 ## Examples
 
-### Example 1: Context Load
+A pointer keeps its type through the stack:
 
-```asm
-; R1 = ctx (T_CTX, ctx_offset=0)
-ldxdw R2, [R1+0]    ; Load data pointer
-; R2 = T_PACKET, packet_offset=0
+```text
+*(u64 *)(r10 - 8) = r1       ; r1.type=ctx, so s[4088...4095].type=ctx
+r2 = *(u64 *)(r10 - 8)       ; r2.type=ctx
 ```
 
-### Example 2: Stack Spill
+A number is no pointer:
 
-```asm
-; R1 = ctx (T_CTX)
-stxdw [R10-8], R1   ; Spill to stack
-; Stack[-8] contains T_CTX pointer
-
-ldxdw R2, [R10-8]   ; Reload
-; R2 = T_CTX (type preserved!)
-```
-
-### Example 3: Map Lookup
-
-```asm
-; R1 = &map (T_MAP_FD)
-; R2 = &key (T_STACK)
-call bpf_map_lookup_elem
-; R0 = T_MAP or null
-
-jeq R0, 0, error    ; Null check
-; After branch: R0.svalue > 0 (not null)
-
-ldxdw R1, [R0+0]    ; Safe dereference
-```
-
-### Example 4: Type Error
-
-```asm
-; R1 = 42 (T_NUM)
-ldxdw R2, [R1+0]    ; ERROR: cannot dereference number
+```text
+r1 = 42                      ; r1.type=number, r1.svalue=42, r1.uvalue=42
+r2 = *(u64 *)(r1 + 0)        ; Invalid type (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})
 ```

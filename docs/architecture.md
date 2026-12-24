@@ -12,7 +12,7 @@ ELF Binary -> Unmarshal -> Build CFG -> Abstract Interpretation -> Result
 
 ### Stage 1: ELF Loading and Unmarshalling
 
-**Files**: `src/elf_loader.cpp`, `src/ir/unmarshal.cpp`
+**Files**: `src/io/elf_*.cpp`, `src/ir/unmarshal.cpp`
 
 1. **ELF Parsing**: Extract eBPF bytecode sections from ELF files
 2. **Instruction Decoding**: Convert raw bytes to structured instructions
@@ -73,7 +73,7 @@ EbpfDomain = TypeToNumDomain × ArrayDomain
            = (TypeDomain × NumAbsDomain) × ArrayDomain
 ```
 
-- **TypeDomain**: Tracks pointer types (CTX, STACK, PACKET, MAP, SHARED, NUM)
+- **TypeDomain**: Tracks the set of [types](type-system.md) that each register may have, such as number or stack pointer
 - **NumAbsDomain**: Tracks numeric constraints (intervals + difference bounds)
 - **ArrayDomain**: Models stack memory as array of typed cells
 
@@ -174,7 +174,7 @@ Separating assertions from semantics enables:
 **File**: `src/main.cpp`
 
 ```bash
-./bin/prevail <elf-file> <section>/<function> [options]
+./bin/prevail [options] <elf-file> [<section>] [<function>]
 ```
 
 Options:
@@ -183,23 +183,45 @@ Options:
 - `--failure-slice`: Print causal trace for failures
 - `-v`: Print invariants and first failure
 - `--no-simplify`: Don't merge basic blocks
-- `--strict`: Require explicit map bounds
+- `--strict`: Also refuse what fails at run time without being unsafe, such as a map update that is out of bounds
 
 ### Library API
 
 ```cpp
+#include <iostream>
+#include <variant>
+
 #include "ebpf_verifier.hpp"
 
-// Load and verify
-auto raw_progs = read_elf(filename, section, options, platform);
-auto prog = Program::from_sequence(instructions, info, options);
-auto result = analyze(prog);
+using namespace prevail;
 
-// Check result
-if (!result.failed) {
-    // Program is safe
+// Whether all programs of a section are safe.
+bool verify_section(const std::string& path, const std::string& section) {
+    const ThreadLocalGuard clear_thread_local_state;
+    const VerifierOptions options;
+    ElfObject elf{path, options, &g_ebpf_platform_linux};
+    for (const RawProgram& raw_prog : elf.get_programs(section)) {
+        const auto decoded = unmarshal(raw_prog, options);
+        if (const auto* error = std::get_if<std::string>(&decoded)) {
+            std::cerr << *error << "\n";
+            return false;
+        }
+        const AnalysisContext context{
+            Program::from_sequence(std::get<InstructionSeq>(decoded), raw_prog.info, options), options};
+        const AnalysisResult result = analyze(context);
+        if (result.failed) {
+            if (const auto error = result.find_first_error()) {
+                print_error(std::cerr, *error, context.program, options.verbosity_opts);
+            }
+            return false;
+        }
+    }
+    return true;
 }
 ```
+
+An object or a program that cannot be loaded, or that is refused before the analysis, is reported by an exception that
+derives from `std::exception`.
 
 ## Thread Safety
 

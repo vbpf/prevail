@@ -470,6 +470,6 @@ verification failures. When using failure slices with an LLM:
 | `src/result.cpp` | `compute_failure_slices()`, `extract_instruction_deps()`, `extract_assertion_registers()`, `is_relevant_constraint()` |
 | `src/printing.cpp` | `print_failure_slices()`, `print_invariants_filtered()`, join-point context, control-flow summary |
 | `src/fwd_analyzer.cpp` | Hooks to populate deps during forward analysis |
-| `src/ir/parse.cpp` | Invariant filter integration in `operator<<(StringInvariant)` |
+| `src/string_constraints.cpp` | Invariant filter integration in `operator<<(StringInvariant)` |
 | `src/config.hpp` | `collect_instruction_deps` flag |
 | `src/main.cpp` | `--failure-slice` and `--failure-slice-depth` CLI flags |
