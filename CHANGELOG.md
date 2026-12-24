@@ -1,5 +1,267 @@
 # Changelog
 
+## v0.3.0 (2026-12-24)
+
+Mostly soundness fixes: programs that could make an unsafe access and passed
+verification, and ELF objects that were verified as something other than what a
+loader would load. Most were found by Anthropic's OSS Scanner; the commit
+messages name the finding each one fixes. The Linux platform now follows the
+rules that Linux 6.18 has for each program type: the context accesses, the
+helpers, the packet permissions and the return values.
+More than 150 commits since v0.2.6.
+
+Programs that v0.2.6 accepted may be refused, and a platform defined outside
+this repository has more to state. The next two sections say what to do.
+
+### Upgrading: programs that may now be refused
+
+On every platform:
+
+- **A pointer that may be null is used before its null check.** Arithmetic on
+  it, and passing it to a helper that needs a non-null pointer, now require the
+  check first. Test the result of a map lookup before moving it.
+- **A helper that takes a callback** (`bpf_loop`, `bpf_for_each_map_elem`,
+  `bpf_timer_set_callback`, `bpf_find_vma`). The body of a callback is not
+  analyzed, so such a call is refused.
+- **A tail call in a subprogram**, where the frames of its callers hold 256
+  bytes of stack or more. Each frame counts as `--stack-size` bytes, so with the
+  default of 512 only the entry function may make a tail call. Move the call
+  there, or set a smaller `--stack-size` if the runtime allows no more.
+- **A pointer compared with a number other than zero**, with a pointer of
+  another type, or by a signed or 32-bit comparison.
+- **A packet pointer passed as a memory argument** to a helper that may
+  reallocate the packet. Copy the data to the stack first.
+- **A write to `.rodata`** or to a map declared `BPF_F_RDONLY_PROG`, and a read
+  of a map declared `BPF_F_WRONLY_PROG`.
+- **An atomic operation on stack bytes that were not initialized.**
+- **A function that runs into the code after it.** A program ends at the size
+  its symbol declares, or where the next function starts.
+- **Loops nested more than 32 deep, or more than 256 inlined calls.** See
+  `--max-loop-nesting-depth` and `--max-inlined-calls`.
+
+On Linux, where the Linux verifier refuses the same:
+
+- a context access that the program type's `is_valid_access()` does not admit,
+  a context pointer that was moved before the access, an atomic operation on the
+  context, and one instruction whose base is the context on some paths only;
+- a helper that Linux does not offer to the program type, and reading `r0` after
+  `bpf_tail_call`;
+- a write to the packet, or `LD_ABS`/`LD_IND`, in a program type that has no
+  such permission;
+- a return value outside the range that the program type may return;
+- a map type that a sleepable program may not use, and two cgroup storage maps
+  of one type in a program.
+
+Linux accepts some programs that are still refused here. New among them are a
+lookup in a `SOCKMAP`, `SOCKHASH`, `XSKMAP` or `DEVMAP`, whose result is not
+modeled; see `docs/parity/`.
+
+Of the bundled samples, seven programs no longer verify and four now do.
+
+### Upgrading: platforms and library users
+
+What a platform does not grant is now refused. A platform that is not updated
+sees programs rejected with the message on the right:
+
+| If this is true of the runtime | Set | Otherwise |
+|---|---|---|
+| The context is memory that a program accesses directly | `ebpf_platform_t::runs_ctx_access_as_written` | `Context layout is unavailable` |
+| A program type may store to its context | `EbpfProgramType::ctx_writable` | `Context is read-only` |
+| A program type may write the packet | `EbpfProgramType::packet_writable` | `Packet is read-only` |
+| A program type may use `LD_ABS`/`LD_IND` | `EbpfProgramType::legacy_packet_access` | `legacy packet access is unavailable` |
+| A sleepable program may use a map type | `EbpfMapType::usable_in_sleepable` | `map type N is not allowed in a sleepable program` |
+
+Other attributes describe a hazard or a limit and cannot default to a refusal.
+If one of these applies and is not set, unsafe programs pass:
+
+- `EbpfProgramType::return_range`, where the runtime acts on the returned value.
+- `EbpfMapType::one_per_program`, where a program is bound to one map of a type.
+- `EbpfMapDescriptor::program_access`, for a map that the program may only read
+  or only write. `map_flags_to_program_access()` derives it from `map_flags`.
+- `EbpfHelperPrototype::modifies_map`, for a helper that changes the elements of
+  the map passed to it.
+- `EBPF_ARGUMENT_TYPE_PTR_TO_READWRITE_MEM` (and `_OR_NULL`), for a buffer that
+  a helper both reads and writes. `PTR_TO_READABLE_MEM` promises that the helper
+  leaves the buffer as it was, and the analysis relies on it.
+- `EBPF_RETURN_TYPE_VOID_OR_NO_RETURN_IF_SUCCEED`, for a tail call that leaves
+  `r0` unwritten when it fails.
+
+`platform.hpp` lists all attributes of the second kind, with those that v0.2.6
+already had.
+
+Changes to types and functions:
+
+- `ProgramInfo::map_descriptors` is a `Cow<std::vector<EbpfMapDescriptor>>`,
+  shared by the programs of an object. Read it through `*`, and change it
+  through `get_mutable()`.
+- `EquivalenceKey` is gone. Every map definition gets a mock fd of its own, also
+  where two maps have the same type and sizes; `mock_map_fds_by_type()` numbers
+  them. A platform's `parse_maps_section` must not give two maps one fd.
+- `ebpf_platform_t::map_record_size` is no longer read. The record size is
+  computed from the maps section, as loaders do, and passed to
+  `parse_maps_section`.
+- The map of a global data section has type 2 (an array map), not 0, so the map
+  types that a helper allows apply to it.
+- `EbpfStructFieldDescriptor::extra_read_width_at_start`, one width, is
+  `extra_read_widths_at_start`, a set of widths given as their sum. Narrow
+  stores need `allow_narrow_store`; `allow_narrow_access` no longer admits them.
+- `ArgOutcome` has a new value `Callback`. A platform with a kfunc resolver of
+  its own that uses `process_arg()` must handle it by refusing the call.
+- A helper prototype with a map key or value argument and no map argument in
+  front of it is unavailable.
+- `ValidDivisor::reg` is `divisor`, a `Value`. `Assertion` has the new
+  alternatives `NonNull`, `ValidArgNonNull` and `ValidReturnValue`, and
+  `BoundedLoopCount::limit` is a field.
+- `Wto` takes the greatest nesting depth it may build.
+- `AnalysisResult::max_loop_count` is the sum over all loops, not the largest.
+  `AnalysisResult::max_call_depth` is new.
+- `ElfObject::get_programs()` without a section fails if any section failed to
+  load. It used to leave that section out.
+- `unmarshal()` returns an error for a program without instructions, where it
+  used to throw.
+- `RuntimeConfig` has the new limits `max_inlined_calls`,
+  `max_loop_nesting_depth`, `max_loop_iterations` and `max_map_fd_range`.
+
+### Soundness fixes: analysis
+
+Pointers and branches:
+
+- Narrow a comparison of two pointers by offset only where both lie within one
+  singleton region (context, stack or packet). Offsets of map values, and
+  descriptors of maps, do not tell addresses apart, and offsets outside a region
+  say nothing about order.
+- Narrow a comparison of registers of several possible types per type, and never
+  by a pointer's modeled address (#1247).
+- Decide a null check by the pointer's own value and not by a leftover `svalue`.
+- Do not assume that a packet pointer loaded from the context, or the context
+  pointer at entry, is non-null: `sk_msg` data and the context of a `syscall`
+  program may be null.
+- Do not assume that a packet is at most `--max-packet-size` bytes long. The
+  option now bounds only the packet offset of a compared pointer.
+- Do not assume that `data_meta` is at most `data` (#1269).
+- Treat the address of a function as a non-null pointer, and the address of an
+  unresolved extern as an unknown number, and not as the number in the file.
+- Check `ctx`-or-null arguments for each possible type of the register (#1270).
+
+Joins, meets and loops:
+
+- Drop the facts that belong to a type once a register can no longer have that
+  type, and do not relate them to other variables while it is one of several.
+  After a loop, reachable states could be lost this way.
+- Advance the signed and the unsigned value separately when adding to a register
+  that is a number or a pointer.
+- Take the shortcut for a sign extension that changes nothing only for a proven
+  number.
+
+Stack:
+
+- Keep the count of numeric bytes above a stack pointer exact: over loads at an
+  offset, pointer arithmetic, returned subprogram frames, unknown offsets, and
+  stores of registers that may be uninitialized.
+- Forget the types of stack bytes that a helper writes, and do not apply a stack
+  write to the paths on which the pointer is no stack pointer.
+- Bound map keys and values on the stack as direct stack accesses.
+
+Calls and helpers:
+
+- Follow a tail call in a subprogram out of its frame, so that the code after
+  the call is analyzed also with the result of the other program.
+- Inline each local call from the unmodified graph, so that a callee placed
+  before its call site is inlined correctly.
+- Treat the buffers of `bpf_map_pop_elem` and `bpf_map_peek_elem` as outputs, and
+  those of helpers such as `bpf_fib_lookup` as read and written.
+- Check spin-lock and timer arguments for null and bounds.
+- Accept a possibly-null buffer only together with a size of zero.
+- Check the type of every map that a register may hold, also where the paths
+  that meet hold different ones.
+- Check the arguments of a helper called through `callx` as those of a direct
+  call.
+- Model `memset`, `memcpy` and `memmove` as returning their destination.
+
+Instructions:
+
+- Check the old value of an atomic operation and the comparand of `CMPXCHG`.
+- Refuse a write of `r10` by `LDDW`, `lddw` of a variable address, a 32-bit
+  `MOVSX` in class `ALU`, and a map value address in a map whose values are not
+  plain data.
+- Require a number as a divisor and as the index of `LD_IND`.
+- Check an immediate divisor under `--no-division-by-zero`.
+- Apply the array index check of `--strict` wherever the map may be an array and
+  the key is not on the stack, and to `DEVMAP`, `SOCKMAP`, `CPUMAP`, `XSKMAP` and
+  `REUSEPORT_SOCKARRAY`.
+
+### ELF loader
+
+The loader resolves what an object designates by index, and not by name, and
+refuses an object that loaders could read in different ways:
+
+- Resolve maps, global data and subprograms by symbol and section index, and
+  find the symbol and relocation tables by their headers.
+- Apply the addend of a relocation against a named data symbol.
+- Give each map definition its own descriptor (#1271), size global data from its
+  section, and find the inner map of a legacy map by the layout of its record.
+- Refuse map definitions in BTF that cannot be decoded. The loader used to read
+  the bytes of `.maps` as legacy records instead.
+- Refuse a second relocation of one instruction, a map load without a
+  relocation, a data reference that cannot be resolved, a repeated `.BTF`,
+  `.BTF.ext` or `.maps` section, executable sections of one name, a legacy maps
+  section whose records are ambiguous, and an object in the other byte order.
+- Follow libbpf in CO-RE relocations: the first accessor, type ids, bitfields,
+  members beyond 2 MiB, both halves of an `lddw`, and the instructions that a
+  record may patch. Accept accesses to flexible array members (#1257).
+- Fold a known extern constant only where no jump or call can enter the load.
+
+### Robustness
+
+- Bound what a small object can cost: overlapping sections, long names, shared
+  subprograms, nested loops, inlined calls, function symbols, inner map
+  templates, load errors and relocation errors.
+- Read an object once for all of its sections, and share one table of map
+  descriptors among its programs.
+- Remove quadratic work from the zone domain's scratch space, the callback
+  check, the table of variable names, and stores of spilled stack pointers.
+- Stop the descending iteration when narrowing no longer refines the state
+  (#1243).
+- Fix internal errors on valid programs: values outside the 64-bit range in
+  shifts and 32-bit comparisons (#1230), a subtraction of `INT_MIN` (#1229),
+  overflow of derived zone bounds, a jump into the second half of a shift pair,
+  and line information that does not start at the first instruction.
+
+### Precision
+
+- Use the difference bounds of the zone domain in a subtraction (#1393).
+- Advance every possible offset when a constant is added to a pointer of several
+  types (#1237).
+- Keep the signed value of a narrow store over an existing stack cell (#1236).
+- Recognize the section names that libbpf gives `kprobe`, `sched_cls`,
+  `cgroup_skb` and `xdp` programs, such as `uprobe`, `usdt`, `tc`, `tcx` and
+  `xdp/devmap`.
+
+### CLI and diagnostics
+
+- Add `--max-inlined-calls`, `--max-loop-nesting-depth`, `--max-loop-iterations`
+  and `--max-map-fd-range`. A program that exceeds a limit is refused with a
+  message that names the option and its value.
+- Report an object as failed if a section failed to load and none was named.
+  `prevail` used to verify the rest and could print `PASS`.
+- With `-v`, print the failure slices of a program that fails, instead of ending
+  at the first error (#1010).
+- `--termination` reports the iterations of all loops together.
+- Print `x-y<=0` where the analysis knows only that. It was printed as `x=y`.
+
+### Build and testing
+
+- Reject YAML tests with an unknown key, an invalid instruction or a repeated
+  name. Such tests used to pass or to be skipped.
+- Let YAML tests set every limit, and the stack size.
+- Initialize submodules in the Docker build, and test the image in CI.
+- Use the Microsoft repositories of `bpf_conformance` and `libbtf`.
+
+### Documentation
+
+- Extend `docs/parity/` with the rules for each program type, map type and helper
+  family that the Linux platform now follows, and with what it does not model.
+
 ## v0.2.6 (2026-08-03)
 
 A large batch of soundness fixes, most of them cases where a crafted program
