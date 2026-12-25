@@ -1432,8 +1432,8 @@ test-case: left shift when a zone bound exceeds the 64-bit range
 # keeps r0.svalue - r1.uvalue <= 2^64 - 8388608 across the outer loop, and
 # closing it against r1.uvalue's upper bound gives r0.uvalue <= 2^64 +
 # 0x7f7f0000 -- sound, but wider than any uint64_t. shl() read that bound raw.
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
+      "r10.type=stack", "r10.stack_offset=4096",
       "meta_offset=0", "packet_size=0"]
 
 code:
@@ -1490,8 +1490,8 @@ post:
 ---
 test-case: unsigned right shift when a zone bound exceeds the 64-bit range
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
+      "r10.type=stack", "r10.stack_offset=4096",
       "meta_offset=0", "packet_size=0"]
 
 code:

@@ -87,6 +87,7 @@ class TypeDomain {
     void assign_type(const Reg& lhs, const std::optional<LinearExpression>& rhs);
     void assign_type(std::optional<Variable> lhs, const LinearExpression& t);
     void assign_type(const Reg& lhs, TypeEncoding type);
+    void assign_type(const Reg& lhs, TypeSet types);
 
     // Constraint handling
     void restrict_to(Variable v, TypeSet mask);

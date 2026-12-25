@@ -376,8 +376,6 @@ post:
   - s[498...505].type=r3.type
   - s[498...505].ctx_offset=r3.ctx_offset
   - s[498...505].packet_offset=r3.packet_offset
-  - s[498...505].svalue=r3.svalue
-  - s[498...505].uvalue=r3.uvalue
   - s[506...511].type=number
   - r3.type in {ctx, packet}
   - r6.type=stack
@@ -522,10 +520,6 @@ code:
     r3 = *(u64 *)(r10 - 16)
 
 post:
-  - r3.svalue=r2.svalue
-  - r3.uvalue=r2.uvalue
-  - s[496...503].uvalue=r2.uvalue
-  - s[496...503].svalue=r2.svalue
   - r2.type=stack
   - r2.stack_offset=504
   - r2.stack_numeric_size=8
@@ -1069,13 +1063,9 @@ post:
   - s[488...495].type=r3.type
   - s[488...495].ctx_offset=r3.ctx_offset
   - s[488...495].packet_offset=r3.packet_offset
-  - s[488...495].svalue=r3.svalue
-  - s[488...495].uvalue=r3.uvalue
   - s[496...503].type=stack
   - s[496...503].stack_offset=504
   - s[496...503].stack_numeric_size=8
-  - s[496...503].svalue=r2.svalue
-  - s[496...503].uvalue=r2.uvalue
   - s[504...511].type=number
 ---
 test-case: store into a spilled stack pointer's numeric bytes shrinks its numeric size
@@ -1100,15 +1090,13 @@ post:
   - s[496...503].type=stack
   - s[496...503].stack_offset=504
   - s[496...503].stack_numeric_size=4
-  - s[496...503].svalue=r2.svalue
-  - s[496...503].uvalue=r2.uvalue
   - s[504...507].type=number
   - s[508...511].type=r3.type
 ---
 test-case: store through stack-or-shared pointer does not let indirect stack read pass ValidAccess
 
 pre: ["r4.type in {stack, shared}", "r4.stack_offset=504",
-      "r4.shared_offset=0", "r4.shared_region_size=8", "r4.uvalue=[1, 2147418112]",
+      "r4.shared_offset=0", "r4.shared_region_size=8",
       "r8.type=stack", "r8.stack_offset=504",
       "r10.type=stack", "r10.stack_offset=512"]
 
@@ -1127,7 +1115,7 @@ test-case: store through stack-or-shared pointer does not retype spilled pointer
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r4.type in {stack, shared}", "r4.stack_offset=504",
-      "r4.shared_offset=0", "r4.shared_region_size=8", "r4.uvalue=[1, 2147418112]",
+      "r4.shared_offset=0", "r4.shared_region_size=8",
       "r10.type=stack", "r10.stack_offset=512"]
 
 code:
@@ -1146,7 +1134,7 @@ messages:
 test-case: store through stack-or-shared pointer over numeric stack joins values
 
 pre: ["r4.type in {stack, shared}", "r4.stack_offset=504",
-      "r4.shared_offset=0", "r4.shared_region_size=8", "r4.uvalue=[1, 2147418112]",
+      "r4.shared_offset=0", "r4.shared_region_size=8",
       "r10.type=stack", "r10.stack_offset=512"]
 
 code:
@@ -1164,7 +1152,6 @@ post:
   - r4.stack_numeric_size=8
   - r4.shared_offset=0
   - r4.shared_region_size=8
-  - r4.uvalue=[1, 2147418112]
   - r10.type=stack
   - r10.stack_offset=512
   - s[504...511].type=number

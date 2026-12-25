@@ -293,8 +293,7 @@ post:
 test-case: value straddling ctx pointer slots cannot escape to a shared region
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16",
-      "r3.svalue=[1, 2147418112]", "r3.uvalue=r3.svalue"]
+      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16"]
 
 code:
   <start>: |
@@ -313,8 +312,7 @@ messages:
 test-case: ranged load reaching a ctx pointer slot cannot escape to a shared region
 
 pre: ["r1.type=ctx", "r1.ctx_offset=[6, 10]",
-      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16",
-      "r3.svalue=[1, 2147418112]", "r3.uvalue=r3.svalue"]
+      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16"]
 
 code:
   <start>: |
@@ -333,8 +331,7 @@ messages:
 test-case: value loaded from a ctx scalar field may be stored to a shared region
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
-      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16",
-      "r3.svalue=[1, 2147418112]", "r3.uvalue=r3.svalue"]
+      "r3.type=shared", "r3.shared_offset=0", "r3.shared_region_size=16"]
 
 code:
   <start>: |
@@ -347,9 +344,7 @@ post:
   - r2.type=number
   - r3.shared_offset=0
   - r3.shared_region_size=16
-  - r3.svalue=[1, 2147418112]
   - r3.type=shared
-  - r3.uvalue=r3.svalue
 
 ---
 # max_packet_size (65535 by default) is an inclusive bound: the checker accepts
@@ -408,7 +403,6 @@ post:
   - r1.type=ctx
   - r2.packet_offset=0
   - r2.type=packet
-  - r2.uvalue=[0, 2147418112]
   - r3.svalue=packet_size
   - r3.type=number
   - r3.uvalue=packet_size
@@ -446,10 +440,8 @@ post:
   - r2.packet_offset=65535
   - packet_size-r2.packet_offset<=0
   - r2.type=packet
-  - r2.uvalue=[65535, 2147483647]
   - r3.packet_offset=packet_size
   - r3.type=packet
-  - r3.uvalue=[0, 2147418112]
 
 messages:
   - "5: Invalid type (r5.type in {ctx, stack, packet, shared, socket, alloc_mem})"
@@ -482,7 +474,6 @@ post:
   - r1.type=ctx
   - r2.packet_offset=0
   - r2.type=packet
-  - r2.uvalue=[0, 2147418112]
   - r3.svalue=packet_size
   - r3.type=number
   - r3.uvalue=packet_size
@@ -540,9 +531,7 @@ post:
   - r1.ctx_offset=0
   - r1.type=ctx
   - r2.packet_offset=0
-  - r2.svalue=[1, +oo]
   - r2.type=packet
-  - r2.uvalue=[1, 2147418112]
 
 messages:
   - "3: Invalid type (r3.type in {ctx, stack, packet, shared, socket, alloc_mem})"

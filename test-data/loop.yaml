@@ -271,7 +271,6 @@ post:
   - r0.type=number
   - r1.packet_offset=0
   - r1.packet_offset-packet_size<=-1  # unclear if this should be here
-  - r1.uvalue=[0, 2147418112]
   - r1.type=packet
   - r2.type=number
   - r3.type=number
@@ -648,9 +647,9 @@ messages: []
 test-case: stack counter type preserved through widening (issue 1071)
 
 pre: [
-  "r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+  "r1.type=ctx", "r1.ctx_offset=0",
   "r2.type=number", "r2.svalue=4294967296", "r2.uvalue=4294967296",
-  "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+  "r10.type=stack", "r10.stack_offset=4096",
   "meta_offset=0",
   "packet_size=0",
 ]
@@ -680,10 +679,8 @@ post:
   - r3.uvalue=r2.svalue
   - r10.type=stack
   - r10.stack_offset=4096
-  - r10.uvalue=[4096, 2147418112]
   - r1.type=ctx
   - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
   - s[4088...4095].type=number
   - s[4088...4095].svalue=r2.svalue
   - s[4088...4095].uvalue=r2.svalue
@@ -794,7 +791,7 @@ test-case: narrowing a type set forgets the kind variables of the removed type
 # iteration, which uses narrow(). It removes number from r6's types; r6.svalue=0 must go with it,
 # or <live> is considered unreachable.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0"]
 
 code:
   <start>: |
@@ -837,7 +834,7 @@ test-case: meet at a loop head ignores the kind variables of the removed type
 # the number that <never> assigns and must not contradict the svalue of the pointer that remains,
 # or the loop head is considered unreachable.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0"]
 
 code:
   <start>: |
@@ -871,17 +868,103 @@ messages:
   - "6:13: Code becomes unreachable (assume r4 > 100)"
   - "18: Invalid type (r3.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 ---
+# r6 becomes null on the first iteration, so the loop head joins a pointer and the number 0.
+test-case: pointer set to null in a loop is checked for null
+
+pre: ["r1.type=number", "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=4"]
+
+code:
+  <head>: |
+    if r6 == 0 goto <next>
+    r2 = *(u32 *)(r6 + 0)
+  <next>: |
+    r6 = 0
+    if r1 != 0 goto <head>
+    r0 = 0
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r1.type=number
+  - r1.svalue=0
+  - r1.uvalue=0
+  - r6.type=number
+  - r6.svalue=0
+  - r6.uvalue=0
+---
+# r6 becomes null one iteration after r7 does. By then the loop head is widened and no longer joined, and the
+# number is a type that r6 did not have before. Widening must keep the 0: if it became any number, the null
+# check would not leave a pointer.
+test-case: pointer set to null in a loop when its head is widened is checked for null
+
+pre: ["r1.type=number", "r2.type=number",
+      "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=4",
+      "r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=4"]
+
+code:
+  <head>: |
+    if r2 == 0 goto <keep>
+    r6 = r7
+  <keep>: |
+    r7 = 0
+    r1 += -1
+    if r1 != 0 goto <head>
+  <out>: |
+    assume r6 != 0
+    r0 = *(u32 *)(r6 + 0)
+
+post:
+  - r0.type=number
+  - r1.type=number
+  - r1.svalue=0
+  - r1.uvalue=0
+  - r2.type=number
+  - "r2.uvalue=[0, +oo]"
+  - r6.type=shared
+  - r6.shared_offset=0
+  - r6.shared_region_size=4
+  - r7.type=number
+  - r7.svalue=0
+  - r7.uvalue=0
+---
+# The same loop with 1 in place of 0: r6 may be a number that is not null.
+test-case: pointer set to one in a loop when its head is widened is not checked for null
+
+pre: ["r1.type=number", "r2.type=number",
+      "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=4",
+      "r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=4"]
+
+code:
+  <head>: |
+    if r2 == 0 goto <keep>
+    r6 = r7
+  <keep>: |
+    r7 = 1
+    r1 += -1
+    if r1 != 0 goto <head>
+  <out>: |
+    assume r6 != 0
+    r0 = *(u32 *)(r6 + 0)
+
+post:
+  - "_|_"
+
+messages:
+  - "6: Invalid type (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+---
 test-case: a pointer's null check is not decided by a leftover svalue
 
-# r7 enters the loop as a non-null pointer whose uvalue wrapped (r7 += r9; r7 += -8). svalue describes numbers
-# only, and subsumption ignores it for a pointer, so the null check must go by uvalue alone. When pointer
-# arithmetic left an svalue bounded away from 0 and the null check read it, the first pass treated r6 = 1 as
-# dead, and the loop head was accepted as stable although the back edge brings r7 = r8, which may be null:
+# r7 enters the loop as a non-null pointer that was moved (r7 += r9; r7 += -8). svalue describes numbers only, and
+# subsumption ignores it for a pointer, so it must not decide the null check of one. When pointer arithmetic
+# left an svalue bounded away from 0 and the null check read it, the first pass treated r6 = 1 as dead, and
+# the loop head was accepted as stable although the back edge brings r7 = r8, which may be null:
 # <unchecked> was never checked (ANT-2026-0VVUN9A5).
 # At run time: pass 1 skips r6 = 1, pass 2 sees r7 = NULL and sets r6 = 1, pass 3 reaches <unchecked>.
 
-pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=8", "r7.uvalue=[1, 2147418112]",
-      "r8.type=shared", "r8.shared_offset=0", "r8.shared_region_size=8", "r8.uvalue=[0, 2147418112]",
+pre: ["r7.type=shared", "r7.shared_offset=0", "r7.shared_region_size=8",
+      "r8.type in {number, shared}", "r8.svalue=0", "r8.uvalue=0", "r8.shared_offset=0", "r8.shared_region_size=8",
       "r4.type=number", "r9.type=number", "r9.svalue=[0, 8]", "r9.uvalue=[0, 8]"]
 
 code:
@@ -919,11 +1002,14 @@ post:
   - r7.shared_offset=[-8, 0]
   - r7.shared_offset-r9.uvalue<=-1
   - r7.shared_region_size=8
-  - r7.type=shared
+  - r7.type in {number, shared}
+  - r7.svalue=0
+  - r7.uvalue=0
   - r8.shared_offset=0
   - r8.shared_region_size=8
-  - r8.type=shared
-  - r8.uvalue=[0, 2147418112]
+  - r8.type in {number, shared}
+  - r8.svalue=0
+  - r8.uvalue=0
   - r9.type=number
   - r9.svalue=[0, 8]
   - r9.svalue=r7.shared_offset+8

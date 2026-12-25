@@ -59,9 +59,9 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/nullmapref.o test -v
 ```
 
-**Expected error**: `Possible null access (valid_access(r0.offset, width=4) for write)`
+**Expected error**: `Possible null access (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})`
 **Pattern**: 4.4 - Null Pointer After Map Lookup
-**Key invariant**: `r0.uvalue=[0, 2147418112]` - lower bound of 0 means NULL is possible
+**Key invariant**: `r0.type in {number, shared}`, `r0.svalue=0` - NULL is the number 0
 **Fix**: Add null check after `bpf_map_lookup_elem`
 
 ---

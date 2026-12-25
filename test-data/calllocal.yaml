@@ -319,7 +319,7 @@ post:
 # less than 256 bytes. A frame is 512 bytes by default, so the cases that follow the first two use 64-byte frames.
 test-case: tail call from within a subprogram is refused where the caller holds a full frame
 
-pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -337,7 +337,7 @@ messages:
 ---
 test-case: tail call in the entry function is allowed after a local call
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -361,14 +361,13 @@ post:
   - r6.type=ctx
   - r6.ctx_offset=0
   - r7.type=map_fd_programs
-  - r7.uvalue=[1, 2147418112]
   - meta_offset=0
   - packet_size=0
 ---
 test-case: allow tail call from within a subprogram
 options: ["stack_size=64"]
 
-pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -391,7 +390,7 @@ options: ["stack_size=64"]
 # exit returns to <start> with the target's r0, not with the 0 that <sub> sets when the
 # tail call fails. The store must be checked against both.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number",
       "r10.type=stack", "r10.stack_offset=512"]
 
 code:
@@ -416,7 +415,7 @@ messages:
 test-case: callx tail call from within a subprogram returns the target's r0 to the caller
 options: ["stack_size=64"]
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -436,7 +435,7 @@ post:
 test-case: tail call from within a nested subprogram returns to the innermost caller
 options: ["stack_size=64"]
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -463,7 +462,7 @@ options: ["stack_size=64"]
 
 # The caller's stack slot is written by <sub> only if the tail call fails.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number",
       "r10.type=stack", "r10.stack_offset=512"]
 
 code:
@@ -489,7 +488,7 @@ options: ["stack_size=64"]
 
 # The tail-called program may reallocate the packet before its exit returns to <start>.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number",
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number",
       "r6.type=packet", "r6.packet_offset=0", "packet_size=[1, 65534]", "meta_offset=0"]
 
 code:
@@ -511,7 +510,7 @@ messages:
 test-case: tail call is allowed where the callers hold 192 bytes of stack
 options: ["stack_size=64"]
 
-pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -536,7 +535,7 @@ post:
 test-case: tail call is refused where the callers hold 256 bytes of stack
 options: ["stack_size=64"]
 
-pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r0.type=number", "r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |
@@ -563,7 +562,7 @@ messages:
 ---
 test-case: callx tail call from within a subprogram is refused where the caller holds a full frame
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r2.uvalue=[1, 2147418112]", "r3.type=number"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=map_fd_programs", "r3.type=number"]
 
 code:
   <start>: |

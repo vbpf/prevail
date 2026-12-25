@@ -377,17 +377,16 @@ os << invariant_filter(nullptr) << domain;
 ```text
 === Failure Slice 1 of 1 ===
 
-[ERROR] Possible null access (valid_access(r0.offset, width=4) for write)
+[ERROR] Possible null access (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})
 [LOCATION] 7
-[RELEVANT REGISTERS] r0
+[RELEVANT REGISTERS] r0, r6
 [SLICE SIZE] 6 program points
 [CONTROL FLOW] 0, 2, 3, 4, 6, 7 FAIL
 ```
 
 The slice traces R0 from the failing store back through `bpf_map_lookup_elem` (which
 returns a nullable pointer) to the map setup instructions. The key invariant at the
-failure point is `r0.svalue=[0, 2147418112]` — the lower bound of 0 means NULL is
-possible.
+failure point is `r0.type in {number, shared}` with `r0.svalue=0`: the number 0 is NULL.
 
 ### Complex Case: Lost Correlations
 

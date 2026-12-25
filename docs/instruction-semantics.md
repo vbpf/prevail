@@ -337,11 +337,12 @@ verifier forgets its previous contents after the call.
 void apply_helper_contract(int func) {
     switch (func) {
         case BPF_FUNC_map_lookup_elem:
-            // Returns pointer to map value or NULL
-            inv.assign_type(R0, T_SHARED);
+            // Returns a pointer to a map value, or NULL, which is the number 0
+            inv.assign_type(R0, {T_NUM, T_SHARED});
+            inv.assign(R0.svalue, 0);
+            inv.assign(R0.uvalue, 0);
             inv.assign(R0.shared_offset, 0);
             inv.assign(R0.shared_region_size, value_size);
-            inv.assume(R0.uvalue >= 0);  // 0 is NULL
             break;
             
         case BPF_FUNC_get_prandom_u32:
@@ -398,10 +399,9 @@ Each register (R0-R10) is tracked with multiple variables:
 
 ```cpp
 struct RegPack {
-    // Common to all types
-    Var uvalue;              // Unsigned interpretation; for a pointer, its address
-
+    // The value of a number. Nothing holds the address of a pointer
     Var svalue;              // For T_NUM: signed interpretation
+    Var uvalue;              // For T_NUM: unsigned interpretation
 
     // Type-specific offsets
     Var ctx_offset;          // For T_CTX
@@ -449,7 +449,7 @@ Each instruction type generates specific assertions:
 | Store | `ValidStore` (only numbers leave the stack) |
 | DIV/MOD | `ValidDivisor` (non-zero, unless division by zero is allowed) |
 | Call | Type/size/map assertions for helper arguments |
-| Pointer arith | `Addable` (valid operands), `NonNull` (null-checked pointer operands) |
+| Pointer arith | `Addable` (valid operands) |
 | Comparison | `Comparable` (compatible types) |
 
 `ValidCall` was removed as a separate assertion kind, but its safety role is preserved by explicit per-argument checks.

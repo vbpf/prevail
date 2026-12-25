@@ -21,7 +21,7 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_PACKET, {DataKind::packet_offsets}},
     {T_SHARED, {DataKind::shared_offsets, DataKind::shared_region_sizes, DataKind::shared_accesses}},
     {T_STACK, {DataKind::stack_offsets, DataKind::stack_numeric_sizes}},
-    {T_NUM, {DataKind::svalues}},
+    {T_NUM, {DataKind::svalues, DataKind::uvalues}},
     {T_SOCKET, {DataKind::socket_offsets}},
     {T_BTF_ID, {DataKind::btf_id_offsets}},
     {T_ALLOC_MEM, {DataKind::alloc_mem_offsets, DataKind::alloc_mem_sizes}},
@@ -37,10 +37,11 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
  *
  * The reduction is one-directional (Type -> Num) and interval-level only. It is RCP-like in that
  * kind variables in the numeric domain are reinterpreted based on which types are present:
- * - At join time, collect_type_dependent_constraints preserves per-type interval constraints from
+ * - At join time, intervals_of_types_absent_here() preserves per-type interval constraints from
  *   whichever side has a type the other doesn't, preventing the zone join from losing them.
  *   This is what an RCP join does: each "slot" (type) has its own numeric sub-state, and
  *   constraints from a slot that exists on only one side are carried across unchanged.
+ *   Widening does the same for a slot that the new iterate is the first to have.
  * - At subsumption time, type-irrelevant kind variables are havocked to top in the wider domain
  *   so that the numeric check correctly treats "absent type = bottom" on the narrower side.
  * - At meet time, kind variables of types absent from the resulting TypeSet are havocked in both
@@ -121,11 +122,6 @@ struct TypeToNumDomain {
     TypeToNumDomain operator&(const TypeToNumDomain& other) const;
     TypeToNumDomain operator&(TypeToNumDomain&& other) const;
 
-    /// `primary_kind_variable_for_type(reg, t)` where `t` is `reg`'s currently-known type.
-    /// Returns nullopt when `reg` has no singleton type or its type has no kind variable.
-    [[nodiscard]]
-    std::optional<Variable> primary_kind_variable_for_type(const Reg& reg) const;
-
     /**
      * @brief Identifies type-specific ("kind") variables that are meaningless for the given domain.
      *
@@ -149,25 +145,20 @@ struct TypeToNumDomain {
     std::vector<Variable> get_nonexistent_kind_variables() const;
 
     /**
-     * @brief Collects type-specific constraints that are present in only one of two domains.
+     * @brief The intervals that `other` has for the kind variables of types that a location may have there, but
+     * not here.
      *
-     * @details This function is a helper for the type-aware join operation (`operator|`).
+     * @details This function is a helper for the type-aware join and widening.
      *
      * The Core Principle: In EbpfDomain, a "kind" variable (e.g., `r1.packet_offset`) is
      * only meaningful if the register might have the corresponding type (`T_PACKET`). If the
      * type is absent, the kind variable is conceptually Bottom.
      *
-     * Role in Join: During a join, if one branch has constraints on `packet_offset`
-     * (because the type is `T_PACKET`) and the other doesn't, a naive join would lose
-     * those constraints. This function identifies such constraints so that the `operator|`
-     * can preserve them, creating a more precise union of the two states.
-     *
-     * @param[in] right The other domain of the join.
-     * @return A vector containing the variable, which domain it came from (`true` if left),
-     * and its interval value, for each type-specific constraint to be preserved.
+     * So where a type is absent here, the join of its kind variables with those of `other` is what `other`
+     * says of them. The numeric domain holds such a variable as unconstrained, not as Bottom, and would lose it.
      */
     [[nodiscard]]
-    std::vector<std::tuple<Variable, Interval>> collect_type_dependent_constraints(const TypeToNumDomain& right) const;
+    std::vector<std::pair<Variable, Interval>> intervals_of_types_absent_here(const TypeToNumDomain& other) const;
 
     /**
      * @brief Applies a transition function for each possible type of a given register.
@@ -195,13 +186,22 @@ struct TypeToNumDomain {
 
     void havoc_all_locations_having_type(TypeEncoding type);
 
-    // `type_variable` must identify a DataKind::types location. This clears only
-    // type-dependent kind values for that location and intentionally preserves
-    // `uvalue`, whose meaning is type-independent.
-    void forget_type_dependent_values(Variable type_variable);
-    void forget_type_dependent_values(const Reg& reg);
+    /// Forget every kind variable of a location. `type_variable` must identify a DataKind::types location.
+    void forget_kind_variables(Variable type_variable);
 
     void assign(const Reg& lhs, const Reg& rhs);
+
+    /// Make `reg` a pointer of type `type`, of which nothing else is known, or, if `maybe_null`, that or null.
+    ///
+    /// Null is the number 0, so a pointer that may be null has two types: {number, type}, where the number is 0.
+    /// The numeric domain holds no address of a pointer: what a program may do with one depends on its type and
+    /// offset alone. A null check is then a comparison of the number, which rules out one type or the other, in
+    /// every copy of the pointer; and arithmetic on null gives a number, which no access accepts.
+    void assign_pointer(const Reg& reg, TypeEncoding type, bool maybe_null = false);
+
+    /// Whether `reg` may be null, and is a pointer if it is not.
+    [[nodiscard]]
+    bool is_nullable_pointer(const Reg& reg) const;
 
     void assign_type(auto&&... args) { types.assign_type(std::forward<decltype(args)>(args)...); }
 

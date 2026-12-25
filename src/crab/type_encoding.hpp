@@ -88,7 +88,7 @@ class TypeSet {
         }
     }
 
-    /// The full set (all 8 types).
+    /// The full set: every type.
     static TypeSet all() {
         TypeSet result;
         result.bits_.set();

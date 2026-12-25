@@ -3,22 +3,14 @@
 #include <cassert>
 #include <ranges>
 
+#include "arith/dsl_syntax.hpp"
 #include "arith/variable.hpp"
 #include "crab/interval.hpp"
-#include "crab/region_semantics.hpp"
 #include "crab/type_domain.hpp"
 #include "crab/type_to_num.hpp"
 #include "crab/var_registry.hpp"
 
 namespace prevail {
-
-std::optional<Variable> TypeToNumDomain::primary_kind_variable_for_type(const Reg& reg) const {
-    const auto type = types.get_type(reg);
-    if (!type) {
-        return {};
-    }
-    return prevail::primary_kind_variable_for_type(reg, *type);
-}
 
 bool TypeToNumDomain::operator<=(const TypeToNumDomain& other) const {
     if (is_bottom()) {
@@ -49,10 +41,13 @@ void TypeToNumDomain::join_selective(const TypeToNumDomain& right) {
     if (right.is_bottom()) {
         return;
     }
-    auto extra_invariants = collect_type_dependent_constraints(right);
+    const auto only_right = intervals_of_types_absent_here(right);
+    const auto only_left = right.intervals_of_types_absent_here(*this);
     this->values |= right.values;
-    for (const auto& [variable, interval] : extra_invariants) {
-        values.set(variable, interval);
+    for (const auto* only_one_side : {&only_left, &only_right}) {
+        for (const auto& [variable, interval] : *only_one_side) {
+            values.set(variable, interval);
+        }
     }
 }
 
@@ -143,43 +138,24 @@ std::vector<Variable> TypeToNumDomain::get_nonexistent_kind_variables() const {
     return res;
 }
 
-std::vector<std::tuple<Variable, Interval>>
-TypeToNumDomain::collect_type_dependent_constraints(const TypeToNumDomain& right) const {
-    std::vector<std::tuple<Variable, Interval>> result;
-
-    // A variable tracked in only one side can still have differing type info
-    // (the other side treats it as top), so we iterate the union.
-    std::set<Variable> type_vars;
-    for (const Variable v : types.variables()) {
-        type_vars.insert(v);
-    }
-    for (const Variable v : right.types.variables()) {
-        type_vars.insert(v);
-    }
-    for (const Variable& type_var : type_vars) {
+std::vector<std::pair<Variable, Interval>>
+TypeToNumDomain::intervals_of_types_absent_here(const TypeToNumDomain& other) const {
+    std::vector<std::pair<Variable, Interval>> result;
+    // A location that is not tracked here may have any type here, so none is absent.
+    for (const Variable type_var : types.variables()) {
         for (const auto& [type, kinds] : type_to_kinds) {
-            if (kinds.empty()) {
+            if (types.may_have_type(type_var, type) || !other.types.may_have_type(type_var, type)) {
                 continue;
             }
-            const bool in_left = types.may_have_type(type_var, type);
-            const bool in_right = right.types.may_have_type(type_var, type);
-
-            // If a type may be present in one domain but not the other, its
-            // dependent constraints must be explicitly preserved.
-            if (in_left != in_right) {
-                // Identify which domain contains the constraints.
-                const NumAbsDomain& source = in_left ? values : right.values;
-                for (const DataKind kind : kinds) {
-                    Variable var = variable_registry.kind_var(kind, type_var);
-                    Interval value = source.eval_interval(var);
-                    if (!value.is_top()) {
-                        result.emplace_back(var, value);
-                    }
+            for (const DataKind kind : kinds) {
+                const Variable var = variable_registry.kind_var(kind, type_var);
+                const Interval value = other.values.eval_interval(var);
+                if (!value.is_top()) {
+                    result.emplace_back(var, value);
                 }
             }
         }
     }
-
     return result;
 }
 
@@ -234,12 +210,11 @@ void TypeToNumDomain::havoc_all_locations_having_type(const TypeEncoding type) {
     assert(!is_bottom());
     for (const Variable type_variable : types.variables_with_type(type)) {
         types.havoc_type(type_variable);
-        values.havoc(variable_registry.kind_var(DataKind::uvalues, type_variable));
-        forget_type_dependent_values(type_variable);
+        forget_kind_variables(type_variable);
     }
 }
 
-void TypeToNumDomain::forget_type_dependent_values(const Variable type_variable) {
+void TypeToNumDomain::forget_kind_variables(const Variable type_variable) {
     assert(variable_registry.is_type(type_variable));
     for (const auto& kinds : type_to_kinds | std::views::values) {
         for (const DataKind kind : kinds) {
@@ -248,16 +223,12 @@ void TypeToNumDomain::forget_type_dependent_values(const Variable type_variable)
     }
 }
 
-void TypeToNumDomain::forget_type_dependent_values(const Reg& reg) { forget_type_dependent_values(reg_type(reg)); }
-
 void TypeToNumDomain::assign(const Reg& lhs, const Reg& rhs) {
     if (lhs == rhs) {
         return;
     }
-    forget_type_dependent_values(lhs);
+    forget_kind_variables(reg_type(lhs));
     types.assign_type(lhs, rhs);
-
-    values.assign(reg_pack(lhs).uvalue, reg_pack(rhs).uvalue);
 
     for (const auto& type : types.iterate_types(rhs)) {
         for (const auto kind : type_to_kinds.at(type)) {
@@ -265,6 +236,24 @@ void TypeToNumDomain::assign(const Reg& lhs, const Reg& rhs) {
             values.assign(lhs_var, variable_registry.kind_var(kind, reg_type(rhs)));
         }
     }
+}
+
+void TypeToNumDomain::assign_pointer(const Reg& reg, const TypeEncoding type, const bool maybe_null) {
+    assert(type != T_NUM && type != T_UNINIT);
+    forget_kind_variables(reg_type(reg));
+    if (maybe_null) {
+        types.assign_type(reg, TypeSet{T_NUM, type});
+        values.assign(reg_pack(reg).svalue, 0);
+        values.assign(reg_pack(reg).uvalue, 0);
+    } else {
+        types.assign_type(reg, type);
+    }
+}
+
+bool TypeToNumDomain::is_nullable_pointer(const Reg& reg) const {
+    using namespace dsl_syntax;
+    return types.is_initialized(reg) && types.may_have_type(reg, T_NUM) && !types.is_in_group(reg, TS_NUM) &&
+           values.entail(reg_pack(reg).svalue == 0);
 }
 
 void TypeToNumDomain::havoc_offsets(const Reg& reg) {
@@ -297,9 +286,20 @@ void TypeToNumDomain::havoc_register(const Reg& reg) {
 }
 
 TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other) const {
-    // Unlike join, widen must NOT re-add type-dependent constraints:
-    // narrowing the widened result can defeat termination (see #960).
-    return TypeToNumDomain{types.widen(other.types), values.widen(other.values)};
+    // A type that a location may have in `other` but not here is new, and nothing is known here that its kind
+    // variables could be widened from: the widening of Bottom by a value is that value. In particular, a pointer
+    // that becomes null on a later iteration is null, not an arbitrary number.
+    //
+    // This does not defeat termination. Along an ascending sequence the type sets only grow, so each type of
+    // each location is new at most once, and after finitely many steps this is the plain widening. The reverse
+    // direction, a type that is absent from `other`, has no such bound: re-adding its constraints here made
+    // the sequence diverge (#960).
+    const auto of_new_types = intervals_of_types_absent_here(other);
+    TypeToNumDomain res{types.widen(other.types), values.widen(other.values)};
+    for (const auto& [variable, interval] : of_new_types) {
+        res.values.set(variable, interval);
+    }
+    return res;
 }
 
 TypeToNumDomain TypeToNumDomain::narrow(const TypeToNumDomain& other) const {

@@ -73,7 +73,7 @@ def classify_diagnostic(diagnostic: str) -> tuple[str, str, str] | None:
     if "Only numbers can be added to pointers" in diagnostic:
         kind = "VerifierPointerArithmetic"
         return "expected_failure", kind, explain(kind, diagnostic)
-    if "Possible null access" in diagnostic or "Non-null number (" in diagnostic:
+    if "Possible null " in diagnostic or "Non-null number (" in diagnostic:
         kind = "VerifierNullability"
         return "expected_failure", kind, explain(kind, diagnostic)
     if "Nonzero context offset" in diagnostic:

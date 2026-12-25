@@ -18,7 +18,6 @@ using namespace prevail;
 
 namespace {
 
-constexpr int64_t ptr_max_default = 2147418112;
 constexpr int shared_size = 8;
 const int stack_size = RuntimeConfig{}.total_stack_size();
 const int max_packet_size = RuntimeConfig{}.max_packet_size;
@@ -29,11 +28,6 @@ ProgramInfo default_info() {
         .platform = &g_ebpf_platform_linux,
         .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec"),
     };
-}
-
-std::vector<LinearConstraint> nonnull_address(const RegPack& r) {
-    using namespace dsl_syntax;
-    return {r.uvalue >= 1, r.uvalue <= ptr_max_default};
 }
 
 AnalysisContext default_context() {
@@ -67,33 +61,27 @@ EbpfDomain ctx_and_number(const int64_t number) {
     using namespace dsl_syntax;
     const RegPack r1 = reg_pack(1);
     const RegPack r2 = reg_pack(2);
-    std::vector<LinearConstraint> csts = nonnull_address(r1);
-    csts.push_back(r1.ctx_offset == 0);
-    csts.push_back(r2.svalue == number);
-    csts.push_back(r2.uvalue == number);
-    return EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_NUM}}}, csts);
+    return EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_NUM}}},
+                                        {r1.ctx_offset == 0, r2.svalue == number, r2.uvalue == number});
 }
 
-// r1 and r2 are non-null pointers of one type at the given offsets. r10 is the stack pointer of the entry
+// r1 and r2 are pointers of one type at the given offsets. r10 is the stack pointer of the entry
 // function, the packet has no metadata, and a map value is `shared_size` bytes: what the bounds of the
 // regions are stated in terms of.
 EbpfDomain same_type_pointers(const TypeEncoding type, const Variable left_offset, const Variable right_offset,
                               const Number& left, const Number& right) {
     using namespace dsl_syntax;
-    std::vector<LinearConstraint> csts = nonnull_address(reg_pack(1));
-    const auto r2_address = nonnull_address(reg_pack(2));
-    csts.insert(csts.end(), r2_address.begin(), r2_address.end());
-    csts.push_back(left_offset == left);
-    csts.push_back(right_offset == right);
-    csts.push_back(reg_pack(R10_STACK_POINTER).stack_offset == stack_size);
-    csts.push_back(variable_registry.meta_offset() == 0);
-    csts.push_back(reg_pack(1).shared_region_size == shared_size);
-    csts.push_back(reg_pack(2).shared_region_size == shared_size);
-    return EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{type}},
-                                         {reg_type(Reg{2}), TypeSet{type}},
-                                         {reg_type(Reg{R10_STACK_POINTER}), TypeSet{T_STACK}}},
-                                        csts);
+    return EbpfDomain::from_constraints(
+        {{reg_type(Reg{1}), TypeSet{type}},
+         {reg_type(Reg{2}), TypeSet{type}},
+         {reg_type(Reg{R10_STACK_POINTER}), TypeSet{T_STACK}}},
+        {left_offset == left, right_offset == right, reg_pack(R10_STACK_POINTER).stack_offset == stack_size,
+         variable_registry.meta_offset() == 0, reg_pack(1).shared_region_size == shared_size,
+         reg_pack(2).shared_region_size == shared_size});
 }
+
+// Whether a pointer of this type may be null without its type saying so.
+bool may_be_null(const TypeEncoding type) { return type == T_CTX || type == T_PACKET; }
 
 // Whether a kprobe program passes that runs `guard`, which ends in a jump to <out> (the final `r0 = 0`),
 // and behind it stores through a number. A privileged program is never let to do that, so the program
@@ -134,6 +122,9 @@ TEST_CASE("Code behind a comparison of a pointer outside its region is verified"
     CHECK_FALSE(accepts_store_behind({"r6 = r10", addend, "r6 += r2", "r7 = 0", "if r6 != r7 goto <out>"}));
     CHECK_FALSE(accepts_store_behind({"r6 = r10", addend, "r6 -= r2", "if r6 != 0 goto <out>"}));
 
+    // A helper call leaves any value in r3, zero included.
+    CHECK_FALSE(accepts_store_behind({"call 7", "if r3 != 0 goto <out>"}));
+
     // Within the region the outcome is known, and the unreachable store is not held against the program.
     CHECK(accepts_store_behind({"r6 = r10", "r6 += -8", "if r6 != r10 goto <out>"}));
     CHECK(accepts_store_behind({"r6 = r1", "r6 += 8", "if r6 > r1 goto <out>"}));
@@ -157,13 +148,50 @@ TEST_CASE("Pointer compared with a nonzero immediate keeps both branches", "[ass
     CHECK(is_feasible(pre, imm_cond(Op::EQ, 1, 0x1000)));
 }
 
-TEST_CASE("Non-null pointer compared with zero is a null check", "[assume][pointer]") {
-    using Op = Condition::Op;
-    const EbpfDomain pre = ctx_and_number(0);
-    CHECK_FALSE(is_feasible(pre, reg_cond(Op::EQ, 1, 2)));
-    CHECK(is_feasible(pre, reg_cond(Op::NE, 1, 2)));
-    CHECK_FALSE(is_feasible(pre, imm_cond(Op::EQ, 1, 0)));
-    CHECK(is_feasible(pre, imm_cond(Op::GT, 1, 0)));
+// The outcomes that `reg op 0` may have when the register holds an address that is not zero, and when it holds zero.
+struct ZeroComparison {
+    Condition::Op op;
+    bool of_nonzero;
+    bool of_zero;
+};
+constexpr ZeroComparison zero_comparisons[] = {
+    {Condition::Op::EQ, false, true},   {Condition::Op::NE, true, false},  {Condition::Op::LT, false, false},
+    {Condition::Op::GE, true, true},    {Condition::Op::LE, false, true},  {Condition::Op::GT, true, false},
+    {Condition::Op::SET, false, false}, {Condition::Op::NSET, true, true},
+};
+
+TEST_CASE("Pointer compared with zero is a null check", "[assume][pointer][null]") {
+    using namespace dsl_syntax;
+    const RegPack r1 = reg_pack(1);
+    const RegPack r2 = reg_pack(2);
+    const auto shared_value = [&](const TypeSet types) {
+        return EbpfDomain::from_constraints({{reg_type(Reg{1}), types}, {reg_type(Reg{2}), TypeSet{T_NUM}}},
+                                            {r1.shared_offset == 0, r1.shared_region_size == shared_size,
+                                             r1.svalue == 0, r1.uvalue == 0, r2.svalue == 0, r2.uvalue == 0});
+    };
+    // What a register holds of a number is meaningless once it is a pointer: here svalue = 0 decides nothing.
+    const EbpfDomain pointer = shared_value(TypeSet{T_SHARED});
+    const EbpfDomain null = shared_value(TypeSet{T_NUM});
+    const EbpfDomain nullable = shared_value(TypeSet{T_NUM, T_SHARED});
+    // A pointer to the context, or into the packet, may be null although its type does not say so.
+    const EbpfDomain ctx = ctx_and_number(0);
+    const EbpfDomain packet = same_type_pointers(T_PACKET, r1.packet_offset, r2.packet_offset, 0, 0);
+    // Nothing is known of a register that is not initialized on every path.
+    const EbpfDomain unknown = shared_value(TypeSet::all());
+    const EbpfDomain maybe_uninitialized = shared_value(TypeSet{T_UNINIT, T_SHARED});
+
+    for (const auto& [op, of_nonzero, of_zero] : zero_comparisons) {
+        CAPTURE(static_cast<int>(op));
+        for (const Condition& cond : {imm_cond(op, 1, 0), reg_cond(op, 1, 2)}) {
+            CHECK(is_feasible(pointer, cond) == of_nonzero);
+            CHECK(is_feasible(null, cond) == of_zero);
+            CHECK(is_feasible(nullable, cond) == (of_nonzero || of_zero));
+            CHECK(is_feasible(ctx, cond) == (of_nonzero || of_zero));
+            CHECK(is_feasible(unknown, cond) == (of_nonzero || of_zero));
+            CHECK(is_feasible(maybe_uninitialized, cond) == (of_nonzero || of_zero));
+        }
+        CHECK(is_feasible(packet, imm_cond(op, 1, 0)) == (of_nonzero || of_zero));
+    }
 }
 
 TEST_CASE("Signed or 32-bit comparison of a pointer with zero keeps both branches", "[assume][pointer]") {
@@ -242,7 +270,7 @@ TEST_CASE("Pointer that may have left its region is not null-checked", "[assume]
         CAPTURE(type);
         // Within its region, one past the end included, a pointer that was not null is not zero.
         const EbpfDomain within = same_type_pointers(type, left, right, end, 0);
-        CHECK_FALSE(is_feasible(within, imm_cond(Op::EQ, 1, 0)));
+        CHECK(is_feasible(within, imm_cond(Op::EQ, 1, 0)) == may_be_null(type));
         CHECK(is_feasible(within, imm_cond(Op::NE, 1, 0)));
 
         // Outside it the address may be any, zero included: r1 = r2; r1 -= <the address r2 holds>.
@@ -278,8 +306,8 @@ TEST_CASE("A comparison that the checker admits is decided", "[assume][pointer]"
         const EbpfDomain ends = same_type_pointers(type, left, right, floor, ceiling);
         REQUIRE(checker_admits_comparison(ends, 1));
         REQUIRE(checker_admits_comparison(ends, 2));
-        CHECK_FALSE(is_feasible(ends, imm_cond(Op::EQ, 1, 0)));
-        CHECK_FALSE(is_feasible(ends, imm_cond(Op::EQ, 2, 0)));
+        CHECK(is_feasible(ends, imm_cond(Op::EQ, 1, 0)) == may_be_null(type));
+        CHECK(is_feasible(ends, imm_cond(Op::EQ, 2, 0)) == may_be_null(type));
         if (type != T_SHARED) {
             CHECK_FALSE(is_feasible(ends, reg_cond(Op::GE, 1, 2)));
         }
@@ -343,13 +371,9 @@ TEST_CASE("Pointers of different types keep both branches", "[assume][pointer]")
     using Op = Condition::Op;
     const RegPack r1 = reg_pack(1);
     const RegPack r2 = reg_pack(2);
-    std::vector<LinearConstraint> csts = nonnull_address(r1);
-    const auto r2_address = nonnull_address(r2);
-    csts.insert(csts.end(), r2_address.begin(), r2_address.end());
-    csts.push_back(r1.ctx_offset == 0);
-    csts.push_back(r2.stack_offset == 0);
     const EbpfDomain pre =
-        EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_STACK}}}, csts);
+        EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_STACK}}},
+                                     {r1.ctx_offset == 0, r2.stack_offset == 0});
     CHECK(is_feasible(pre, reg_cond(Op::EQ, 1, 2)));
     CHECK(is_feasible(pre, reg_cond(Op::NE, 1, 2)));
     CHECK(is_feasible(pre, reg_cond(Op::GT, 1, 2)));

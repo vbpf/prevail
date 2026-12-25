@@ -442,8 +442,6 @@ struct AssertionPrinterVisitor {
         _os << TypeConstraint{a.ptr, TypeGroup::pointer} << " -> " << TypeConstraint{a.num, TypeGroup::number};
     }
 
-    void operator()(NonNull const& a) { _os << "non_null(" << a.reg << ")"; }
-
     void operator()(ValidDivisor const& a) {
         if (const auto reg = std::get_if<Reg>(&a.divisor)) {
             _os << reg_name(*reg, a.is64);
@@ -461,8 +459,6 @@ struct AssertionPrinterVisitor {
     void operator()(FuncConstraint const& fc) { _os << variable_registry.type_reg(fc.reg.v) << " is helper"; }
 
     void operator()(ValidArgZero const& a) { _os << a.reg << " == 0"; }
-
-    void operator()(ValidArgNonNull const& a) { _os << a.reg << " != 0"; }
 
     void operator()(ValidReturnValue const& a) {
         _os << Reg{R0_RETURN_VALUE} << ".value in [" << a.min << ", " << a.max << "]";

@@ -3,6 +3,7 @@
 
 // This file is eBPF-specific, not derived from CRAB.
 
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -443,15 +444,11 @@ EbpfDomain EbpfDomain::from_constraints(const ParsedConstraints& constraints, co
 }
 
 EbpfDomain EbpfDomain::setup_entry(const bool init_r1, const AnalysisContext& context) {
-    using namespace dsl_syntax;
-
     EbpfDomain inv = top(context);
 
     const auto r10 = variable_registry.reg_pack(R10_STACK_POINTER);
     constexpr Reg r10_reg{R10_STACK_POINTER};
     const auto total_stack = context.runtime().total_stack_size();
-    inv.state.values.add_constraint(total_stack <= r10.uvalue);
-    inv.state.values.add_constraint(r10.uvalue <= ptr_max(context.runtime().max_packet_size));
     inv.state.values.assign(r10.stack_offset, total_stack);
     // stack_numeric_size would be 0, but TOP has the same result
     // so no need to assign it.
@@ -460,16 +457,7 @@ EbpfDomain EbpfDomain::setup_entry(const bool init_r1, const AnalysisContext& co
     if (init_r1) {
         const auto r1 = variable_registry.reg_pack(R1_ARG);
         constexpr Reg r1_reg{R1_ARG};
-        // The context pointer may be null. Linux starts syscall and raw tracepoint programs
-        // with r1 == 0 when BPF_PROG_RUN is given no context, so the entry state must admit 0:
-        // with a positive lower bound, the r1 == 0 edge of a null test of the context would be
-        // bottom and nothing behind it would be checked.
-        // Context accesses are checked through ctx_offset, not uvalue, so they stay accepted on
-        // that edge. That relies on a runtime contract, not on this state: a runtime starts a
-        // program without a context only if the program accesses none of it (Linux refuses the
-        // run unless ctx_size_in >= max_ctx_offset). See the T_CTX case of ValidAccess.
-        inv.state.values.add_constraint(0 <= r1.uvalue);
-        inv.state.values.add_constraint(r1.uvalue <= ptr_max(context.runtime().max_packet_size));
+        // The context pointer may be null, as every T_CTX may: see may_be_address_zero().
         inv.state.values.assign(r1.ctx_offset, 0);
         inv.state.assign_type(r1_reg, T_CTX);
     }

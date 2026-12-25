@@ -115,13 +115,10 @@ class AssertExtractor {
                 break;
             case ArgSingle::Kind::MAP_FD_PROGRAMS:
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::map_fd_programs});
-                // An inner map returned by a lookup on a map-of-maps may be null.
-                res.emplace_back(ValidArgNonNull{arg.reg});
                 // Do not update map_fd_reg
                 break;
             case ArgSingle::Kind::MAP_FD:
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::map_fd});
-                res.emplace_back(ValidArgNonNull{arg.reg});
                 map_fd_reg = arg.reg;
                 break;
             case ArgSingle::Kind::PTR_TO_MAP_KEY: [[fallthrough]];
@@ -160,19 +157,12 @@ class AssertExtractor {
                     res.emplace_back(a);
                 }
                 break;
-            // The type test alone would accept the null case of a *_OR_NULL helper result
-            // (socket lookups, bpf_skc_to_*, ringbuf_reserve).
-            case ArgSingle::Kind::PTR_TO_SOCKET:
-                res.emplace_back(TypeConstraint{arg.reg, TypeGroup::socket});
-                res.emplace_back(ValidArgNonNull{arg.reg});
-                break;
-            case ArgSingle::Kind::PTR_TO_BTF_ID:
-                res.emplace_back(TypeConstraint{arg.reg, TypeGroup::btf_id});
-                res.emplace_back(ValidArgNonNull{arg.reg});
-                break;
+            // The type constraint also requires a null check of a *_OR_NULL helper result
+            // (socket lookups, bpf_skc_to_*, ringbuf_reserve): null is a number.
+            case ArgSingle::Kind::PTR_TO_SOCKET: res.emplace_back(TypeConstraint{arg.reg, TypeGroup::socket}); break;
+            case ArgSingle::Kind::PTR_TO_BTF_ID: res.emplace_back(TypeConstraint{arg.reg, TypeGroup::btf_id}); break;
             case ArgSingle::Kind::PTR_TO_ALLOC_MEM:
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::alloc_mem});
-                res.emplace_back(ValidArgNonNull{arg.reg});
                 break;
             case ArgSingle::Kind::PTR_TO_SPIN_LOCK:
                 // A struct bpf_spin_lock (4 bytes) lives only inside a map value, and the helper
@@ -376,27 +366,24 @@ class AssertExtractor {
                 return {Assertion{TypeConstraint{*src, TypeGroup::number}}};
             }
             return {};
-        // A pointer operand must have been null-checked: the result of moving a possibly-null
-        // pointer would pass the null check of a later dereference.
+        // A pointer operand may be null: null is the number 0, so moving it gives a number, which a later null check
+        // does not take for a pointer.
         case Bin::Op::ADD: {
             if (const auto src = std::get_if<Reg>(&ins.v)) {
                 return {Assertion{TypeConstraint{ins.dst, TypeGroup::ptr_or_num}},
-                        Assertion{TypeConstraint{*src, TypeGroup::ptr_or_num}},
-                        Assertion{Addable{*src, ins.dst}},
-                        Assertion{Addable{ins.dst, *src}},
-                        Assertion{NonNull{ins.dst}},
-                        Assertion{NonNull{*src}}};
+                        Assertion{TypeConstraint{*src, TypeGroup::ptr_or_num}}, Assertion{Addable{*src, ins.dst}},
+                        Assertion{Addable{ins.dst, *src}}};
             }
-            return {Assertion{TypeConstraint{ins.dst, TypeGroup::ptr_or_num}}, Assertion{NonNull{ins.dst}}};
+            return {Assertion{TypeConstraint{ins.dst, TypeGroup::ptr_or_num}}};
         }
         case Bin::Op::SUB: {
             if (const auto reg = std::get_if<Reg>(&ins.v)) {
                 // disallow map-map since same type does not mean same offset
                 // TODO: map identities
                 return {TypeConstraint{ins.dst, TypeGroup::ptr_or_num},
-                        Comparable{.r1 = ins.dst, .r2 = *reg, .or_r2_is_number = true}, NonNull{ins.dst}};
+                        Comparable{.r1 = ins.dst, .r2 = *reg, .or_r2_is_number = true}};
             }
-            return {Assertion{TypeConstraint{ins.dst, TypeGroup::ptr_or_num}}, Assertion{NonNull{ins.dst}}};
+            return {Assertion{TypeConstraint{ins.dst, TypeGroup::ptr_or_num}}};
         }
         case Bin::Op::UDIV:
         case Bin::Op::UMOD:

@@ -122,23 +122,20 @@ program has to load them from the context again.
 
 ## Shared Memory
 
-An access through a `T_SHARED` pointer must lie in `[0, shared_region_size)`. The pointer must be known not to be null,
-and `shared_access` must allow the access: the values of a map may be read-only or write-only for the program.
+An access through a `T_SHARED` pointer must lie in `[0, shared_region_size)`. The pointer must have been
+[checked for null](type-system.md#null), and `shared_access` must allow the access: the values of a map may be read-only or write-only for the program.
 
 ### Map Lookup
 
-`bpf_map_lookup_elem` returns a `T_SHARED` pointer with `shared_offset` 0 and the value size of the map as
-`shared_region_size`. Its `uvalue` may be 0, which is what says that it may be null. A comparison with 0 splits the
-state:
+`bpf_map_lookup_elem` returns null, which is the number 0, or a `T_SHARED` pointer with `shared_offset` 0 and the value
+size of the map as `shared_region_size`. A comparison with 0 tells the two apart:
 
 ```text
-call 1             ; r0.type=shared, r0.shared_region_size=4, r0.uvalue=[0, 2147418112]
+call 1             ; r0.type in {number, shared}, r0.svalue=0, r0.shared_region_size=4
 if r0 == 0 goto <out>
-                   ; r0.uvalue=[1, 2147418112]
+                   ; r0.type=shared, r0.shared_region_size=4
 r1 = *(u32 *)(r0 + 0)
 ```
-
-The type is the same on both sides. Only `uvalue` differs.
 
 ## Pointer Arithmetic
 
@@ -151,10 +148,9 @@ The type is the same on both sides. Only `uvalue` differs.
 
 There are no bounds on the result here. They are checked where the pointer is used.
 
-A SHARED pointer that may still be null (a map lookup result before its null check) cannot be
-moved: `NULL + K` is not a valid address, and comparing the moved value to 0 says nothing
-about the original pointer. ADD and SUB assert that their pointer operands are non-null, so
-programs must check for NULL before doing arithmetic on the pointer.
+A pointer that may still be null (a map lookup result before its null check) may be moved, but the
+result is of no use until the original is checked: `NULL + K` is the number `K`, which cannot be dereferenced,
+and comparing it to 0 does not rule it out.
 
 ## Memory Aliasing
 
@@ -179,8 +175,9 @@ region or one past its end. An offset is an unbounded integer, but the address i
 modulo 2^64. A region does not wrap around the address space and does not contain address zero, so inside
 it larger offsets are higher addresses. Outside it they need not be: `r10 + 2^63 + 2^63` is `r10` again at
 an offset 2^64 away, and `r10 + 2^62` is below `r10` wherever the stack lies high enough. The same holds for
-a pointer compared with zero, which tests whether it is null: a pointer that was not null when the program
-got it is known to be nonzero only while it lies within its region, since `r1 + -r1` is zero.
+a pointer compared with zero: a pointer that was not null when the program got it is known to be nonzero only while it
+lies within its region, since `r1 + -r1` is zero. And a pointer into the context or the packet may be
+[null](type-system.md#null) from the start, so such a comparison keeps both branches.
 
 For an unprivileged program the checker refuses a comparison of a pointer outside these bounds. A privileged
 program may make it, and then both branches are kept.

@@ -340,7 +340,7 @@ struct TypeDomain::State {
 
     // Mutations that never produce bottom
     void assign_copy(Variable lhs, Variable rhs);
-    void assign_encoding(Variable v, TypeEncoding te);
+    void assign_typeset(Variable v, TypeSet ts);
 
     // Lattice
     [[nodiscard]]
@@ -553,10 +553,11 @@ void TypeDomain::State::assign_copy(const Variable lhs, const Variable rhs) {
     merge_if_singleton(lhs_id);
 }
 
-void TypeDomain::State::assign_encoding(const Variable v, const TypeEncoding te) {
+void TypeDomain::State::assign_typeset(const Variable v, const TypeSet ts) {
+    assert(!ts.is_empty());
     detach(v);
     const size_t id = *var_ids.find_id(v);
-    class_types[id] = TypeSet{te};
+    class_types[id] = ts;
     merge_if_singleton(id);
 }
 
@@ -807,9 +808,11 @@ void TypeDomain::assign_type(const std::optional<Variable> lhs, const LinearExpr
     }
 }
 
-void TypeDomain::assign_type(const Reg& lhs, const TypeEncoding type) {
+void TypeDomain::assign_type(const Reg& lhs, const TypeEncoding type) { assign_type(lhs, TypeSet{type}); }
+
+void TypeDomain::assign_type(const Reg& lhs, const TypeSet types) {
     if (auto* s = state_.get()) {
-        s->assign_encoding(reg_type(lhs), type);
+        s->assign_typeset(reg_type(lhs), types);
     }
 }
 

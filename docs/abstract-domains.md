@@ -62,7 +62,7 @@ Each register has multiple associated variables:
 | Variable | When Meaningful | Purpose |
 |----------|-----------------|---------|
 | `svalue` | type = NUM | Signed 64-bit value |
-| `uvalue` | always | Unsigned 64-bit value; for a pointer, its address |
+| `uvalue` | type = NUM | Unsigned 64-bit value |
 | `ctx_offset` | type = CTX | Offset into context struct |
 | `stack_offset` | type = STACK | Offset from stack base |
 | `packet_offset` | type = PACKET | Offset into packet buffer |
@@ -82,9 +82,11 @@ Each register has multiple associated variables:
 
 This affects the main domain operations:
 
-* **Subsumption (A ⊆ B)** is type-aware: kind variables that are inactive in A are treated as "don't care" during numeric comparison, so states like `{r is NUM}` can be subsumed by `{r is NUM or PACKET, r.packet_offset = 5}` without failing on `packet_offset`. This is sound only because no transfer function decides anything by an inactive kind variable. In particular `svalue` belongs to NUM: a pointer has none, its null check goes by `uvalue` alone, and pointer arithmetic leaves no `svalue` behind.
+* **Subsumption (A ⊆ B)** is type-aware: kind variables that are inactive in A are treated as "don't care" during numeric comparison, so states like `{r is NUM}` can be subsumed by `{r is NUM or PACKET, r.packet_offset = 5}` without failing on `packet_offset`. This is sound only because no transfer function decides anything by an inactive kind variable. In particular `svalue` and `uvalue` belong to NUM: a pointer has neither, and its [null check](type-system.md#null) is decided by its type.
 
-* **Join** is type-aware: constraints on kind variables that exist only on the branch where the guarding type is possible are preserved instead of being dropped by a naive numeric join.
+* **Join** is type-aware: constraints on kind variables that exist only on the branch where the guarding type is possible are preserved instead of being dropped by a naive numeric join. So the number 0 joined with a pointer is a pointer that may be null.
+
+* **Widening** does the same for a type that is new in the next iterate, whose variables have nothing to be widened from. It must not do so for a type that is only in the previous one: re-adding those constraints in every step can keep the sequence from converging. A type becomes new to a register at most once, since the type sets only grow, so this does not.
 
 * **Meet and narrowing** are type-aware: kind variables whose guarding type does not survive the intersection of the type sets are forgotten, so a constraint that described a removed alternative (`{r is NUM or CTX, r.svalue = 0}` meeting `{r is CTX}`) can neither make the numeric meet infeasible nor be read as a fact about the type that remains. The per-type split in `join_over_types()` does the same for every variable whose type set it restricts.
 
@@ -412,8 +414,8 @@ Registers pack multiple variables (illustrative subset):
 
 ```cpp
 struct RegPack {
-    Var svalue;           // Signed value
-    Var uvalue;           // Unsigned value
+    Var svalue;           // Signed value of a number
+    Var uvalue;           // Unsigned value of a number
     Var ctx_offset;       // CTX offset
     Var stack_offset;     // Stack offset
     Var packet_offset;    // Packet offset
