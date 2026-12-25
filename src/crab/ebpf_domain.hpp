@@ -4,7 +4,6 @@
 
 // This file is eBPF-specific, not derived from CRAB.
 
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,16 +17,6 @@
 #include "string_constraints.hpp"
 
 namespace prevail {
-
-// Pointers in the BPF VM are defined to be 64 bits.  Some contexts, like
-// data, data_end, and meta in Linux's struct xdp_md are only 32 bit offsets
-// from a base address not exposed to the program, but when a program is loaded,
-// the offsets get replaced with 64-bit address pointers.  However, we currently
-// need to do pointer arithmetic on 64-bit numbers so for now we cap the interval
-// to 32 bits.
-inline int64_t ptr_max(const int max_packet_size) noexcept {
-    return std::numeric_limits<int32_t>::max() - max_packet_size;
-}
 
 class EbpfDomain;
 

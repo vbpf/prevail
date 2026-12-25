@@ -301,9 +301,11 @@ post:
   - r0.uvalue=[0, +oo]
   - r1.ctx_offset=4
   - r1.svalue=1
+  - r1.uvalue=1
   - r1.type in {number, ctx}
   - r2.type=r1.type
   - r2.ctx_offset=0
+  - r2.uvalue=[1, +oo]
   - r3.type=number
   - r8.ctx_offset=4
   - r8.type=ctx
@@ -384,7 +386,7 @@ post:
 test-case: multiple types add fail
 
 pre: ["r0.type=number",
-      "r8.type=ctx", "r8.ctx_offset=0", "r8.svalue=1024", "r8.uvalue=1024"]
+      "r8.type=ctx", "r8.ctx_offset=0"]
 
 code:
   <start>: |
@@ -647,9 +649,9 @@ messages:
 test-case: JEQ with imm 0 and pointer
 options: []
 pre:
-  - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
-  - "r1.ctx_offset=0"
+  - "r1.type=shared"
+  - "r1.shared_offset=0"
+  - "r1.shared_region_size=4"
 
 code:
   <start>: |
@@ -662,9 +664,9 @@ post:
   - r0.svalue=1
   - r0.type=number
   - r0.uvalue=1
-  - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
-  - r1.type=ctx
+  - r1.shared_offset=0
+  - r1.shared_region_size=4
+  - r1.type=shared
 
 messages:
   - "0:2: Code becomes unreachable (assume r1 == 0)"
@@ -672,9 +674,9 @@ messages:
 test-case: JNE with imm 0 and pointer
 options: []
 pre:
-  - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
-  - "r1.ctx_offset=0"
+  - "r1.type=shared"
+  - "r1.shared_offset=0"
+  - "r1.shared_region_size=4"
 
 code:
   <start>: |
@@ -695,7 +697,6 @@ test-case: JSET with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -705,18 +706,22 @@ code:
   <exit>: |
     exit
 
+# No bit of any address is in the empty mask.
 post:
-  - "_|_"
+  - r0.svalue=1
+  - r0.type=number
+  - r0.uvalue=1
+  - r1.ctx_offset=0
+  - r1.type=ctx
 
 messages:
-  - "2: Invalid type (r0.type == number)"
+  - "0:2: Code becomes unreachable (assume r1 &== 0)"
 
 ---
 test-case: JNSET with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -730,6 +735,7 @@ post:
   - "_|_"
 
 messages:
+  - "0:1: Code becomes unreachable (assume r1 &== 0)"
   - "2: Invalid type (r0.type == number)"
 
 ---
@@ -737,7 +743,6 @@ test-case: JLT with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -752,7 +757,6 @@ post:
   - r0.type=number
   - r0.uvalue=1
   - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
   - r1.type=ctx
 
 messages:
@@ -762,9 +766,9 @@ messages:
 test-case: JLE with imm 0 and pointer
 options: []
 pre:
-  - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
-  - "r1.ctx_offset=0"
+  - "r1.type=shared"
+  - "r1.shared_offset=0"
+  - "r1.shared_region_size=4"
 
 code:
   <start>: |
@@ -777,9 +781,9 @@ post:
   - r0.svalue=1
   - r0.type=number
   - r0.uvalue=1
-  - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
-  - r1.type=ctx
+  - r1.shared_offset=0
+  - r1.shared_region_size=4
+  - r1.type=shared
 
 messages:
   - "0:2: Code becomes unreachable (assume r1 <= 0)"
@@ -788,9 +792,9 @@ messages:
 test-case: JGT with imm 0 and pointer
 options: []
 pre:
-  - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
-  - "r1.ctx_offset=0"
+  - "r1.type=shared"
+  - "r1.shared_offset=0"
+  - "r1.shared_region_size=4"
 
 code:
   <start>: |
@@ -811,7 +815,6 @@ test-case: JGE with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -833,7 +836,6 @@ test-case: JSLT with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -854,7 +856,6 @@ test-case: JSLE with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -875,7 +876,6 @@ test-case: JSGT with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -896,7 +896,6 @@ test-case: JSGE with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -917,7 +916,6 @@ test-case: JEQ32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -938,7 +936,6 @@ test-case: JNE32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -959,7 +956,6 @@ test-case: JSET32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -980,7 +976,6 @@ test-case: JNSET32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1001,7 +996,6 @@ test-case: JLT32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1022,7 +1016,6 @@ test-case: JLE32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1043,7 +1036,6 @@ test-case: JGT32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1064,7 +1056,6 @@ test-case: JGE32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1085,7 +1076,6 @@ test-case: JSLT32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1106,7 +1096,6 @@ test-case: JSLE32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1127,7 +1116,6 @@ test-case: JSGT32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1148,7 +1136,6 @@ test-case: JSGE32 with imm 0 and pointer
 options: []
 pre:
   - "r1.type=ctx"
-  - "r1.uvalue=[1, 2147418112]"
   - "r1.ctx_offset=0"
 
 code:
@@ -1178,8 +1165,6 @@ code:
 post:
   - r1.type=ctx
   - r1.ctx_offset=0
-  - r1.svalue=0
-  - r1.uvalue=0
   - r2.type=number
   - r2.svalue=0
   - r2.uvalue=0
@@ -1215,7 +1200,6 @@ test-case: reject ordered comparison between context pointer and nonzero scalar
 pre:
   - "r1.type=ctx"
   - "r1.ctx_offset=0"
-  - "r1.uvalue=[1, 2147418112]"
   - "r2.type=number"
   - "r2.svalue=4027836164"
   - "r2.uvalue=4027836164"
@@ -1235,7 +1219,7 @@ messages:
 ---
 test-case: reject comparison between possible context pointer and nonzero scalar
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=2147483648", "r2.uvalue=2147483648",
       "r3.type=number"]
 
@@ -1257,7 +1241,7 @@ messages:
 ---
 test-case: reject comparison between context pointer and possibly-zero scalar
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=[0, 1]", "r2.uvalue=[0, 1]"]
 
 code:
@@ -1273,9 +1257,9 @@ post:
 messages:
   - "0: Cannot compare values of different types (r1.type == r2.type in {ctx, stack, packet})"
 ---
-test-case: context pointer equals exact-zero register only if null
+test-case: context pointer may equal exact-zero register
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0"]
 
 code:
@@ -1288,21 +1272,17 @@ code:
 
 post:
   - r0.type=number
-  - r0.svalue=0
-  - r0.uvalue=0
+  - r0.svalue=[0, 1]
+  - r0.uvalue=r0.svalue
   - r1.type=ctx
   - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
   - r2.type=number
   - r2.svalue=0
   - r2.uvalue=0
-
-messages:
-  - "1:3: Code becomes unreachable (assume r1 == r2)"
 ---
-test-case: context pointer differs from exact-zero register unless null
+test-case: context pointer may differ from exact-zero register
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0"]
 
 code:
@@ -1315,21 +1295,17 @@ code:
 
 post:
   - r0.type=number
-  - r0.svalue=1
-  - r0.uvalue=1
+  - r0.svalue=[0, 1]
+  - r0.uvalue=r0.svalue
   - r1.type=ctx
   - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
   - r2.type=number
   - r2.svalue=0
   - r2.uvalue=0
-
-messages:
-  - "1:2: Code becomes unreachable (assume r1 == r2)"
 ---
-test-case: context pointer is unsigned-greater than exact-zero register unless null
+test-case: context pointer may be unsigned-greater than exact-zero register
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0"]
 
 code:
@@ -1342,21 +1318,17 @@ code:
 
 post:
   - r0.type=number
-  - r0.svalue=1
-  - r0.uvalue=1
+  - r0.svalue=[0, 1]
+  - r0.uvalue=r0.svalue
   - r1.type=ctx
   - r1.ctx_offset=0
-  - r1.uvalue=[1, 2147418112]
   - r2.type=number
   - r2.svalue=0
   - r2.uvalue=0
-
-messages:
-  - "1:2: Code becomes unreachable (assume r1 <= r2)"
 ---
 test-case: reject signed comparison between context pointer and exact-zero register
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0"]
 
 code:
@@ -1374,7 +1346,7 @@ messages:
 ---
 test-case: reject 32-bit comparison between context pointer and exact-zero register
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r2.type=number", "r2.svalue=0", "r2.uvalue=0"]
 
 code:
@@ -1396,7 +1368,7 @@ test-case: null check of packet-or-zero register keeps the packet path reachable
 # against zero must refine each alternative separately: the zero number's svalue, applied to
 # the packet alternative too, would prune the packet path and hide the out-of-bounds read.
 pre: ["meta_offset=[-4098, 0]", "packet_size=[0, 65534]",
-      "r1.type=packet", "r1.packet_offset=0", "r1.uvalue=[4098, 2147418112]",
+      "r1.type=packet", "r1.packet_offset=0",
       "r2.type=number", "r2.svalue=packet_size", "r2.uvalue=packet_size",
       "r7.type=number", "r7.svalue=0", "r7.uvalue=0"]
 
@@ -1420,8 +1392,6 @@ post:
   - r0.uvalue=0
   - r1.type=packet
   - r1.packet_offset=0
-  - r1.uvalue=[4098, 2147418112]
-  - r1.uvalue-r7.uvalue<=2147418112
   - r2.type=number
   - r2.svalue=packet_size
   - r2.uvalue=packet_size
@@ -1433,8 +1403,6 @@ post:
   - r7.packet_offset=0
   - r7.svalue=0
   - r7.uvalue=0
-  - r7.uvalue-r1.uvalue<=-4098
-  - r7.uvalue-packet_size<=0
 
 messages:
   - "4: Upper bound must be at most packet_size (valid_access(r7.offset+60000, width=8) for read)"
@@ -1445,8 +1413,8 @@ test-case: 32-bit equality when a zone bound exceeds the 64-bit range
 # r0.svalue - r1.uvalue <= 2^64 - 8388608 across the outer loop; closing it
 # against r1.uvalue's upper bound gives r0.svalue <= 2^64 + 0x7f7f0000, a sound
 # bound that no int64_t can hold. Reading it raw aborted the analysis.
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]",
-      "r10.type=stack", "r10.stack_offset=4096", "r10.uvalue=[4096, 2147418112]",
+pre: ["r1.type=ctx", "r1.ctx_offset=0",
+      "r10.type=stack", "r10.stack_offset=4096",
       "meta_offset=0", "packet_size=0"]
 
 code:
@@ -1474,7 +1442,7 @@ test-case: assume on same-typed registers forgets the kind variables of the remo
 # r6 and r7 are either the numbers 5 and 0, or two ctx pointers. Only the pointers satisfy r6 < r7;
 # r7.svalue=0 describes the number and must not survive, or <live> is considered unreachable.
 
-pre: ["r1.type=ctx", "r1.ctx_offset=0", "r1.uvalue=[1, 2147418112]", "r2.type=number"]
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=number"]
 
 code:
   <start>: |

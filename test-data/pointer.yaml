@@ -5,10 +5,7 @@ test-case: 32-bit pointer truncation - addition
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -27,10 +24,7 @@ test-case: 32-bit pointer truncation - subtraction
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -49,10 +43,7 @@ test-case: 32-bit pointer truncation - multiplication
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -71,10 +62,7 @@ test-case: 32-bit pointer truncation - division
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -93,10 +81,7 @@ test-case: 32-bit pointer truncation - modulo
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -115,8 +100,6 @@ test-case: 32-bit pointer truncation - signed division
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
 
 # Trigger 32-bit ALU operation without changing the value
@@ -136,10 +119,7 @@ test-case: 32-bit pointer truncation - signed modulo
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -158,10 +138,7 @@ test-case: 32-bit pointer truncation - AND
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -180,10 +157,7 @@ test-case: 32-bit pointer truncation - OR
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -202,10 +176,7 @@ test-case: 32-bit pointer truncation - XOR
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -224,10 +195,7 @@ test-case: 32-bit pointer truncation - LSH
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -246,10 +214,7 @@ test-case: 32-bit pointer truncation - RSH
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -268,10 +233,7 @@ test-case: 32-bit pointer truncation - ARSH
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -290,10 +252,7 @@ test-case: 32-bit pointer truncation - NOT
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
 
 # Trigger 32-bit ALU operation without changing the value
 code:
@@ -316,10 +275,7 @@ pre:
   - r0.uvalue=r0.svalue
   - r0.type=number
   - r1.ctx_offset=0
-  - r1.svalue=[0, 4294967295]
-  - r1.uvalue=r1.svalue
   - r1.type=ctx
-  - r1.uvalue=[0, 4294967295]
 
 code:
   <start>: |
@@ -341,10 +297,7 @@ pre:
   - r0.uvalue=r0.svalue
   - r0.type=number
   - r1.ctx_offset=0
-  - r1.svalue=1234567890
-  - r1.uvalue=r1.svalue
   - r1.type=ctx
-  - r1.uvalue=1234567890
 
 code:
   <start>: |
@@ -366,8 +319,7 @@ test-case: non-singleton typeset pointer add advances every offset
 
 pre: ["r1.type in {ctx, shared}",
       "r1.ctx_offset=8",
-      "r1.shared_offset=8", "r1.shared_region_size=16",
-      "r1.svalue=8", "r1.uvalue=8"]
+      "r1.shared_offset=8", "r1.shared_region_size=16"]
 
 code:
   <start>: |
@@ -390,7 +342,6 @@ pre: ["r10.type=stack", "r10.stack_offset=4096",
       "r8.type in {stack, shared}",
       "r8.stack_offset=3936", "r8.stack_numeric_size=56",
       "r8.shared_offset=0", "r8.shared_region_size=56",
-      "r8.uvalue=[1, 2147418112]",
       "s[3968...3968].type=number"]
 
 code:
@@ -407,14 +358,11 @@ post:
   - r3.shared_offset=32
   - r3.shared_region_size=56
   - r3.stack_numeric_size=1
-  - r3.uvalue=[33, 2147418144]
-  - r3.uvalue=r8.uvalue+32
   - r8.type=r3.type
   - r8.stack_offset=3936
   - r8.stack_numeric_size=56
   - r8.shared_offset=0
   - r8.shared_region_size=56
-  - r8.uvalue=[1, 2147418112]
   - r10.type=stack
   - r10.stack_offset=4096
   - s[3968].type=number
@@ -429,7 +377,6 @@ pre: ["r10.type=stack", "r10.stack_offset=4096",
       "r8.type in {stack, shared}",
       "r8.stack_offset=3936", "r8.stack_numeric_size=160",
       "r8.shared_offset=0", "r8.shared_region_size=56",
-      "r8.uvalue=[1, 2147418112]",
       "s[3936...4095].type=number"]
 
 code:
@@ -451,7 +398,6 @@ test-case: non-singleton typeset pointer sub invalidates offsets
 pre: ["r1.type in {ctx, shared}",
       "r1.ctx_offset=8",
       "r1.shared_offset=8", "r1.shared_region_size=16",
-      "r1.svalue=8", "r1.uvalue=8",
       "r2.type=number", "r2.svalue=16", "r2.uvalue=16"]
 
 code:
@@ -466,11 +412,9 @@ messages:
   - "1: Lower bound must be at least 0 (valid_access(r1.offset, width=8) for read)"
 
 ---
-# Regression test for the {number, pointer} union case: a register that may be a
-# number or a pointer takes the numeric add/sub fast-path, which advances
-# svalue/uvalue but not any pointer offset. The pointer offset must be
-# invalidated rather than left stale; here ctx_offset must not survive the add.
-test-case: mixed number-pointer add invalidates pointer offset
+# A register that may be a number or a pointer has a value for the one and an offset
+# for the other. Arithmetic moves both; ctx_offset must not be left at 8.
+test-case: mixed number-pointer add moves the value and the offset
 
 pre: ["r1.type in {number, ctx}", "r1.ctx_offset=8", "r1.svalue=8", "r1.uvalue=8"]
 
@@ -479,32 +423,35 @@ code:
     r1 += 56
 
 post:
+  - r1.ctx_offset=64
   - r1.svalue=64
   - r1.type in {number, ctx}
   - r1.uvalue=64
 
 ---
-# In a {number, pointer} union svalue describes the numeric alternative only,
-# while uvalue covers every alternative. The add must advance each on its own:
-# recomputing uvalue from svalue gives uvalue=2, which excludes the stack address.
-test-case: mixed number-pointer add keeps the pointer address in uvalue
+# The value describes the number alone, so it does not decide a comparison of the pointer:
+# r1 is 0 or a stack address, and only the number is ruled out.
+test-case: mixed number-pointer add does not make the pointer comparable as a number
 
-pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.svalue=1", "r1.uvalue=[1, 2147418112]"]
+pre: ["r1.type in {number, stack}", "r1.stack_offset=4095", "r1.svalue=-1", "r1.uvalue=18446744073709551615",
+      "r10.type=stack", "r10.stack_offset=4096"]
 
 code:
   <start>: |
     r1 += 1
+    assume r1 != 0
 
 post:
-  - r1.svalue=2
-  - r1.type in {number, stack}
-  - r1.uvalue=[2, 2147418113]
+  - r1.stack_offset=4096
+  - r1.type=stack
+  - r10.type=stack
+  - r10.stack_offset=4096
 
 ---
 # Same on the register-register subtract path.
-test-case: mixed number-pointer sub keeps the pointer address in uvalue
+test-case: mixed number-pointer sub moves the value and the offset
 
-pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.svalue=3", "r1.uvalue=[3, 2147418112]",
+pre: ["r1.type in {number, stack}", "r1.stack_offset=4096", "r1.svalue=3", "r1.uvalue=3",
       "r2.type=number", "r2.svalue=1", "r2.uvalue=1"]
 
 code:
@@ -512,9 +459,10 @@ code:
     r1 -= r2
 
 post:
+  - r1.stack_offset=4095
   - r1.svalue=2
   - r1.type in {number, stack}
-  - r1.uvalue=[2, 2147418111]
+  - r1.uvalue=2
   - r2.svalue=1
   - r2.type=number
   - r2.uvalue=1
@@ -526,8 +474,7 @@ post:
 test-case: non-singleton typeset in-bounds access still passes
 
 pre: ["r1.type in {ctx, shared}",
-      "r1.ctx_offset=0", "r1.shared_offset=0", "r1.shared_region_size=16",
-      "r1.svalue=8", "r1.uvalue=8"]
+      "r1.ctx_offset=0", "r1.shared_offset=0", "r1.shared_region_size=16"]
 
 code:
   <start>: |
@@ -537,9 +484,7 @@ post:
   - r1.ctx_offset=0
   - r1.shared_offset=0
   - r1.shared_region_size=16
-  - r1.svalue=8
   - r1.type in {ctx, shared}
-  - r1.uvalue=8
 
 ---
 # Regression test: 32-bit (ALU32) ADD/SUB on a pointer register. ALU32
@@ -552,10 +497,7 @@ test-case: 32-bit pointer truncation - register addition
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
   - "r2.type=number"
   - "r2.svalue=0"
   - "r2.uvalue=0"
@@ -576,10 +518,7 @@ test-case: 32-bit pointer truncation - register subtraction
 
 pre:
   - "r1.ctx_offset=0"
-  - "r1.svalue=[0, 4294967295]"
-  - "r1.uvalue=r1.svalue"
   - "r1.type=ctx"
-  - "r1.uvalue=[0, 4294967295]"
   - "r2.type=number"
   - "r2.svalue=0"
   - "r2.uvalue=0"
@@ -605,8 +544,6 @@ test-case: 32-bit pointer truncation - result is not leakable
 pre:
   - "r1.type=ctx"
   - "r1.ctx_offset=0"
-  - "r1.svalue=8"
-  - "r1.uvalue=8"
   - "r2.type=number"
   - "r2.svalue=0"
   - "r2.uvalue=0"
@@ -624,14 +561,13 @@ messages:
   - "2: Invalid type (r0.type == number)"
 
 ---
-# Regression tests: a nullable pointer records "may be null" only as 0 being a
-# possible uvalue. Arithmetic used to shift uvalue along with the offset, so
-# after r0 += 4 the interval started at 4, the pointer counted as non-null, and
-# an access at -4 (address 0 when the lookup misses) was accepted without any
-# null check. ADD and SUB now assert that their pointer operands are non-null.
+# A pointer that may be null is the number 0 or a pointer. Arithmetic moves both, so
+# after r0 += 4 the register is the number 4 or a pointer at offset 4. An access
+# at -4 is then rejected, whether or not it follows a comparison with zero:
+# when the lookup misses, it is an access to address 0 (ANT-2026-5EVQL2S3).
 test-case: possibly-null pointer arithmetic - add immediate
 
-pre: ["r1.type=map_fd", "r1.map_fd=1", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=map_fd", "r1.map_fd=1",
       "r10.type=stack", "r10.stack_offset=512",
       "r2.type=stack", "r2.stack_offset=504",
       "s[504...511].type=number"]
@@ -646,12 +582,12 @@ post:
   - "_|_"
 
 messages:
-  - "1: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "2: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
 test-case: possibly-null pointer arithmetic - subtract immediate
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]"]
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
 
 code:
   <start>: |
@@ -662,12 +598,12 @@ post:
   - "_|_"
 
 messages:
-  - "0: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "1: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
 test-case: possibly-null pointer arithmetic - add register
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]",
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
       "r2.type=number", "r2.svalue=4", "r2.uvalue=4"]
 
 code:
@@ -679,12 +615,12 @@ post:
   - "_|_"
 
 messages:
-  - "0: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "1: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
 test-case: possibly-null pointer arithmetic - add to number register
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]",
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
       "r2.type=number", "r2.svalue=4", "r2.uvalue=4"]
 
 code:
@@ -696,12 +632,12 @@ post:
   - "_|_"
 
 messages:
-  - "0: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "1: Invalid type (r2.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
 test-case: possibly-null pointer arithmetic - subtract register
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]",
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
       "r2.type=number", "r2.svalue=-4", "r2.uvalue=18446744073709551612"]
 
 code:
@@ -713,13 +649,13 @@ post:
   - "_|_"
 
 messages:
-  - "0: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "1: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
-# The null branch keeps the shared type with uvalue=0; moving it must not yield a valid pointer.
+# On the null branch the register is the number 0; moving it does not yield a pointer.
 test-case: possibly-null pointer arithmetic - null branch
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]"]
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
 
 code:
   <start>: |
@@ -731,14 +667,253 @@ post:
   - "_|_"
 
 messages:
-  - "1: Pointer arithmetic on a possibly null pointer (non_null(r0))"
+  - "2: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# The null check comes too late: 4 is not zero.
+test-case: possibly-null pointer arithmetic - null check after the add
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
+
+code:
+  <start>: |
+    r0 += 4
+    if r0 == 0 goto <out>
+    r1 = *(u32 *)(r0 - 4)
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "1:3: Code becomes unreachable (assume r0 == 0)"
+  - "2: Invalid type (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# Moving the pointer back makes the number 0 again, so the null check is one of the original pointer.
+test-case: possibly-null pointer arithmetic - null check after moving back
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
+
+code:
+  <start>: |
+    r0 += 4
+    r0 += -4
+    assume r0 != 0
+    r1 = *(u32 *)(r0 + 0)
+
+post:
+  - r0.type=shared
+  - r0.shared_offset=0
+  - r0.shared_region_size=4
+  - r1.type=number
+
+---
+# r6 is r0 + 4 or 4, depending on what r0 is, so the null check of r0 decides what both are.
+test-case: possibly-null pointer arithmetic - null check of the original pointer
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=8"]
+
+code:
+  <start>: |
+    r6 = r0
+    r6 += 4
+    assume r0 != 0
+    r1 = *(u32 *)(r6 + 0)
+
+post:
+  - r0.type=shared
+  - r0.shared_offset=0
+  - r0.shared_region_size=8
+  - r1.type=number
+  - r6.type=shared
+  - r6.shared_offset=4
+  - r6.shared_region_size=r0.shared_region_size
+
+---
+# The two lookups fail independently: a check of one says nothing of the other.
+test-case: null check of one lookup result does not check another
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
+      "r6.type in {number, shared}", "r6.svalue=0", "r6.uvalue=0", "r6.shared_offset=0", "r6.shared_region_size=4"]
+
+code:
+  <start>: |
+    assume r0 != 0
+    r1 = *(u32 *)(r6 + 0)
+
+post:
+  - "_|_"
+
+messages:
+  - "1: Possible null access (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# A copy on the stack is the same pointer: checking one checks the other.
+test-case: null check of a register checks its spilled copy
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
+      "r10.type=stack", "r10.stack_offset=4096"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = r0
+    assume r0 != 0
+    r6 = *(u64 *)(r10 - 8)
+    r1 = *(u32 *)(r6 + 0)
+
+post:
+  - r0.type=shared
+  - r0.shared_offset=0
+  - r0.shared_region_size=4
+  - r1.type=number
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r6.type=shared
+  - r6.shared_offset=0
+  - r6.shared_region_size=r0.shared_region_size
+  - s[4088...4095].type=shared
+  - s[4088...4095].shared_offset=0
+  - s[4088...4095].shared_region_size=r0.shared_region_size
+
+---
+# An unchecked pointer comes back from the stack unchecked.
+test-case: spilled pointer that may be null still may be null
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
+      "r10.type=stack", "r10.stack_offset=4096"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = r0
+    r0 = 0
+    r6 = *(u64 *)(r10 - 8)
+    r1 = *(u32 *)(r6 + 0)
+
+post:
+  - "_|_"
+
+messages:
+  - "3: Possible null access (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# Programs set a pointer to null themselves. The number 0 joined with a pointer is a pointer that may be null.
+test-case: pointer set to zero on one path is checked for null
+
+pre: ["r1.type=number", "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=4"]
+
+code:
+  <start>: |
+    if r1 != 0 goto <check>
+    r6 = 0
+  <check>: |
+    assume r6 != 0
+    r0 = *(u32 *)(r6 + 0)
+
+post:
+  - r0.type=number
+  - r1.type=number
+  - r1.uvalue=[0, +oo]
+  - r6.type=shared
+  - r6.shared_offset=0
+  - r6.shared_region_size=4
+
+---
+# Any other number is not null, and passes a comparison with zero.
+test-case: pointer set to one on one path is not checked for null
+
+pre: ["r1.type=number", "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=4"]
+
+code:
+  <start>: |
+    if r1 != 0 goto <check>
+    r6 = 1
+  <check>: |
+    assume r6 != 0
+    r0 = *(u32 *)(r6 + 0)
+
+post:
+  - "_|_"
+
+messages:
+  - "3: Invalid type (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# r2 is 1 only where r0 is not null, but nothing relates a number to the type of another register. The access is
+# safe at run time and refused all the same.
+test-case: null check through a flag is not understood
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
+
+code:
+  <start>: |
+    r2 = 0
+    if r0 == 0 goto <join>
+  <set>: |
+    r2 = 1
+  <join>: |
+    if r2 == 0 goto <out>
+  <use>: |
+    r1 = *(u32 *)(r0 + 0)
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r2.type=number
+  - r2.svalue=0
+  - r2.uvalue=r2.svalue
+
+messages:
+  - "4: Possible null access (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+
+---
+# On the null branch the register is the number 0, which is no address and may leave the program.
+test-case: null pointer may be stored to shared memory
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
+      "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=8"]
+
+code:
+  <start>: |
+    assume r0 == 0
+    *(u64 *)(r6 + 0) = r0
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r6.type=shared
+  - r6.shared_offset=0
+  - r6.shared_region_size=8
+
+---
+test-case: pointer that may be null may not be stored to shared memory
+
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
+      "r6.type=shared", "r6.shared_offset=0", "r6.shared_region_size=8"]
+
+code:
+  <start>: |
+    *(u64 *)(r6 + 0) = r0
+
+post:
+  - "_|_"
+
+messages:
+  - "0: Only numbers can be stored to externally-visible regions (r6.type != stack -> r0.type == number)"
 
 ---
 # An atomic add to a stack slot does not go through the ADD assertions; it must not move a
 # spilled pointer either. The atomic itself requires the slot to hold a number.
 test-case: possibly-null pointer arithmetic - atomic add to spilled pointer
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]",
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4",
       "r2.type=number", "r2.svalue=4", "r2.uvalue=4",
       "r10.type=stack", "r10.stack_offset=4096"]
 
@@ -786,7 +961,7 @@ messages:
 # Companion: once the null check has been made, arithmetic is modelled as before.
 test-case: null-checked pointer arithmetic still passes
 
-pre: ["r0.type=shared", "r0.shared_offset=0", "r0.shared_region_size=4", "r0.uvalue=[0, 2147418112]"]
+pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
 
 code:
   <start>: |
@@ -798,5 +973,4 @@ post:
   - r0.type=shared
   - r0.shared_offset=4
   - r0.shared_region_size=4
-  - r0.uvalue=[5, 2147418116]
   - r1.type=number

@@ -66,7 +66,7 @@ Each register has multiple abstract properties:
 |----------|---------|
 | `r<N>.type` | Type, or a set of types such as `r1.type in {number, packet}`. Section 3 lists them. A register without a type may not be used |
 | `r<N>.svalue` | Signed value or interval `[min, max]`, if the register is a number. It says nothing about a pointer |
-| `r<N>.uvalue` | Unsigned value or interval `[min, max]`. For a pointer this is the address, and 0 means null |
+| `r<N>.uvalue` | Unsigned value or interval `[min, max]`, if the register is a number. It says nothing about a pointer |
 | `r<N>.ctx_offset` | Offset within context struct (if type=ctx) |
 | `r<N>.stack_offset` | Offset within stack (if type=stack) |
 | `r<N>.packet_offset` | Offset within packet (if type=packet) |
@@ -76,7 +76,9 @@ Each register has multiple abstract properties:
 | `r<N>.stack_numeric_size` | Number of contiguous numeric bytes at stack location |
 | `r<N>.map_fd` | Map file descriptor value (if type=map_fd) |
 
-**Interval notation**: `[min, max]` means the value is constrained to that range. `[1, 2147418112]` is a typical pointer address range; a lower bound of 0 means the pointer may be null.
+**Interval notation**: `[min, max]` means the value is constrained to that range.
+
+**Null** is the number 0. A pointer that may be null has two types and the value 0: `r0.type in {number, shared}, r0.svalue=0, r0.uvalue=0`. After a null check it is `r0.type=shared`.
 
 **Relational constraints** relate two variables:
 
@@ -139,7 +141,7 @@ Where:
 
 | Term | Description |
 |------|-------------|
-| `number` | A scalar integer (not a pointer) |
+| `number` | A scalar integer (not a pointer). Null is the number 0 |
 | `ctx` | Pointer to program context structure (e.g., `xdp_md`, `sk_buff`) |
 | `stack` | Pointer to stack memory |
 | `packet` | Pointer to packet data |
@@ -171,7 +173,7 @@ Where:
 | `valid_access(reg.offset, width=N) for read/write` | Memory access is within bounds |
 | `r<N>.type in {types}` | Register has one of the listed types |
 | `r<N>.type == number` | Register is a number (not a pointer) |
-| `r<N> != 0` | Register is non-zero (for division, or a helper pointer argument that must not be null) |
+| `r<N> != 0` | Divisor is non-zero |
 | `r0.value in [min, max]` | Returned value is one the program type may return |
 | `pc[N] <= 100000` | Loop counter is within limit |
 | `within(reg:key_size(map))` | Map key access is valid |
@@ -187,6 +189,7 @@ Where:
 | `Stack content is not numeric` | Reading non-numeric data from stack |
 | `Possible null access` | Pointer might be NULL |
 | `Possible null argument` | Pointer passed to a helper might be NULL |
+| `Possible null pointer` | Context pointer that a helper or a legacy packet load (`skb[...]`) needs might be NULL |
 | `Nonzero context offset` | Context pointer was modified before passing to helper |
 | `Same instruction cannot be used with base pointers of types {...}` | A load or store has the context (or a socket) as its base on one path or call site and another region on another |
 
@@ -254,9 +257,11 @@ Error: 0: Lower bound must be at least r10.stack_offset - subprogram_stack_size
 
 ### 4.4 Null Pointer After Map Lookup
 
-**Symptom**: `Possible null access (valid_access(...) for read/write)`
+**Symptom**: `Possible null access (r<N>.type in {ctx, stack, packet, shared, socket, alloc_mem})` at a load or store, or `Possible null argument (r<N>.type ...)` at a call
 
 **Cause**: Using a map lookup result without checking for NULL.
+
+**Red Flags**: `r<N>.type in {number, shared}` with `r<N>.svalue=0`.
 
 **Example**:
 
@@ -446,11 +451,11 @@ __builtin_memset(buf, 0, sizeof(buf));
 
 ### 4.14 Pointer Arithmetic Before the Null Check
 
-**Symptom**: `Pointer arithmetic on a possibly null pointer (non_null(r<N>))`
+**Symptom**: `Invalid type (r<N>.type in {ctx, stack, packet, shared, socket, alloc_mem})` at a load or store, where `r<N>` is a number or a pointer
 
-**Cause**: The result of a map lookup, or of another helper that may return null, is moved before it is compared with zero. `NULL + 8` is not null, so a check after the arithmetic says nothing.
+**Cause**: The result of a map lookup, or of another helper that may return null, is moved before it is compared with zero. `NULL + 8` is the number 8, so a check after the arithmetic does not rule it out.
 
-**Red Flags**: `r<N>.uvalue=[0, ...]` for a `shared` register in an addition or subtraction.
+**Red Flags**: `r<N>.type in {number, shared}` with `r<N>.svalue` equal to `r<N>.shared_offset`.
 
 **Fix**: Compare the pointer with zero first, then add. If the source does so already, look at the disassembly: the compiler may have moved the addition above the check.
 
@@ -508,7 +513,7 @@ For the register(s) mentioned in the error:
 
 Common missing constraints:
 - **For packet access**: `packet_size >= access_end` relationship is missing
-- **For shared access**: `r<N>.uvalue > 0` (null check) is missing: the lower bound of `r<N>.uvalue` is 0
+- **For shared access**: the null check is missing: the type is `{number, shared}` rather than `shared`
 - **For stack access**: `stack_numeric_size` is too small
 - **For loops**: No counter increment or wrong comparison
 
@@ -779,7 +784,7 @@ LLMs must not assume Linux-accepted code will pass Prevail.
 Pre-invariant:[
     meta_offset=0,
     packet_size=[0, 65534],
-    r1.packet_offset=0, r1.type=packet, r1.uvalue=[4098, 2147418112]]
+    r1.packet_offset=0, r1.type=packet]
    0: r4 = *(u64 *)(r1 + 0)
 ```
 

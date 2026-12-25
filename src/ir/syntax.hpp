@@ -421,15 +421,6 @@ struct Addable {
     constexpr bool operator==(const Addable&) const = default;
 };
 
-/// Condition check that a pointer operand of arithmetic has been null-checked. A nullable
-/// pointer (map value, socket, allocated memory) records "may be null" only as 0 being a
-/// possible value; moving it would move that value along with the offset, after which
-/// neither a dereference nor a comparison with 0 can tell the null case apart.
-struct NonNull {
-    Reg reg;
-    constexpr bool operator==(const NonNull&) const = default;
-};
-
 // Condition check whether a divisor -- a register or an immediate -- is a non-zero number.
 // `is64` is the width of the division that consumes it: a 32-bit division divides by the
 // divisor's low half, so only those bytes have to be non-zero.
@@ -515,14 +506,6 @@ struct ValidArgZero {
     constexpr bool operator==(const ValidArgZero&) const = default;
 };
 
-/// Checks that a pointer argument is provably non-null. Helper results such as a ringbuf
-/// record, a looked-up socket or an inner map are modeled as possibly null until the
-/// program tests them; a helper whose prototype requires the pointer must not get that case.
-struct ValidArgNonNull {
-    Reg reg;
-    constexpr bool operator==(const ValidArgNonNull&) const = default;
-};
-
 /// Checks that the map type passed to a helper is in its allowed set, and that the program may modify the map
 /// if the helper does.
 struct ValidMapType {
@@ -540,9 +523,9 @@ struct ValidReturnValue {
     constexpr bool operator==(const ValidReturnValue&) const = default;
 };
 
-using Assertion = std::variant<Comparable, Addable, NonNull, ValidDivisor, ValidAccess, ValidStore, ValidSize,
-                               ValidMapKeyValue, ValidCallbackTarget, TypeConstraint, FuncConstraint, ZeroCtxOffset,
-                               BoundedLoopCount, ValidArgZero, ValidArgNonNull, ValidMapType, ValidReturnValue>;
+using Assertion = std::variant<Comparable, Addable, ValidDivisor, ValidAccess, ValidStore, ValidSize, ValidMapKeyValue,
+                               ValidCallbackTarget, TypeConstraint, FuncConstraint, ZeroCtxOffset, BoundedLoopCount,
+                               ValidArgZero, ValidMapType, ValidReturnValue>;
 
 std::ostream& operator<<(std::ostream& os, Instruction const& ins);
 std::string to_string(Instruction const& ins);

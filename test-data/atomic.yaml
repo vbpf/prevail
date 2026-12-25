@@ -4,224 +4,224 @@
 test-case: atomic 32-bit ADD shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) += r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit ADD and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) += r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit ADD shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) += r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit ADD and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) += r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit AND shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) &= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit AND and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) &= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit AND shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) &= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit AND and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) &= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit OR shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) |= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit OR and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) |= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit OR shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) |= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit OR and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) |= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit XOR shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) ^= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit XOR and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) ^= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit XOR shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) ^= r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit XOR and fetch shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) ^= r1 fetch
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit XCHG shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u32 *)(r2 + 4) x= r1
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit XCHG shared
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
     lock *(u64 *)(r2 + 4) x= r1
 
 post: ["r1.type=number",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit CMPXCHG shared
 
 pre: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 
 code:
   <start>: |
@@ -229,13 +229,13 @@ code:
 
 post: ["r0.type=number",
        "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=12", "r2.shared_offset=4"]
 ---
 test-case: atomic 64-bit CMPXCHG shared
 
 pre: ["r0.type=number", "r0.svalue=2", "r0.uvalue=2",
       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
@@ -243,12 +243,12 @@ code:
 
 post: ["r0.type=number",
        "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+       "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 ---
 test-case: atomic 32-bit ADD past end of shared region
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=10", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=10", "r2.shared_offset=4"]
 
 code:
   <start>: |
@@ -262,7 +262,7 @@ messages:
 ---
 test-case: atomic fetch from alloc_mem havocs result register
 
-pre: ["r1.type=map_fd", "r1.map_fd=27", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=map_fd", "r1.map_fd=27",
       "r2.type=number", "r2.svalue=8", "r2.uvalue=8",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0"]
 
@@ -287,7 +287,7 @@ post:
 ---
 test-case: atomic cmpxchg from alloc_mem havocs r0
 
-pre: ["r1.type=map_fd", "r1.map_fd=27", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=map_fd", "r1.map_fd=27",
       "r2.type=number", "r2.svalue=8", "r2.uvalue=8",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0"]
 
@@ -322,7 +322,7 @@ post:
 test-case: atomic 32-bit ADD stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=1", "s[4...7].uvalue=1"]
 
@@ -331,14 +331,14 @@ code:
     lock *(u32 *)(r2 + 4) += r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=3", "s[4...7].uvalue=3"]
 ---
 test-case: atomic 32-bit ADD and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=1", "s[4...7].uvalue=1"]
 
@@ -347,14 +347,14 @@ code:
     lock *(u32 *)(r2 + 4) += r1 fetch
 
 post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=3", "s[4...7].uvalue=3"]
 ---
 test-case: atomic 64-bit ADD stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=1", "s[4...11].uvalue=1"]
 
@@ -363,14 +363,14 @@ code:
     lock *(u64 *)(r2 + 4) += r1
 
 post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=3", "s[4...11].uvalue=3"]
 ---
 test-case: atomic 64-bit ADD and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=1", "s[4...11].uvalue=1"]
 
@@ -379,14 +379,14 @@ code:
     lock *(u64 *)(r2 + 4) += r1 fetch
 
 post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=3", "s[4...11].uvalue=3"]
 ---
 test-case: atomic 32-bit AND stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -395,14 +395,14 @@ code:
     lock *(u32 *)(r2 + 4) &= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=1", "s[4...7].uvalue=1"]
 ---
 test-case: atomic 32-bit AND and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -411,14 +411,14 @@ code:
     lock *(u32 *)(r2 + 4) &= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=1", "s[4...7].uvalue=1"]
 ---
 test-case: atomic 64-bit AND stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -427,14 +427,14 @@ code:
     lock *(u64 *)(r2 + 4) &= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=1", "s[4...11].uvalue=1"]
 ---
 test-case: atomic 64-bit AND and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -443,14 +443,14 @@ code:
     lock *(u64 *)(r2 + 4) &= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=1", "s[4...11].uvalue=1"]
 ---
 test-case: atomic 32-bit OR stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -459,14 +459,14 @@ code:
     lock *(u32 *)(r2 + 4) |= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=7", "s[4...7].uvalue=7"]
 ---
 test-case: atomic 32-bit OR and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -475,14 +475,14 @@ code:
     lock *(u32 *)(r2 + 4) |= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=7", "s[4...7].uvalue=7"]
 ---
 test-case: atomic 64-bit OR stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -491,14 +491,14 @@ code:
     lock *(u64 *)(r2 + 4) |= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=7", "s[4...11].uvalue=7"]
 ---
 test-case: atomic 64-bit OR and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -507,14 +507,14 @@ code:
     lock *(u64 *)(r2 + 4) |= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=7", "s[4...11].uvalue=7"]
 ---
 test-case: atomic 32-bit XOR stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -523,14 +523,14 @@ code:
     lock *(u32 *)(r2 + 4) ^= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=6", "s[4...7].uvalue=6"]
 ---
 test-case: atomic 32-bit XOR and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -539,14 +539,14 @@ code:
     lock *(u32 *)(r2 + 4) ^= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=6", "s[4...7].uvalue=6"]
 ---
 test-case: atomic 64-bit XOR stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -555,14 +555,14 @@ code:
     lock *(u64 *)(r2 + 4) ^= r1
 
 post: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=6", "s[4...11].uvalue=6"]
 ---
 test-case: atomic 64-bit XOR and fetch stack
 
 pre: ["r1.type=number", "r1.svalue=3", "r1.uvalue=3",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -571,14 +571,14 @@ code:
     lock *(u64 *)(r2 + 4) ^= r1 fetch
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=6", "s[4...11].uvalue=6"]
 ---
 test-case: atomic 32-bit XCHG stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=5", "s[4...7].uvalue=5"]
 
@@ -587,14 +587,14 @@ code:
     lock *(u32 *)(r2 + 4) x= r1
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number", "s[4...7].svalue=2", "s[4...7].uvalue=2"]
 ---
 test-case: atomic 64-bit XCHG stack
 
 pre: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=5", "s[4...11].uvalue=5"]
 
@@ -603,7 +603,7 @@ code:
     lock *(u64 *)(r2 + 4) x= r1
 
 post: ["r1.type=number", "r1.svalue=5", "r1.uvalue=5",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number", "s[4...11].svalue=2", "s[4...11].uvalue=2"]
 ---
@@ -611,7 +611,7 @@ test-case: atomic 32-bit CMPXCHG stack
 
 pre: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...7].type=number", "s[4...7].svalue=1", "s[4...7].uvalue=1"]
 
@@ -621,7 +621,7 @@ code:
 
 post: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
        "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...7].type=number"]
 ---
@@ -629,7 +629,7 @@ test-case: atomic 64-bit CMPXCHG stack
 
 pre: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+      "r2.type=stack", "r2.stack_offset=0",
       "r10.type=stack", "r10.stack_offset=512",
       "s[4...11].type=number", "s[4...11].svalue=1", "s[4...11].uvalue=1"]
 
@@ -639,7 +639,7 @@ code:
 
 post: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
        "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=stack", "r2.stack_offset=0", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue",
+       "r2.type=stack", "r2.stack_offset=0",
        "r10.type=stack", "r10.stack_offset=512",
        "s[4...11].type=number"]
 ---
@@ -662,7 +662,7 @@ test-case: atomic 64-bit CMPXCHG comparing against non-number
 
 pre: ["r0.type=number", "r0.svalue=2", "r0.uvalue=2",
       "r1.type=shared", "r1.shared_region_size=16", "r1.shared_offset=4",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |
@@ -693,7 +693,7 @@ messages:
 ---
 test-case: atomic 64-bit OR on spilled alloc_mem pointer
 
-pre: ["r1.type=map_fd", "r1.map_fd=27", "r1.uvalue=[1, 2147418112]",
+pre: ["r1.type=map_fd", "r1.map_fd=27",
       "r2.type=number", "r2.svalue=16", "r2.uvalue=16",
       "r3.type=number", "r3.svalue=0", "r3.uvalue=0",
       "r10.type=stack", "r10.stack_offset=512"]
@@ -733,7 +733,7 @@ test-case: atomic 64-bit CMPXCHG with non-number r0
 
 pre: ["r0.type=shared", "r0.shared_region_size=16", "r0.shared_offset=4",
       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4", "r2.svalue=[1, 2147418112]", "r2.uvalue=r2.svalue"]
+      "r2.type=shared", "r2.shared_region_size=16", "r2.shared_offset=4"]
 
 code:
   <start>: |

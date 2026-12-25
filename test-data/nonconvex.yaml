@@ -37,7 +37,6 @@ post:
   - r3.ctx_offset=0
   - r3.map_fd=1
   - r3.type=r2.type
-  - r3.uvalue=r2.uvalue
   - r8.map_fd=1
   - r8.type=map_fd
   - r9.ctx_offset=0
@@ -81,7 +80,6 @@ post:
   - r3.ctx_offset=0
   - r3.map_fd=2
   - r3.type=r1.type
-  - r3.uvalue=r2.uvalue
   - r6.map_fd=1
   - r6.type=map_fd
   - r7.map_fd=2
@@ -117,12 +115,13 @@ post:
   - r2.shared_offset=0
   - r2.shared_region_size=64
   - r2.svalue=4
+  - r2.uvalue=4
   - r2.type in {number, shared}
   - r3.shared_offset=0
   - r3.shared_region_size=r2.shared_region_size
   - r3.svalue=4
   - r3.type=r2.type
-  - r3.uvalue=r2.uvalue
+  - r3.uvalue=4
   - r8.svalue=4
   - r8.type=number
   - r8.uvalue=4
@@ -162,7 +161,6 @@ post:
   - r3.shared_offset=0
   - r3.shared_region_size=r2.shared_region_size
   - r3.type=r2.type
-  - r3.uvalue=r2.uvalue
   - r8.map_fd=1
   - r8.type=map_fd
   - r9.shared_offset=0
@@ -199,9 +197,11 @@ post:
   - r0.uvalue=[0, +oo]
   - r1.ctx_offset=4
   - r1.svalue=1
+  - r1.uvalue=1
   - r1.type in {number, ctx}
   - r2.type=r1.type
   - r2.ctx_offset=0
+  - r2.uvalue=[1, +oo]
   - r3.type=number
   - r8.ctx_offset=4
   - r8.type=ctx

@@ -110,7 +110,6 @@ class EbpfChecker final {
     void operator()(const BoundedLoopCount&) const;
     void operator()(const Comparable&) const;
     void operator()(const FuncConstraint&) const;
-    void operator()(const NonNull&) const;
     void operator()(const ValidDivisor&) const;
     void operator()(const TypeConstraint&) const;
     void operator()(const ValidAccess&) const;
@@ -119,7 +118,6 @@ class EbpfChecker final {
     void operator()(const ValidMapType&) const;
     void operator()(const ValidSize&) const;
     void operator()(const ValidArgZero&) const;
-    void operator()(const ValidArgNonNull&) const;
     void operator()(const ValidReturnValue&) const;
     void operator()(const ValidStore&) const;
     void operator()(const ZeroCtxOffset&) const;
@@ -170,19 +168,6 @@ class EbpfChecker final {
         } else {
             require_value(dom.state, reg_pack(std::get<Reg>(width)).svalue == 0,
                           "Non-zero access size with null pointer");
-        }
-    }
-
-    // A nullable pointer (e.g. an unchecked map lookup result) keeps its pointer type,
-    // so null is ruled out by value. Where null is admitted, a pointer that may be null
-    // is held to the same rule as a literal null: the access width must be zero.
-    void require_non_null_or_zero_width(const ValidAccess& s) const {
-        using namespace dsl_syntax;
-        const auto non_null = reg_pack(s.reg).uvalue > 0;
-        if (s.or_null && !dom.state.values.entail(non_null)) {
-            require_zero_width(s.width);
-        } else {
-            require_value(dom.state, non_null, "Possible null access");
         }
     }
 
@@ -285,18 +270,6 @@ void EbpfChecker::operator()(const Addable& s) const {
     }
 }
 
-void EbpfChecker::operator()(const NonNull& s) const {
-    using namespace dsl_syntax;
-    // Numbers and pointers to the singleton regions need no null check. Stack and packet
-    // pointers are never null; the context pointer may be null at entry, but it is never
-    // dereferenced then (see the T_CTX case of ValidAccess). Any other pointer is null unless
-    // uvalue > 0 has been established, the same fact a dereference requires.
-    if (dom.state.is_in_group(s.reg, TS_NUM | TS_SINGLETON_PTR)) {
-        return;
-    }
-    require_value(dom.state, reg_pack(s.reg).uvalue > 0, "Pointer arithmetic on a possibly null pointer");
-}
-
 // Whether the low half of a register can be zero. Zero has the same representation in the
 // signed and the unsigned view, so either view excluding it proves the low half nonzero.
 // Consulting both matters: a range like [1, 0xffffffff] crosses the 32-bit sign boundary,
@@ -339,9 +312,20 @@ void EbpfChecker::operator()(const ValidStore& s) const {
 }
 
 void EbpfChecker::operator()(const TypeConstraint& s) const {
-    if (!dom.state.is_in_group(s.reg, to_typeset(s.types))) {
-        throw_fail("Invalid type");
+    const TypeSet required = to_typeset(s.types);
+    if (dom.state.is_in_group(s.reg, required)) {
+        return;
     }
+    // A pointer that may be null is also a number (see TypeToNumDomain::assign_pointer). If that is all that is
+    // wrong with it, say so: what the program lacks is a null check.
+    if (dom.state.is_nullable_pointer(s.reg) && dom.state.is_in_group(s.reg, required | TS_NUM)) {
+        switch (s.types) {
+        case TypeGroup::dereferenceable: throw_fail("Possible null access"); // A load, a store or an atomic.
+        case TypeGroup::ctx: throw_fail("Possible null pointer"); // An argument, or r6 of a legacy packet load.
+        default: throw_fail("Possible null argument");            // Only calls ask for any other pointer type.
+        }
+    }
+    throw_fail("Invalid type");
 }
 
 void EbpfChecker::operator()(const BoundedLoopCount& s) const {
@@ -399,12 +383,6 @@ void EbpfChecker::operator()(const ValidArgZero& s) const {
     using namespace dsl_syntax;
     const auto r = reg_pack(s.reg);
     require_value(dom.state, r.svalue == 0, "Argument must be zero");
-}
-
-void EbpfChecker::operator()(const ValidArgNonNull& s) const {
-    using namespace dsl_syntax;
-    const auto r = reg_pack(s.reg);
-    require_value(dom.state, r.uvalue > 0, "Possible null argument");
 }
 
 void EbpfChecker::operator()(const ValidReturnValue& s) const {
@@ -542,7 +520,6 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
             require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
             require_upper_bound(ub, access_reg.shared_region_size,
                                 "Upper bound must be at most " + variable_registry.name(access_reg.shared_region_size));
-            require_value(dom.state, access_reg.uvalue > 0, "Possible null access");
             // Shared memory is zero-initialized when created, so it may be read and written as the map allows.
             require_shared_access(access_reg, s.access_type);
             if (array_max_entries.has_value() && s.key) {
@@ -697,10 +674,10 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                 // it runs instead: the bounds above describe memory that the context is not.
                 throw_fail("Context layout is unavailable");
             }
-            // T_CTX: no null test. The entry state admits a null context (see
-            // EbpfDomain::setup_entry), but the access is still sound under the runtime
-            // contract: a program is started without a context only if it accesses none of it
-            // (Linux refuses the run unless ctx_size_in >= max_ctx_offset), so an access here
+            // T_CTX: no null test. The context may be null (see may_be_address_zero() in
+            // ebpf_transformer.cpp), but the access is still sound under the runtime contract:
+            // a program is started without a context only if it accesses none of it (Linux
+            // refuses the run unless ctx_size_in >= max_ctx_offset), so an access here
             // never executes with a null base.
             break;
         }
@@ -736,9 +713,6 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             require_upper_bound(ub, reg.shared_region_size,
                                 "Upper bound must be at most " + variable_registry.name(reg.shared_region_size));
             require_shared_access(reg, s.access_type);
-            if (!is_comparison_check) {
-                require_non_null_or_zero_width(s);
-            }
             break;
         }
         case T_SOCKET: {
@@ -768,7 +742,6 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
                                             s.sign_extending)) {
                     throw_fail("Invalid socket access");
                 }
-                require_non_null_or_zero_width(s);
             }
             break;
         }
@@ -777,12 +750,10 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
             require_upper_bound(ub, reg.alloc_mem_size,
                                 "Upper bound must be at most " + variable_registry.name(reg.alloc_mem_size));
-            if (!is_comparison_check) {
-                require_non_null_or_zero_width(s);
-            }
             break;
         }
         case T_NUM:
+            // This includes the null alternative of a pointer that may be null.
             if (!is_comparison_check) {
                 if (s.or_null) {
                     require_value(dom.state, reg.svalue == 0, "Non-null number");

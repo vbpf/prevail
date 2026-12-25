@@ -28,12 +28,11 @@ constexpr bool is_region_access_type(const TypeEncoding type) {
 /// The first kind variable (in the sense of `type_to_kinds`) that represents
 /// `reg`'s value under interpretation `type`. For region pointer types this
 /// is the in-region offset; for T_MAP / T_MAP_PROGRAMS it is the file
-/// descriptor. Returns nullopt for T_NUM (the universal svalue/uvalue is
-/// used instead), T_FUNC, and T_UNINIT.
+/// descriptor; for T_NUM it is svalue. Returns nullopt for T_FUNC and T_UNINIT.
 ///
 /// "Primary" because some region types own additional kind variables -- e.g.,
 /// T_SHARED also owns shared_region_size, T_STACK owns stack_numeric_size,
-/// T_ALLOC_MEM owns alloc_mem_size. Those are accessed via RegPack directly,
+/// T_ALLOC_MEM owns alloc_mem_size, T_NUM owns uvalue. Those are accessed via RegPack directly,
 /// not through this function.
 std::optional<Variable> primary_kind_variable_for_type(const Reg& reg, TypeEncoding type);
 

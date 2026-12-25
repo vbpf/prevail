@@ -5,6 +5,7 @@
 
 #include <bitset>
 #include <cassert>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -87,8 +88,6 @@ class EbpfTransformer final {
 
     void do_load_map_address(const Reg& dst_reg, int mapfd, int32_t offset);
 
-    void assign_valid_ptr(const Reg& dst_reg, bool maybe_null);
-
     void recompute_stack_numeric_size(TypeToNumDomain& state, const Reg& reg);
 
     void recompute_stack_numeric_size(TypeToNumDomain& state, Variable type_variable);
@@ -160,12 +159,10 @@ void EbpfTransformer::save_callee_saved_registers(const std::string& prefix) {
         if (dom.state.is_initialized(r)) {
             const Variable type_var = variable_registry.type_reg(r.v);
             const Variable frame_type_var = variable_registry.stack_frame_var(DataKind::types, r.v, prefix);
-            dom.state.forget_type_dependent_values(frame_type_var);
+            dom.state.forget_kind_variables(frame_type_var);
             dom.state.assign_type(frame_type_var, type_var);
             for (const TypeEncoding type : dom.state.iterate_types(r)) {
-                auto kinds = type_to_kinds.at(type);
-                kinds.push_back(DataKind::uvalues);
-                for (const DataKind kind : kinds) {
+                for (const DataKind kind : type_to_kinds.at(type)) {
                     const Variable src_var = variable_registry.reg(kind, r.v);
                     const Variable dst_var = variable_registry.stack_frame_var(kind, r.v, prefix);
                     dom.state.values.assign(dst_var, src_var);
@@ -265,8 +262,8 @@ static bool offsets_decide_pointer_comparison(const TypeEncoding type) { return 
 ///
 /// Only there does what the analysis tracks of a pointer stand for its address. A region is an object in
 /// memory: it does not contain address zero and it does not wrap around the address space. So within it
-/// two pointers are ordered, and equal, as their offsets are, and a pointer is null only if it was null
-/// when the program got it. An offset, though, is an unbounded integer, while the address is the base plus
+/// two pointers are ordered, and equal, as their offsets are, and a pointer that was not null when the
+/// program got it is not null. An offset, though, is an unbounded integer, while the address is the base plus
 /// the offset modulo 2^64. Outside the region two different offsets may be one address (r10 + 2^63 + 2^63
 /// is r10), the larger offset may be the lower address, and a pointer that was not null may be zero
 /// (r1 + -r1).
@@ -301,21 +298,53 @@ static bool is_within_region(const TypeToNumDomain& state, const AnalysisContext
     }
 }
 
-/// Narrow a pointer compared with zero: the comparison tests whether it is null, provided the pointer is
-/// within its region (see is_within_region()). Otherwise both outcomes remain.
-/// Nullness is decided by uvalue alone. svalue is a kind variable of T_NUM (type_to_kinds): for a pointer it is
-/// meaningless, and join, meet and subsumption treat it so. Whatever it still holds, from when the register was
-/// a number or from a stack slot, is forgotten first, so that it cannot decide the branch.
+/// Whether the unsigned comparison `address op 0` holds, given whether the address is zero.
+static bool holds_against_zero(const Condition::Op op, const bool is_zero) {
+    using Op = Condition::Op;
+    switch (op) {
+    case Op::EQ:
+    case Op::LE: return is_zero;
+    case Op::NE:
+    case Op::GT: return !is_zero;
+    case Op::LT:
+    case Op::SET: return false;
+    case Op::GE:
+    case Op::NSET: return true;
+    default: CRAB_ERROR("Signed comparison of a pointer");
+    }
+}
+
+/// Whether `reg`, when it is a `type` other than a number, may hold zero.
+///
+/// The null alternative of a nullable pointer is not a pointer here but the number 0 (see
+/// TypeToNumDomain::assign_pointer), so a pointer is not null, with these exceptions:
+/// - A pointer to the context or to the packet may be null without saying so in its type, because no access
+///   depends on it. Linux starts syscall and raw tracepoint programs with r1 == 0 when BPF_PROG_RUN is given no
+///   context, and hands sk_msg programs data == data_end == NULL when the payload is shared with user space
+///   (sendpage/sendfile). Context accesses are safe by a runtime contract (see the T_CTX case of ValidAccess),
+///   and packet accesses are bounded by packet_size, which is then 0.
+/// - Arithmetic may have moved the pointer out of its region, and there to address zero.
+/// - T_UNINIT stands for a register of which nothing is known, not for a pointer. The checker does not keep a
+///   privileged program from comparing one, so it is decided here.
+static bool may_be_address_zero(const TypeToNumDomain& state, const AnalysisContext& context, const Reg& reg,
+                                const TypeEncoding type) {
+    return type == T_UNINIT || type == T_CTX || type == T_PACKET || !is_within_region(state, context, reg, type);
+}
+
+/// Narrow a pointer, of type `dst_type`, that is compared with zero. The outcome is known, or nothing is learned:
+/// the state is infeasible if the comparison holds for no address that the pointer may be.
 static void assume_pointer_null_check(TypeToNumDomain& state, const AnalysisContext& context, const Condition& cond,
                                       const TypeEncoding dst_type) {
-    const RegPack dst = reg_pack(cond.left);
-    if (admits_pointer_operands(cond) && is_within_region(state, context, cond.left, dst_type)) {
-        state.values.havoc(dst.svalue);
-        for (const LinearConstraint& cst :
-             state.values->assume_cst_imm(cond.op, cond.is64, dst.svalue, dst.uvalue, 0)) {
-            state.values.add_constraint(cst);
-        }
+    if (!admits_pointer_operands(cond)) {
+        return;
     }
+    if (holds_against_zero(cond.op, false)) {
+        return;
+    }
+    if (holds_against_zero(cond.op, true) && may_be_address_zero(state, context, cond.left, dst_type)) {
+        return;
+    }
+    state.set_to_bottom();
 }
 
 // The checker restricts which comparisons unprivileged programs may make, but privileged programs
@@ -382,24 +411,17 @@ void EbpfTransformer::operator()(const CallBtf&) {
 void EbpfTransformer::operator()(const LoadPseudo& pseudo) {
     switch (pseudo.addr.kind) {
     case PseudoAddress::Kind::CODE_ADDR: {
-        // The register holds the address of a function, which is never null and which the program
-        // must not learn: like any pointer, its uvalue says only that. Which function it is, by the
-        // label of its first instruction, is kept apart in func_offset. Holding the label in uvalue
-        // made a pointer to the function at label 0 look null, and its null check prune live code.
-        const auto dst = reg_pack(pseudo.dst);
-        dom.state.forget_type_dependent_values(pseudo.dst);
-        dom.state.assign_type(pseudo.dst, T_FUNC);
-        assign_valid_ptr(pseudo.dst, false);
-        dom.state.values.assign(dst.func_offset, pseudo.addr.imm);
+        // The register holds the address of a function, which is never null and which the program must not
+        // learn. Which function it is, by the label of its first instruction, is known in func_offset.
+        dom.state.assign_pointer(pseudo.dst, T_FUNC);
+        dom.state.values.assign(reg_pack(pseudo.dst).func_offset, pseudo.addr.imm);
         return;
     }
     case PseudoAddress::Kind::FUNC_ADDR:
         // The address of a function that the loader did not resolve to a label: a function pointer, so not
         // null and not a number, whose func_offset is unknown. It can be tested, copied and spilled, but
         // it is not a valid callback target.
-        dom.state.forget_type_dependent_values(pseudo.dst);
-        dom.state.assign_type(pseudo.dst, T_FUNC);
-        assign_valid_ptr(pseudo.dst, false);
+        dom.state.assign_pointer(pseudo.dst, T_FUNC);
         return;
     case PseudoAddress::Kind::EXTERN_ADDR:
         // The address of an extern symbol that the loader resolves: any number.
@@ -564,26 +586,15 @@ void EbpfTransformer::do_load_stack(TypeToNumDomain& state, const Reg& target_re
         }
     }
 
-    const RegPack& target = reg_pack(target_reg);
+    // The address was evaluated above, since it may come from the destination register itself.
+    state.havoc_register_except_type(target_reg);
     if (width == 1 || width == 2 || width == 4 || width == 8) {
-        // Use the addr before we havoc the destination register since we might be getting the
-        // addr from that same register.
-        const bool big_endian = context.runtime().big_endian;
-        const std::optional<LinearExpression> sresult =
-            stack.load(state.values, DataKind::svalues, addr, width, big_endian);
-        const std::optional<LinearExpression> uresult =
-            stack.load(state.values, DataKind::uvalues, addr, width, big_endian);
-        state.havoc_register_except_type(target_reg);
-        state.values.assign(target.svalue, sresult);
-        state.values.assign(target.uvalue, uresult);
         for (const TypeEncoding type : state.iterate_types(target_reg)) {
-            for (const auto& kind : type_to_kinds.at(type)) {
-                const Variable dst_var = variable_registry.reg(kind, target_reg.v);
-                state.values.assign(dst_var, stack.load(state.values, kind, addr, width, big_endian));
+            for (const DataKind kind : type_to_kinds.at(type)) {
+                state.values.assign(variable_registry.reg(kind, target_reg.v),
+                                    stack.load(state.values, kind, addr, width, context.runtime().big_endian));
             }
         }
-    } else {
-        state.havoc_register_except_type(target_reg);
     }
 }
 
@@ -680,9 +691,8 @@ static void do_load_ctx(TypeToNumDomain& state, const AnalysisContext& context, 
             // unreachable, and so never checked. max_packet_size only limits comparison operands that
             // are not known to lie inside the packet (see EbpfChecker's ValidAccess).
             //
-            // The one bound kept is the 32-bit cap the model puts on every pointer (see ptr_max): the
-            // linear part of a packet is one kernel allocation, and the largest one Linux can make
-            // (KMALLOC_MAX_SIZE: 4 MiB with 4 KiB pages) is far below 2 GiB. It keeps
+            // The one bound kept is 2 GiB: the linear part of a packet is one kernel allocation, and the
+            // largest one Linux can make (KMALLOC_MAX_SIZE: 4 MiB with 4 KiB pages) is far smaller. It keeps
             // `data_end - data` a number that fits a signed 32-bit register, so `(u32)len` is exact.
             state.values.add_constraint(target.packet_offset <= std::numeric_limits<int32_t>::max());
         }
@@ -704,13 +714,7 @@ static void do_load_ctx(TypeToNumDomain& state, const AnalysisContext& context, 
         return;
     }
     if (width == offset_width) {
-        state.assign_type(target_reg, T_PACKET);
-        // The pointer may be null: Linux hands sk_msg programs data == data_end == NULL when the
-        // payload is shared with user space (sendpage/sendfile). A positive lower bound would make
-        // the fall-through edge of a `data == 0` test bottom and leave the code behind it unchecked.
-        // Packet accesses are bounded through packet_offset/packet_size, not through uvalue.
-        state.values.add_constraint(0 <= target.uvalue);
-        state.values.add_constraint(target.uvalue <= ptr_max(context.runtime().max_packet_size));
+        state.assign_type(target_reg, T_PACKET); // Possibly null, see may_be_address_zero().
     }
 }
 
@@ -813,18 +817,16 @@ void EbpfTransformer::do_store_stack(TypeToNumDomain& state, const LinearExpress
         // numeric cells partially overlapping them can be split.
         stack.havoc(state.values, DataKind::svalues, addr, width, big_endian);
         stack.havoc(state.values, DataKind::uvalues, addr, width, big_endian);
-        if (exact_width == 8) {
-            state.values.assign(stack.store(state.values, DataKind::svalues, addr, width, big_endian), val_svalue);
-            state.values.assign(stack.store(state.values, DataKind::uvalues, addr, width, big_endian), val_uvalue);
-
-            if (!must_be_num) {
-                for (TypeEncoding type : state.iterate_types(*opt_val_reg)) {
-                    for (const DataKind kind : type_to_kinds.at(type)) {
-                        const Variable src_var = variable_registry.reg(kind, opt_val_reg->v);
-                        state.values.assign(stack.store(state.values, kind, addr, width, big_endian), src_var);
-                    }
+        if (exact_width == 8 && !must_be_num) {
+            for (const TypeEncoding type : state.iterate_types(*opt_val_reg)) {
+                for (const DataKind kind : type_to_kinds.at(type)) {
+                    const Variable src_var = variable_registry.reg(kind, opt_val_reg->v);
+                    state.values.assign(stack.store(state.values, kind, addr, width, big_endian), src_var);
                 }
             }
+        } else if (exact_width == 8) {
+            state.values.assign(stack.store(state.values, DataKind::svalues, addr, width, big_endian), val_svalue);
+            state.values.assign(stack.store(state.values, DataKind::uvalues, addr, width, big_endian), val_uvalue);
         } else if ((exact_width == 1 || exact_width == 2 || exact_width == 4) && must_be_num) {
             // Keep track of numbers on the stack that might be used as array indices.
             if (const auto stack_svalue = stack.store(state.values, DataKind::svalues, addr, width, big_endian)) {
@@ -1142,28 +1144,18 @@ void EbpfTransformer::operator()(const Call& call) {
 
     constexpr Reg r0_reg{R0_RETURN_VALUE};
     const auto r0_pack = reg_pack(r0_reg);
-    dom.state.values.havoc(r0_pack.stack_numeric_size);
-    // Set r0 as a nullable T_SHARED pointer at offset 0.
-    auto assign_nullable_shared_pointer = [&] {
-        dom.state.forget_type_dependent_values(r0_reg);
-        dom.state.assign_type(r0_reg, T_SHARED);
-        assign_valid_ptr(r0_reg, true);
+    // r0 is null or points to the start of a region of unknown size and access.
+    auto assign_unknown_shared_value = [&] {
+        dom.state.assign_pointer(r0_reg, T_SHARED, true);
         dom.state.values.assign(r0_pack.shared_offset, 0);
     };
-    // r0 points into a region of unknown size and access; havoc both to prevent stale values.
-    auto assign_unknown_shared_value = [&] {
-        assign_nullable_shared_pointer();
-        dom.state.values.havoc(r0_pack.shared_region_size);
-        dom.state.values.havoc(r0_pack.shared_access);
-    };
-    // r0 points into a value of one of the maps that fd_reg may refer to.
+    // r0 is null or points to a value of one of the maps that fd_reg may refer to.
     auto assign_map_value = [&](const Reg& fd_reg) {
-        assign_nullable_shared_pointer();
+        assign_unknown_shared_value();
         dom.state.values.set(r0_pack.shared_region_size, dom.get_map_value_size(fd_reg, context));
         dom.state.values.set(r0_pack.shared_access, dom.get_map_program_access(fd_reg, context));
     };
     auto resolve_map_lookup = [&] {
-        // Map lookup is the only way to get a null pointer.
         if (!maybe_fd_reg) {
             assign_unknown_shared_value();
             return;
@@ -1191,9 +1183,7 @@ void EbpfTransformer::operator()(const Call& call) {
         // r0 is the argument itself, so it keeps the argument's type and offsets.
         dom.state.assign(r0_reg, *resolved.contract.return_arg);
     } else if (resolved.contract.return_ptr_type.has_value()) {
-        dom.state.forget_type_dependent_values(r0_reg);
-        dom.state.assign_type(r0_reg, *resolved.contract.return_ptr_type);
-        assign_valid_ptr(r0_reg, resolved.contract.return_nullable);
+        dom.state.assign_pointer(r0_reg, *resolved.contract.return_ptr_type, resolved.contract.return_nullable);
         if (*resolved.contract.return_ptr_type == T_ALLOC_MEM && resolved.contract.alloc_size_reg.has_value()) {
             // Propagate allocation bounds: offset starts at 0, size is the allocation size argument.
             dom.state.values.assign(r0_pack.alloc_mem_offset, 0);
@@ -1201,8 +1191,6 @@ void EbpfTransformer::operator()(const Call& call) {
             dom.state.values.set(r0_pack.alloc_mem_size, size_value);
         } else if (*resolved.contract.return_ptr_type == T_SOCKET) {
             dom.state.values.assign(r0_pack.socket_offset, 0);
-        } else {
-            dom.state.havoc_offsets(r0_reg);
         }
     } else if (resolved.contract.return_void) {
         // The call may fall through without writing r0 (a failed tail call), so r0 still holds whatever it
@@ -1257,15 +1245,13 @@ void EbpfTransformer::do_load_mapfd(const Reg& dst_reg, const int mapfd, const b
     const auto& desc = context.map_descriptor(mapfd);
     const EbpfMapType& type = context.platform().get_map_type(desc.type);
     const RegPack& dst = reg_pack(dst_reg);
-    dom.state.forget_type_dependent_values(dst_reg);
     if (type.value_type == EbpfMapValueType::PROGRAM) {
-        dom.state.assign_type(dst_reg, T_MAP_PROGRAMS);
+        dom.state.assign_pointer(dst_reg, T_MAP_PROGRAMS, maybe_null);
         dom.state.values.assign(dst.map_fd_programs, mapfd);
     } else {
-        dom.state.assign_type(dst_reg, T_MAP);
+        dom.state.assign_pointer(dst_reg, T_MAP, maybe_null);
         dom.state.values.assign(dst.map_fd, mapfd);
     }
-    assign_valid_ptr(dst_reg, maybe_null);
 }
 
 void EbpfTransformer::operator()(const LoadMapFd& ins) {
@@ -1288,13 +1274,11 @@ void EbpfTransformer::do_load_map_address(const Reg& dst_reg, const int mapfd, c
     }
 
     // Set the shared region size and offset for the map.
-    dom.state.forget_type_dependent_values(dst_reg);
-    dom.state.assign_type(dst_reg, T_SHARED);
+    dom.state.assign_pointer(dst_reg, T_SHARED);
     const RegPack& dst = reg_pack(dst_reg);
     dom.state.values.assign(dst.shared_offset, offset);
     dom.state.values.assign(dst.shared_region_size, desc.value_size);
     dom.state.values.assign(dst.shared_access, static_cast<int>(desc.program_access));
-    assign_valid_ptr(dst_reg, false);
 }
 
 void EbpfTransformer::operator()(const LoadMapAddress& ins) {
@@ -1302,18 +1286,6 @@ void EbpfTransformer::operator()(const LoadMapAddress& ins) {
         return;
     }
     do_load_map_address(ins.dst, ins.mapfd, ins.offset);
-}
-
-void EbpfTransformer::assign_valid_ptr(const Reg& dst_reg, const bool maybe_null) {
-    using namespace dsl_syntax;
-    const RegPack& reg = reg_pack(dst_reg);
-    dom.state.values.havoc(reg.uvalue);
-    if (maybe_null) {
-        dom.state.values.add_constraint(0 <= reg.uvalue);
-    } else {
-        dom.state.values.add_constraint(0 < reg.uvalue);
-    }
-    dom.state.values.add_constraint(reg.uvalue <= ptr_max(context.runtime().max_packet_size));
 }
 
 // If nothing is known of the stack_numeric_size,
@@ -1364,30 +1336,15 @@ void EbpfTransformer::advance_stack_numeric_size(TypeToNumDomain& state, const R
 
 void EbpfTransformer::add(const Reg& dst_reg, const int64_t imm, const int finite_width) {
     const auto dst = reg_pack(dst_reg);
-    if (dom.state.is_in_group(dst_reg, TS_NUM)) {
-        dom.state.values->add_overflow(dst.svalue, dst.uvalue, imm, finite_width);
-    } else if (dom.state.may_have_type(dst_reg, T_NUM)) {
-        // The destination may also be a pointer (a {number, pointer} union). svalue describes
-        // only the numeric alternative while uvalue is shared by every alternative, so advance
-        // each on its own: add_overflow() would recompute uvalue from svalue and thereby drop
-        // the pointer's address from it.
-        dom.state.values->apply(ArithBinOp::ADD, dst.svalue, dst.svalue, imm, finite_width);
-        dom.state.values->apply(ArithBinOp::ADD, dst.uvalue, dst.uvalue, imm, finite_width);
-        dom.state.values->overflow_bounds(dst.svalue, dst.uvalue, finite_width);
-        // This path does not advance any pointer offset, so invalidate them rather than
-        // leaving a stale offset that a later bounds check would reason from.
-        dom.state.havoc_offsets(dst_reg);
-    } else {
-        // Advance the primary kind variable of every type the register may have. Each such
-        // variable is meaningful only while the register has its type, so advancing all of them
-        // is exact for every alternative and relates no variable to another type's.
-        for (const TypeEncoding type : dom.state.iterate_types(dst_reg)) {
-            if (const auto kind = primary_kind_variable_for_type(dst_reg, type)) {
-                dom.state.values->add(*kind, imm);
-            }
+    // Advance the value of a number and the offset of a pointer, for every type the register may have. Each of
+    // these variables is meaningful only while the register has its type, so advancing all of them is exact for
+    // every alternative and relates no variable to another type's.
+    for (const TypeEncoding type : dom.state.iterate_types(dst_reg)) {
+        if (type == T_NUM) {
+            dom.state.values->add_overflow(dst.svalue, dst.uvalue, imm, finite_width);
+        } else if (const auto kind = primary_kind_variable_for_type(dst_reg, type)) {
+            dom.state.values->add(*kind, imm);
         }
-        dom.state.values->apply_unsigned(ArithBinOp::ADD, dst.svalue, dst.uvalue, dst.uvalue, imm, finite_width);
-        dom.state.values.havoc(dst.svalue); // A pointer has no svalue.
     }
     if (dom.state.may_have_type(dst_reg, T_STACK)) {
         if (imm > 0) {
@@ -1577,9 +1534,9 @@ void EbpfTransformer::operator()(const Bin& bin) {
                                         state.values->apply(ArithBinOp::ADD, dst_offset.value(), dst.svalue,
                                                             primary_kind_variable_for_type(src_reg, src_type).value());
                                     }
-                                    state.values->apply_unsigned(ArithBinOp::ADD, dst.svalue, dst.uvalue, dst.uvalue,
-                                                                 src.uvalue, finite_width);
-                                    state.values.havoc(dst.svalue); // A pointer has no svalue.
+                                    // The register is no longer a number.
+                                    state.values.havoc(dst.svalue);
+                                    state.values.havoc(dst.uvalue);
                                     if (src_type == T_SHARED) {
                                         state.values.assign(dst.shared_region_size, src.shared_region_size);
                                         state.values.assign(dst.shared_access, src.shared_access);
@@ -1601,9 +1558,6 @@ void EbpfTransformer::operator()(const Bin& bin) {
                                             }
                                         }
                                     }
-                                    state.values->apply_unsigned(ArithBinOp::ADD, dst.svalue, dst.uvalue, dst.uvalue,
-                                                                 src.uvalue, finite_width);
-                                    state.values.havoc(dst.svalue); // A pointer has no svalue.
                                 } else if (dst_type == T_NUM && src_type == T_NUM) {
                                     state.values->apply_signed(ArithBinOp::ADD, dst.svalue, dst.uvalue, dst.svalue,
                                                                src.svalue, finite_width);
@@ -1646,27 +1600,13 @@ void EbpfTransformer::operator()(const Bin& bin) {
                 // We're not sure that lhs and rhs are the same type.
                 // Either they're different, or at least one is not a singleton.
                 if (dom.state.is_in_group(std::get<Reg>(bin.v), TS_NUM)) {
-                    if (dom.state.is_in_group(bin.dst, TS_NUM)) {
-                        dom.state.values->sub_overflow(dst.svalue, dst.uvalue, src.svalue, finite_width);
-                    } else if (dom.state.may_have_type(bin.dst, T_NUM)) {
-                        // {number, pointer} union: advance the number-only svalue and the shared
-                        // uvalue each on its own, and invalidate the pointer offsets, which are
-                        // not advanced, rather than leaving a stale offset (see add()).
-                        dom.state.values->apply(ArithBinOp::SUB, dst.svalue, dst.svalue, src.svalue, finite_width);
-                        dom.state.values->apply(ArithBinOp::SUB, dst.uvalue, dst.uvalue, src.uvalue, finite_width);
-                        dom.state.values->overflow_bounds(dst.svalue, dst.uvalue, finite_width);
-                        dom.state.havoc_offsets(bin.dst);
-                    } else {
-                        if (const auto kind = dom.state.primary_kind_variable_for_type(bin.dst)) {
+                    // As in add(): every type the register may have has a variable of its own to move.
+                    for (const TypeEncoding type : dom.state.iterate_types(bin.dst)) {
+                        if (type == T_NUM) {
+                            dom.state.values->sub_overflow(dst.svalue, dst.uvalue, src.svalue, finite_width);
+                        } else if (const auto kind = primary_kind_variable_for_type(bin.dst, type)) {
                             dom.state.values->sub(*kind, src.svalue);
-                        } else {
-                            // Non-singleton typeset: no single offset variable to update.
-                            // Invalidate all offsets rather than leaving them stale (see add()).
-                            dom.state.havoc_offsets(bin.dst);
                         }
-                        dom.state.values->apply_unsigned(ArithBinOp::SUB, dst.svalue, dst.uvalue, dst.uvalue,
-                                                         src.uvalue, finite_width);
-                        dom.state.values.havoc(dst.svalue); // A pointer has no svalue.
                     }
                     if (dom.state.may_have_type(bin.dst, T_STACK)) {
                         using namespace dsl_syntax;
