@@ -5,6 +5,7 @@ $usage=$false;
 $quiet=$false;
 $verbose=$false;
 $whatif=$false;
+$filesGiven=$false;
 [System.Collections.ArrayList]$userExcludeDirs=@();
 [System.Collections.ArrayList]$userIncludeExts=@();
 [System.Collections.ArrayList]$excludeDirs=@();
@@ -39,6 +40,16 @@ function log_whatif()
 
 ##==============================================================================
 ##
+## The items of an option such as --files="file1 file2"
+##
+##==============================================================================
+function get_list($option)
+{
+    return ($option -split "=", 2)[1] -split " " | Where-Object { $_ }
+}
+
+##==============================================================================
+##
 ## Process command-line options
 ##
 ## Note that in Powershell syntax, fallthrough does not work as such,
@@ -65,6 +76,7 @@ foreach ($opt in $args)
 
     { @("-s", "--staged") -contains $_ }
         {
+            $filesGiven=$true;
             $userFiles=@(git diff --cached --name-only --diff-filter=ACMR);
             break;
         }
@@ -82,17 +94,18 @@ foreach ($opt in $args)
         }
 
     "--exclude-dirs=*" {
-            $userExcludeDirs=($opt -split "=")[1];
+            $userExcludeDirs=@(get_list $opt);
             break;
         }
 
     "--include-exts=*" {
-            $userIncludeExts=($opt -split "=")[1];
+            $userIncludeExts=@(get_list $opt);
             break;
         }
 
     "--files=*" {
-            $userFiles=($opt -split "=")[1];
+            $filesGiven=$true;
+            $userFiles=@(get_list $opt);
             break;
         }
     default {
@@ -122,11 +135,14 @@ OPTIONS:
     -h, --help              Print this help message.
     -q, --quiet             Display only clang-format output and errors.
     -s, --staged            Only format files which are staged to be committed.
+                            If there are none, nothing is formatted.
     -v, --verbose           Display verbose output.
     -w, --whatif            Run the script without actually modifying the files
                             and display the diff of expected changes, if any.
     --exclude-dirs          Subdirectories to exclude. If unspecified, then
-                            ./external, ./packages and ./x64 are excluded.
+                            ./external, ./packages, ./x64, ./ebpf-samples and
+                            the build directories (./build, ./build-*,
+                            ./cmake-build-*) are excluded.
                             All subdirectories are relative to the current path.
     --include-exts          File extensions to include for formatting. If
                             unspecified, then *.h, *.hpp, *.c, *.cpp, *idl, and
@@ -163,7 +179,7 @@ To run only against a specified set of comma separated files in the current dire
 ##==============================================================================
 function get_find_args()
 {
-    $defaultExcludeDirs=@( ".git", "external", "packages", "x64" );
+    $defaultExcludeDirs=@( ".git", "external", "packages", "x64", "ebpf-samples", "build", "build-*", "cmake-build-*" );
     $defaultIncludeExts=@( "h", "hpp", "c", "cpp", "idl", "acf" )
 
     $findargs='get-childitem -Recurse -Name "*" -Path "." '
@@ -213,7 +229,9 @@ function get_find_args()
 
 function get_file_list()
 {
-    if ( !($userFiles) ) {
+    # Search only if no list was given. An empty list, such as that of --staged
+    # when nothing is staged, means no files and not all of them.
+    if ( !$filesGiven ) {
         $file_list = Invoke-Expression($findargs)
         if ( $file_list.count -eq 0 ) {
            Write-Host "No files were found to format!"
@@ -233,6 +251,9 @@ function get_file_list()
                     break;
                 }
             }
+        }
+        if ( $file_list.count -eq 0 -and !$quiet ) {
+            Write-Host "None of the given files is to be formatted."
         }
     }
     return $file_list
