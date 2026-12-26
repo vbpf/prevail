@@ -8,6 +8,7 @@
 #include "arith/dsl_syntax.hpp"
 #include "crab_utils/num_safety.hpp"
 #include "ebpf_verifier.hpp"
+#include "ir/unmarshal.hpp"
 
 using namespace prevail;
 
@@ -41,9 +42,8 @@ static std::vector<FailureSlice> get_failure_slices(const std::string& filename,
     if (context_is_memory) {
         treat_context_as_memory(raw_prog);
     }
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(raw_prog, options);
+    REQUIRE(inst_seq.has_value());
 
     Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
     const AnalysisContext context{std::move(prog), options};
@@ -231,9 +231,8 @@ TEST_CASE("print_failure_slices produces structured output", "[failure_slice][pr
     REQUIRE(raw_progs.size() == 1);
 
     RawProgram raw_prog = raw_progs.back();
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(raw_prog, options);
+    REQUIRE(inst_seq.has_value());
 
     Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
     const AnalysisContext context{std::move(prog), options};
@@ -268,9 +267,8 @@ TEST_CASE("passing program produces no failure slices", "[failure_slice][integra
     REQUIRE(raw_progs.size() == 1);
 
     RawProgram raw_prog = raw_progs.back();
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(raw_prog, options);
+    REQUIRE(inst_seq.has_value());
 
     Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
     const AnalysisContext context{std::move(prog), options};
@@ -304,9 +302,8 @@ TEST_CASE("assume guard registers become relevant in slice", "[failure_slice][in
     const auto& raw_progs = elf.get_programs("xdp");
     REQUIRE(raw_progs.size() == 1);
     RawProgram raw_prog = raw_progs.back();
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(raw_prog, options);
+    REQUIRE(inst_seq.has_value());
     const Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
 
     bool found_assume_in_slice = false;
@@ -366,9 +363,8 @@ TEST_CASE("print_failure_slices renders a section per independent failure", "[fa
 
     RawProgram raw_prog = raw_progs.back();
     treat_context_as_memory(raw_prog);
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(raw_prog, options);
+    REQUIRE(inst_seq.has_value());
 
     Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
     const AnalysisContext context{std::move(prog), options};

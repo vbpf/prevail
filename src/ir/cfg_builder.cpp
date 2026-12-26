@@ -15,6 +15,7 @@
 #include "ir/call_resolver.hpp"
 #include "ir/program.hpp"
 #include "ir/syntax.hpp"
+#include "ir/unmarshal.hpp"
 #include "platform.hpp"
 
 using std::optional;
@@ -1023,6 +1024,16 @@ Program Program::from_sequence(const InstructionSeq& inst_seq, const ProgramInfo
     pass_extract_assertions(builder, info, options);
 
     return std::move(builder.prog);
+}
+
+std::optional<Program> Program::from_raw(const RawProgram& raw_prog, std::vector<std::vector<std::string>>& notes,
+                                         const VerifierOptions& options) {
+    const auto inst_seq = unmarshal(raw_prog, notes, options);
+    if (!inst_seq) {
+        notes.push_back({inst_seq.error()});
+        return {};
+    }
+    return from_sequence(*inst_seq, raw_prog.info, options);
 }
 
 std::set<BasicBlock> BasicBlock::collect_basic_blocks(const Cfg& cfg, const bool simplify) {

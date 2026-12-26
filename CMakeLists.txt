@@ -410,6 +410,8 @@ install(DIRECTORY "${prevail_source_dir}/src/"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/prevail"
   FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h"
   PATTERN "test/*" EXCLUDE
+  # Needs C++23, unlike the interface of the library: see the comment in the header.
+  PATTERN "ir/unmarshal.hpp" EXCLUDE
 )
 
 # Install convenience header to top-level include/

@@ -215,7 +215,7 @@ static void check_unmarshal_succeed(const EbpfInst& ins, const ebpf_platform_t& 
     const ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
     const InstructionSeq parsed =
-        std::get<InstructionSeq>(unmarshal(RawProgram{"", "", 0, "", {ins, exit, exit}, info}, VerifierOptions{}));
+        unmarshal(RawProgram{"", "", 0, "", {ins, exit, exit}, info}, VerifierOptions{}).value();
     REQUIRE(parsed.size() == 3);
 }
 
@@ -224,8 +224,8 @@ static void check_unmarshal_succeed(EbpfInst inst1, EbpfInst inst2,
                                     const ebpf_platform_t& platform = g_ebpf_platform_linux) {
     const ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
-    const InstructionSeq parsed = std::get<InstructionSeq>(
-        unmarshal(RawProgram{"", "", 0, "", {inst1, inst2, exit, exit}, info}, VerifierOptions{}));
+    const InstructionSeq parsed =
+        unmarshal(RawProgram{"", "", 0, "", {inst1, inst2, exit, exit}, info}, VerifierOptions{}).value();
     REQUIRE(parsed.size() == 3);
 }
 
@@ -236,7 +236,7 @@ static void compare_unmarshal_marshal(const EbpfInst& ins, const EbpfInst& expec
     ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
     const InstructionSeq inst_seq =
-        std::get<InstructionSeq>(unmarshal(RawProgram{"", "", 0, "", {ins, exit, exit}, info}, VerifierOptions{}));
+        unmarshal(RawProgram{"", "", 0, "", {ins, exit, exit}, info}, VerifierOptions{}).value();
     REQUIRE(inst_seq.size() == 3);
     auto [_, single, _2] = inst_seq.front();
     (void)_;  // unused
@@ -253,8 +253,8 @@ static void compare_unmarshal_marshal(const EbpfInst& ins1, const EbpfInst& ins2
     ProgramInfo info{.platform = &g_ebpf_platform_linux,
                      .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
-    InstructionSeq parsed = std::get<InstructionSeq>(
-        unmarshal(RawProgram{"", "", 0, "", {ins1, ins2, exit, exit}, info}, VerifierOptions{}));
+    InstructionSeq parsed =
+        unmarshal(RawProgram{"", "", 0, "", {ins1, ins2, exit, exit}, info}, VerifierOptions{}).value();
     REQUIRE(parsed.size() == 3);
     auto [_, single, _2] = parsed.front();
     (void)_;  // unused
@@ -272,8 +272,8 @@ static void compare_unmarshal_marshal(const EbpfInst& ins1, const EbpfInst& ins2
     ProgramInfo info{.platform = &g_ebpf_platform_linux,
                      .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
-    const InstructionSeq inst_seq = std::get<InstructionSeq>(
-        unmarshal(RawProgram{"", "", 0, "", {ins1, ins2, exit, exit}, info}, VerifierOptions{}));
+    const InstructionSeq inst_seq =
+        unmarshal(RawProgram{"", "", 0, "", {ins1, ins2, exit, exit}, info}, VerifierOptions{}).value();
     REQUIRE(inst_seq.size() == 3);
     auto [_, single, _2] = inst_seq.front();
     (void)_;  // unused
@@ -292,7 +292,7 @@ static void compare_marshal_unmarshal(const Instruction& ins, bool double_cmd = 
                                       const ebpf_platform_t& platform = g_ebpf_platform_linux) {
     ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     const InstructionSeq inst_seq =
-        std::get<InstructionSeq>(unmarshal(RawProgram{"", "", 0, "", marshal(ins, 0), info}, VerifierOptions{}));
+        unmarshal(RawProgram{"", "", 0, "", marshal(ins, 0), info}, VerifierOptions{}).value();
     REQUIRE(inst_seq.size() == 1);
     auto [_, single, _2] = inst_seq.back();
     (void)_;  // unused
@@ -304,9 +304,8 @@ static void check_marshal_unmarshal_fail(const Instruction& ins, const std::stri
                                          const ebpf_platform_t& platform = g_ebpf_platform_linux) {
     const ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     auto result = unmarshal(RawProgram{"", "", 0, "", marshal(ins, 0), info}, VerifierOptions{});
-    auto* error_message = std::get_if<std::string>(&result);
-    REQUIRE(error_message != nullptr);
-    REQUIRE(*error_message == expected_error_message);
+    REQUIRE(!result.has_value());
+    REQUIRE(result.error() == expected_error_message);
 }
 
 static void check_unmarshal_fail(EbpfInst inst, const std::string& expected_error_message,
@@ -314,9 +313,8 @@ static void check_unmarshal_fail(EbpfInst inst, const std::string& expected_erro
     ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     std::vector insns = {inst};
     auto result = unmarshal(RawProgram{"", "", 0, "", insns, info}, VerifierOptions{});
-    auto* error_message = std::get_if<std::string>(&result);
-    REQUIRE(error_message != nullptr);
-    REQUIRE(*error_message == expected_error_message);
+    REQUIRE(!result.has_value());
+    REQUIRE(result.error() == expected_error_message);
 }
 
 static void check_unmarshal_fail_goto(EbpfInst inst, const std::string& expected_error_message,
@@ -325,9 +323,8 @@ static void check_unmarshal_fail_goto(EbpfInst inst, const std::string& expected
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
     std::vector insns{inst, exit, exit};
     auto result = unmarshal(RawProgram{"", "", 0, "", insns, info}, VerifierOptions{});
-    auto* error_message = std::get_if<std::string>(&result);
-    REQUIRE(error_message != nullptr);
-    REQUIRE(*error_message == expected_error_message);
+    REQUIRE(!result.has_value());
+    REQUIRE(result.error() == expected_error_message);
 }
 
 // Check that unmarshaling a 64-bit immediate instruction fails.
@@ -336,16 +333,14 @@ static void check_unmarshal_fail(EbpfInst inst1, EbpfInst inst2, const std::stri
     ProgramInfo info{.platform = &platform, .type = platform.get_program_type("unspec", "unspec")};
     std::vector insns{inst1, inst2};
     auto result = unmarshal(RawProgram{"", "", 0, "", insns, info}, VerifierOptions{});
-    auto* error_message = std::get_if<std::string>(&result);
-    REQUIRE(error_message != nullptr);
-    REQUIRE(*error_message == expected_error_message);
+    REQUIRE(!result.has_value());
+    REQUIRE(result.error() == expected_error_message);
 }
 
 static Call unmarshal_single_call(const EbpfInst& call_inst, const ProgramInfo& info) {
     constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
-    const auto parsed = unmarshal(RawProgram{"", "", 0, "", {call_inst, exit, exit}, info}, VerifierOptions{});
-    auto* inst_seq = std::get_if<InstructionSeq>(&parsed);
-    REQUIRE(inst_seq != nullptr);
+    const auto inst_seq = unmarshal(RawProgram{"", "", 0, "", {call_inst, exit, exit}, info}, VerifierOptions{});
+    REQUIRE(inst_seq.has_value());
     REQUIRE(inst_seq->size() == 3);
     auto* call = std::get_if<Call>(&std::get<1>((*inst_seq)[0]));
     REQUIRE(call != nullptr);
@@ -631,9 +626,8 @@ TEST_CASE("unmarshal ST sign-extends the immediate", "[disasm][marshal]") {
         const auto opcode = gsl::narrow<uint8_t>(INST_CLS_ST | INST_MODE_MEM | size);
         // *(uN*)(r10 - 8) = -1
         const EbpfInst store{.opcode = opcode, .dst = R10_STACK_POINTER, .src = 0, .offset = -8, .imm = -1};
-        const auto parsed = unmarshal(RawProgram{"", "", 0, "", {store, exit, exit}, info}, VerifierOptions{});
-        const auto* seq = std::get_if<InstructionSeq>(&parsed);
-        REQUIRE(seq != nullptr);
+        const auto seq = unmarshal(RawProgram{"", "", 0, "", {store, exit, exit}, info}, VerifierOptions{});
+        REQUIRE(seq.has_value());
         const auto* mem = std::get_if<Mem>(&std::get<1>((*seq)[0]));
         REQUIRE(mem != nullptr);
         const auto* imm = std::get_if<Imm>(&mem->value);
@@ -668,7 +662,7 @@ TEST_CASE("unmarshal keeps a shift pair whose second slot is a jump target", "[d
     // A helper call is not a jump: its imm is a helper id, not an offset.
     constexpr EbpfInst call_helper{.opcode = INST_OP_CALL, .imm = 1};
     const auto decode = [&](const std::vector<EbpfInst>& insts) {
-        return std::get<InstructionSeq>(unmarshal(RawProgram{"", "", 0, "", insts, info}, VerifierOptions{}));
+        return unmarshal(RawProgram{"", "", 0, "", insts, info}, VerifierOptions{}).value();
     };
 
     for (const auto rsh_op : {INST_ALU_OP_RSH, INST_ALU_OP_ARSH}) {
@@ -867,16 +861,46 @@ TEST_CASE("fail unmarshal empty program", "[disasm][marshal]") {
     const ProgramInfo info{.platform = &g_ebpf_platform_linux,
                            .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
     const RawProgram empty{"", "", 0, "", {}, info};
-    std::variant<InstructionSeq, std::string> result;
+    std::expected<InstructionSeq, std::string> result;
     REQUIRE_NOTHROW(result = unmarshal(empty, VerifierOptions{}));
-    const auto* error_message = std::get_if<std::string>(&result);
-    REQUIRE(error_message != nullptr);
-    REQUIRE(*error_message == "0: Zero length programs are not allowed\n");
+    REQUIRE(!result.has_value());
+    REQUIRE(result.error() == "0: Zero length programs are not allowed\n");
 
     // Invalid options are a fault of the caller, and still throw.
     VerifierOptions bad_options{};
     bad_options.runtime.subprogram_stack_size = 0;
     REQUIRE_THROWS_AS(unmarshal(empty, bad_options), std::invalid_argument);
+}
+
+// The interface for users of the library, who cannot include ir/unmarshal.hpp.
+TEST_CASE("a program can be built and printed from its bytecode", "[disasm][marshal]") {
+    const ProgramInfo info{.platform = &g_ebpf_platform_linux,
+                           .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
+    constexpr EbpfInst exit{.opcode = INST_OP_EXIT};
+    constexpr EbpfInst zero_r0{.opcode = INST_CLS_ALU64 | INST_SRC_IMM | INST_ALU_OP_MOV, .dst = 0, .imm = 0};
+    constexpr EbpfInst invalid{.opcode = 0xff};
+    std::vector<std::vector<std::string>> notes;
+    std::stringstream out;
+
+    SECTION("valid bytecode") {
+        const RawProgram raw_prog{"", "", 0, "", {zero_r0, exit}, info};
+        const std::optional<Program> program = Program::from_raw(raw_prog, notes, {});
+        REQUIRE(program.has_value());
+        const InstructionSeq inst_seq = unmarshal(raw_prog, {}).value();
+        CHECK(program->instruction_at(Label{0}) == std::get<Instruction>(inst_seq.at(0)));
+        CHECK(disassemble(raw_prog, {}, out));
+        CHECK_THAT(out.str(),
+                   Catch::Matchers::ContainsSubstring("r0 = 0") && Catch::Matchers::ContainsSubstring("exit"));
+    }
+    SECTION("invalid bytecode") {
+        const RawProgram raw_prog{"", "", 0, "", {zero_r0, invalid, exit}, info};
+        const std::string error = unmarshal(raw_prog, {}).error();
+        CHECK_FALSE(Program::from_raw(raw_prog, notes, {}).has_value());
+        REQUIRE_FALSE(notes.empty());
+        CHECK(notes.back() == std::vector{error});
+        CHECK_FALSE(disassemble(raw_prog, {}, out));
+        CHECK(out.str() == "unmarshaling error at " + error);
+    }
 }
 
 TEST_CASE("fail unmarshal bad instructions", "[disasm][marshal]") {
@@ -1128,8 +1152,8 @@ TEST_CASE("builtin calls that return their destination keep it a pointer", "[dis
         const auto& raw_progs = elf.get_programs(sectionname);                                         \
         REQUIRE(raw_progs.size() == 1);                                                                \
         const RawProgram& raw_prog = raw_progs.back();                                                 \
-        std::variant<InstructionSeq, std::string> prog_or_error = unmarshal(raw_prog, {});             \
-        REQUIRE(std::holds_alternative<std::string>(prog_or_error));                                   \
+        std::expected<InstructionSeq, std::string> prog_or_error = unmarshal(raw_prog, {});            \
+        REQUIRE(!prog_or_error.has_value());                                                           \
     }
 
 // Some intentional unmarshal failures
@@ -1144,9 +1168,9 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
+        REQUIRE(prog_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+            Program::from_sequence(prog_or_error.value(), info, {}),
             Catch::Matchers::ContainsSubstring("not implemented: kfunc prototype lookup failed for BTF id 1") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1155,8 +1179,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1000}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         REQUIRE(verify(prog, {}));
     }
 
@@ -1169,8 +1193,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                              EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1000}, exit},
                             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         REQUIRE(verify(prog, {}));
     }
 
@@ -1183,8 +1207,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .offset = 0, .imm = 1000}, exit},
             info};
         auto vmlinux_or_error = unmarshal(vmlinux_raw, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(vmlinux_or_error));
-        const Program vmlinux_prog = Program::from_sequence(std::get<InstructionSeq>(vmlinux_or_error), info, {});
+        REQUIRE(vmlinux_or_error.has_value());
+        const Program vmlinux_prog = Program::from_sequence(vmlinux_or_error.value(), info, {});
         const auto* vmlinux_call = std::get_if<Call>(&vmlinux_prog.instruction_at(Label{0}));
         REQUIRE(vmlinux_call != nullptr);
         REQUIRE(vmlinux_call->module == 0);
@@ -1198,8 +1222,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .offset = 1, .imm = 1000}, exit},
             info};
         auto module_or_error = unmarshal(module_raw, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(module_or_error));
-        const Program module_prog = Program::from_sequence(std::get<InstructionSeq>(module_or_error), info, {});
+        REQUIRE(module_or_error.has_value());
+        const Program module_prog = Program::from_sequence(module_or_error.value(), info, {});
         const auto* module_call = std::get_if<Call>(&module_prog.instruction_at(Label{0}));
         REQUIRE(module_call != nullptr);
         REQUIRE(module_call->module == 1);
@@ -1213,9 +1237,9 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .offset = 2, .imm = 1000}, exit},
             info};
         auto unknown_or_error = unmarshal(unknown_module_raw, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(unknown_or_error));
+        REQUIRE(unknown_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(unknown_or_error), info, {}),
+            Program::from_sequence(unknown_or_error.value(), info, {}),
             Catch::Matchers::ContainsSubstring("kfunc prototype lookup failed for BTF id 1000 in module 2") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1229,8 +1253,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                              EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 12}, exit},
                             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         REQUIRE(verify(prog, {}));
     }
 
@@ -1244,8 +1268,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                              EbpfInst{.opcode = mov64_imm, .dst = 0, .imm = 0}, exit},
                             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* call = std::get_if<Call>(&prog.instruction_at(Label{0}));
         REQUIRE(call != nullptr);
         REQUIRE(resolve(*call, info).contract.is_map_lookup);
@@ -1256,8 +1280,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1002}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* call = std::get_if<Call>(&prog.instruction_at(Label{0}));
         REQUIRE(call != nullptr);
         REQUIRE(resolve(*call, info).name == "kfunc_test_acquire_flag");
@@ -1267,8 +1291,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1008}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), info, {}),
                             Catch::Matchers::ContainsSubstring("not implemented: kfunc has unsupported flags") &&
                                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1283,8 +1307,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                              EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1010}, exit},
                             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), info, {}),
                             Catch::Matchers::ContainsSubstring("not implemented: kfunc has unsupported flags") &&
                                 Catch::Matchers::ContainsSubstring("bpf_cpumask_release") &&
                                 Catch::Matchers::ContainsSubstring("(at 1)"));
@@ -1294,8 +1318,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1009}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* call = std::get_if<Call>(&prog.instruction_at(Label{0}));
         REQUIRE(call != nullptr);
         const ResolvedCall resolved = resolve(*call, info);
@@ -1309,9 +1333,9 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1003}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
+        REQUIRE(prog_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+            Program::from_sequence(prog_or_error.value(), info, {}),
             Catch::Matchers::ContainsSubstring("not implemented: kfunc is unavailable for program type") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
 
@@ -1320,8 +1344,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             "",      "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1003}, exit},
             xdp_info};
         auto xdp_prog_or_error = unmarshal(xdp_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(xdp_prog_or_error));
-        const Program xdp_prog = Program::from_sequence(std::get<InstructionSeq>(xdp_prog_or_error), xdp_info, {});
+        REQUIRE(xdp_prog_or_error.has_value());
+        const Program xdp_prog = Program::from_sequence(xdp_prog_or_error.value(), xdp_info, {});
         REQUIRE(verify(xdp_prog, {}));
     }
 
@@ -1329,9 +1353,9 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1004}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
+        REQUIRE(prog_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+            Program::from_sequence(prog_or_error.value(), info, {}),
             Catch::Matchers::ContainsSubstring("not implemented: kfunc requires privileged program type") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
 
@@ -1343,9 +1367,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             "",         "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1004}, exit},
             kprobe_info};
         auto kprobe_prog_or_error = unmarshal(kprobe_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(kprobe_prog_or_error));
-        const Program kprobe_prog =
-            Program::from_sequence(std::get<InstructionSeq>(kprobe_prog_or_error), kprobe_info, {});
+        REQUIRE(kprobe_prog_or_error.has_value());
+        const Program kprobe_prog = Program::from_sequence(kprobe_prog_or_error.value(), kprobe_info, {});
         REQUIRE(verify(kprobe_prog, {}));
     }
 
@@ -1355,8 +1378,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         RawProgram good_raw_prog{
             "", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1001}, exit}, info};
         auto good_prog_or_error = unmarshal(good_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(good_prog_or_error));
-        const Program good_prog = Program::from_sequence(std::get<InstructionSeq>(good_prog_or_error), info, {});
+        REQUIRE(good_prog_or_error.has_value());
+        const Program good_prog = Program::from_sequence(good_prog_or_error.value(), info, {});
         REQUIRE(verify(good_prog, {}));
 
         RawProgram bad_raw_prog{"",
@@ -1367,8 +1390,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                  EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1001}, exit},
                                 info};
         auto bad_prog_or_error = unmarshal(bad_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(bad_prog_or_error));
-        const Program bad_prog = Program::from_sequence(std::get<InstructionSeq>(bad_prog_or_error), info, {});
+        REQUIRE(bad_prog_or_error.has_value());
+        const Program bad_prog = Program::from_sequence(bad_prog_or_error.value(), info, {});
         REQUIRE_FALSE(verify(bad_prog, {}));
     }
 
@@ -1384,8 +1407,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                   EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1006}, exit},
                                  info};
         auto good_prog_or_error = unmarshal(good_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(good_prog_or_error));
-        const Program good_prog = Program::from_sequence(std::get<InstructionSeq>(good_prog_or_error), info, {});
+        REQUIRE(good_prog_or_error.has_value());
+        const Program good_prog = Program::from_sequence(good_prog_or_error.value(), info, {});
         REQUIRE(verify(good_prog, {}));
 
         RawProgram bad_size_raw_prog{"",
@@ -1397,9 +1420,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                       EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1006}, exit},
                                      info};
         auto bad_size_prog_or_error = unmarshal(bad_size_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(bad_size_prog_or_error));
-        const Program bad_size_prog =
-            Program::from_sequence(std::get<InstructionSeq>(bad_size_prog_or_error), info, {});
+        REQUIRE(bad_size_prog_or_error.has_value());
+        const Program bad_size_prog = Program::from_sequence(bad_size_prog_or_error.value(), info, {});
         REQUIRE_FALSE(verify(bad_size_prog, {}));
 
         RawProgram bad_nullability_raw_prog{
@@ -1411,9 +1433,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
              EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1006}, exit},
             info};
         auto bad_nullability_prog_or_error = unmarshal(bad_nullability_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(bad_nullability_prog_or_error));
-        const Program bad_nullability_prog =
-            Program::from_sequence(std::get<InstructionSeq>(bad_nullability_prog_or_error), info, {});
+        REQUIRE(bad_nullability_prog_or_error.has_value());
+        const Program bad_nullability_prog = Program::from_sequence(bad_nullability_prog_or_error.value(), info, {});
         REQUIRE_FALSE(verify(bad_nullability_prog, {}));
     }
 
@@ -1432,8 +1453,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                   EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1007}, exit},
                                  info};
         auto good_prog_or_error = unmarshal(good_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(good_prog_or_error));
-        const Program good_prog = Program::from_sequence(std::get<InstructionSeq>(good_prog_or_error), info, {});
+        REQUIRE(good_prog_or_error.has_value());
+        const Program good_prog = Program::from_sequence(good_prog_or_error.value(), info, {});
         REQUIRE(verify(good_prog, {}));
 
         RawProgram bad_nullability_raw_prog{
@@ -1445,9 +1466,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
              EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1007}, exit},
             info};
         auto bad_nullability_prog_or_error = unmarshal(bad_nullability_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(bad_nullability_prog_or_error));
-        const Program bad_nullability_prog =
-            Program::from_sequence(std::get<InstructionSeq>(bad_nullability_prog_or_error), info, {});
+        REQUIRE(bad_nullability_prog_or_error.has_value());
+        const Program bad_nullability_prog = Program::from_sequence(bad_nullability_prog_or_error.value(), info, {});
         REQUIRE_FALSE(verify(bad_nullability_prog, {}));
 
         RawProgram bad_size_raw_prog{"",
@@ -1460,9 +1480,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                       EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_BTF_HELPER, .imm = 1007}, exit},
                                      info};
         auto bad_size_prog_or_error = unmarshal(bad_size_raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(bad_size_prog_or_error));
-        const Program bad_size_prog =
-            Program::from_sequence(std::get<InstructionSeq>(bad_size_prog_or_error), info, {});
+        REQUIRE(bad_size_prog_or_error.has_value());
+        const Program bad_size_prog = Program::from_sequence(bad_size_prog_or_error.value(), info, {});
         REQUIRE_FALSE(verify(bad_size_prog, {}));
     }
 
@@ -1471,8 +1490,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             "",  "", 0, "", {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1, .src = 3, .imm = 7}, EbpfInst{}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), info, {}),
                             Catch::Matchers::ContainsSubstring("not implemented: lddw variable_addr pseudo") &&
                                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1482,8 +1501,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             "",  "", 0, "", {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 2, .src = 4, .imm = 1}, EbpfInst{}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* pseudo = std::get_if<LoadPseudo>(&prog.instruction_at(Label{0}));
         REQUIRE(pseudo != nullptr);
         REQUIRE(pseudo->dst == Reg{2});
@@ -1500,8 +1519,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 3, .src = 0, .imm = 1}, EbpfInst{.imm = 2}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* bin = std::get_if<Bin>(&prog.instruction_at(Label{0}));
         REQUIRE(bin != nullptr);
         REQUIRE(bin->op == Bin::Op::MOV);
@@ -1522,8 +1541,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 3, .src = 0, .imm = -1}, EbpfInst{.imm = 0}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* bin = std::get_if<Bin>(&prog.instruction_at(Label{0}));
         REQUIRE(bin != nullptr);
         REQUIRE(bin->op == Bin::Op::MOV);
@@ -1544,8 +1563,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 2, .src = INST_LD_MODE_CODE_ADDR, .imm = 1}, EbpfInst{}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* pseudo = std::get_if<LoadPseudo>(&prog.instruction_at(Label{0}));
         REQUIRE(pseudo != nullptr);
         REQUIRE(pseudo->addr.kind == PseudoAddress::Kind::CODE_ADDR);
@@ -1571,8 +1590,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                  EbpfInst{.opcode = INST_CLS_ALU64 | INST_ALU_OP_MOV | INST_SRC_IMM, .dst = 0, .imm = 0}, exit},
                 map_info};
             auto prog_or_error = unmarshal(raw_prog, {});
-            REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-            return verify(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), map_info, {}), {});
+            REQUIRE(prog_or_error.has_value());
+            return verify(Program::from_sequence(prog_or_error.value(), map_info, {}), {});
         };
         // The slots of PROG_ARRAY (3), ARRAY_OF_MAPS (12) and HASH_OF_MAPS (13) hold programs or maps that a
         // lookup is modelled to return; ARRAY (2) holds plain data.
@@ -1606,8 +1625,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                  exit, EbpfInst{.opcode = mov64_imm, .dst = 0, .imm = 0}, exit},
                 helper_info};
             auto prog_or_error = unmarshal(raw_prog, {});
-            REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-            const auto& seq = std::get<InstructionSeq>(prog_or_error);
+            REQUIRE(prog_or_error.has_value());
+            const auto& seq = prog_or_error.value();
             const auto* call = std::get_if<Call>(&std::get<1>(seq.at(4)));
             REQUIRE(call != nullptr);
             REQUIRE_FALSE(resolve(*call, helper_info).is_supported);
@@ -1629,14 +1648,14 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
              EbpfInst{.opcode = mov64_imm, .dst = 0, .imm = 0}, exit, EbpfInst{.opcode = mov64_imm, .dst = 0, .imm = 0},
              exit},
             info};
-        REQUIRE(std::holds_alternative<InstructionSeq>(unmarshal(good_raw_prog, {})));
+        REQUIRE(unmarshal(good_raw_prog, {}).has_value());
 
         // Offsets that name no instruction are rejected while decoding: the second slot of the lddw itself,
         // and the first slot past the end of the program.
         for (const int32_t bad_imm : {0, 5}) {
             RawProgram bad_raw_prog = good_raw_prog;
             bad_raw_prog.prog[0].imm = bad_imm;
-            REQUIRE(std::holds_alternative<std::string>(unmarshal(bad_raw_prog, {})));
+            REQUIRE(!unmarshal(bad_raw_prog, {}).has_value());
         }
     }
 
@@ -1655,8 +1674,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
              EbpfInst{.opcode = mov64_imm, .dst = 0, .imm = 0}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        const Program prog = Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {});
+        REQUIRE(prog_or_error.has_value());
+        const Program prog = Program::from_sequence(prog_or_error.value(), info, {});
         const auto* pseudo = std::get_if<LoadPseudo>(&prog.instruction_at(Label{3}));
         REQUIRE(pseudo != nullptr);
         REQUIRE(pseudo->addr.imm == 8);
@@ -1664,15 +1683,15 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
 
         // Slot 12 of a 10-slot program.
         raw_prog.prog[3].imm = 8;
-        REQUIRE(std::holds_alternative<std::string>(unmarshal(raw_prog, {})));
+        REQUIRE(!unmarshal(raw_prog, {}).has_value());
     }
 
     SECTION("helper id not usable on platform") {
         RawProgram raw_prog{"", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .imm = 0x7fff}, exit}, info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
+        REQUIRE(prog_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+            Program::from_sequence(prog_or_error.value(), info, {}),
             Catch::Matchers::ContainsSubstring("rejected: helper function is unavailable on this platform") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1685,9 +1704,9 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                                    .type = g_ebpf_platform_linux.get_program_type("xdp", "")};
         RawProgram raw_prog{"", "", 0, "", {EbpfInst{.opcode = INST_OP_CALL, .imm = 46}, exit}, xdp_info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
+        REQUIRE(prog_or_error.has_value());
         REQUIRE_THROWS_WITH(
-            Program::from_sequence(std::get<InstructionSeq>(prog_or_error), xdp_info, {}),
+            Program::from_sequence(prog_or_error.value(), xdp_info, {}),
             Catch::Matchers::ContainsSubstring("rejected: helper function is unavailable on this platform") &&
                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1706,8 +1725,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                              exit},
                             pinfo};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), pinfo, {}),
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), pinfo, {}),
                             Catch::Matchers::ContainsSubstring("rejected: requires conformance group base64") &&
                                 Catch::Matchers::ContainsSubstring("(at 0)"));
     }
@@ -1728,8 +1747,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                  exit},
                 pinfo};
             auto prog_or_error = unmarshal(raw_prog, {});
-            REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-            REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), pinfo, {}),
+            REQUIRE(prog_or_error.has_value());
+            REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), pinfo, {}),
                                 Catch::Matchers::ContainsSubstring("rejected: requires conformance group base64") &&
                                     Catch::Matchers::ContainsSubstring("(at 0)"));
         }
@@ -1740,8 +1759,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
             "",  "", 0, "", {EbpfInst{.opcode = INST_OP_CALLX, .dst = 0, .src = INST_CALL_BTF_HELPER, .imm = 1}, exit},
             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<std::string>(prog_or_error));
-        REQUIRE_THAT(std::get<std::string>(prog_or_error), Catch::Matchers::ContainsSubstring("bad instruction"));
+        REQUIRE(!prog_or_error.has_value());
+        REQUIRE_THAT(prog_or_error.error(), Catch::Matchers::ContainsSubstring("bad instruction"));
     }
 
     SECTION("tail call chain depth above 33 is rejected") {
@@ -1752,8 +1771,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         insts.push_back(exit);
         RawProgram raw_prog{"", "", 0, "", std::move(insts), info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}),
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), info, {}),
                             Catch::Matchers::ContainsSubstring("tail call chain depth exceeds 33") &&
                                 Catch::Matchers::ContainsSubstring("(at"));
     }
@@ -1766,8 +1785,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         insts.push_back(exit);
         RawProgram raw_prog{"", "", 0, "", std::move(insts), info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_NOTHROW(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}));
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_NOTHROW(Program::from_sequence(prog_or_error.value(), info, {}));
     }
 
     SECTION("tail call cycle does not inflate chain depth") {
@@ -1782,8 +1801,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
                             },
                             info};
         auto prog_or_error = unmarshal(raw_prog, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        REQUIRE_NOTHROW(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), info, {}));
+        REQUIRE(prog_or_error.has_value());
+        REQUIRE_NOTHROW(Program::from_sequence(prog_or_error.value(), info, {}));
     }
 
     // `depth` nested do-while loops: all the heads, then the back edges from the innermost loop outwards.
@@ -1797,8 +1816,8 @@ TEST_CASE("instruction feature handling after unmarshal", "[unmarshal]") {
         }
         insts.push_back(exit);
         auto prog_or_error = unmarshal(RawProgram{"", "", 0, "", std::move(insts), info}, {});
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-        return std::get<InstructionSeq>(prog_or_error);
+        REQUIRE(prog_or_error.has_value());
+        return prog_or_error.value();
     };
 
     SECTION("loop nesting depth above 32 is rejected") {
@@ -1836,8 +1855,8 @@ TEST_CASE("unmarshal line info that starts after the first instruction", "[unmar
     options.verbosity_opts.print_line_info = true;
 
     const auto prog_or_error = unmarshal(RawProgram{"", "", 0, "", {mov64_imm, exit}, info}, options);
-    REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));
-    const auto& parsed = std::get<InstructionSeq>(prog_or_error);
+    REQUIRE(prog_or_error.has_value());
+    const auto& parsed = prog_or_error.value();
     REQUIRE(parsed.size() == 2);
     REQUIRE_FALSE(std::get<2>(parsed[0]).has_value());
     REQUIRE(std::get<2>(parsed[1]).has_value());
@@ -1852,9 +1871,9 @@ TEST_CASE("unmarshal line info that starts after the first instruction", "[unmar
         const auto& raw_progs = elf.get_programs(sectionname);                                                  \
         REQUIRE(raw_progs.size() == 1);                                                                         \
         RawProgram raw_prog = raw_progs.back();                                                                 \
-        std::variant<InstructionSeq, std::string> prog_or_error = unmarshal(raw_prog, {});                      \
-        REQUIRE(std::holds_alternative<InstructionSeq>(prog_or_error));                                         \
-        REQUIRE_THROWS_WITH(Program::from_sequence(std::get<InstructionSeq>(prog_or_error), raw_prog.info, {}), \
+        std::expected<InstructionSeq, std::string> prog_or_error = unmarshal(raw_prog, {});                     \
+        REQUIRE(prog_or_error.has_value());                                                                     \
+        REQUIRE_THROWS_WITH(Program::from_sequence(prog_or_error.value(), raw_prog.info, {}),                   \
                             Catch::Matchers::ContainsSubstring("rejected: requires conformance group packet")); \
     }
 

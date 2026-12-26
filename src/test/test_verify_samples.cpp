@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "ebpf_verifier.hpp"
+#include "ir/unmarshal.hpp"
 #include "test_verify.hpp"
 
 using namespace prevail;
@@ -231,16 +232,14 @@ void run_entry(const std::string& project, const SampleEntry& entry) {
         }
 
         if (entry.expected_pass) {
-            const auto prog_or_error = unmarshal(raw_prog, options);
-            const auto* inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
+            const auto inst_seq = unmarshal(raw_prog, options);
             REQUIRE(inst_seq);
             const Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
             REQUIRE(verify(prog, options) == true);
         } else {
             bool rejected = false;
             try {
-                const auto prog_or_error = unmarshal(raw_prog, options);
-                const auto* inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
+                const auto inst_seq = unmarshal(raw_prog, options);
                 if (!inst_seq) {
                     rejected = true;
                 } else {

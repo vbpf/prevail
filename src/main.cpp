@@ -6,6 +6,7 @@
 
 #include "ebpf_verifier.hpp"
 #include "io/elf_loader.hpp"
+#include "ir/unmarshal.hpp"
 
 // Avoid affecting other headers by macros.
 #include <CLI11/CLI11.hpp>
@@ -240,13 +241,13 @@ int main(int argc, char** argv) {
     RawProgram& raw_prog = raw_progs.back();
 
     // Convert the raw program section to a set of instructions.
-    std::variant<InstructionSeq, std::string> prog_or_error = unmarshal(raw_prog, ebpf_verifier_options);
-    if (auto prog = std::get_if<string>(&prog_or_error)) {
-        std::cout << "unmarshaling error at " << *prog << "\n";
+    const std::expected<InstructionSeq, std::string> unmarshalled = unmarshal(raw_prog, ebpf_verifier_options);
+    if (!unmarshalled) {
+        std::cout << "unmarshaling error at " << unmarshalled.error() << "\n";
         return 1;
     }
 
-    auto& inst_seq = std::get<InstructionSeq>(prog_or_error);
+    const InstructionSeq& inst_seq = *unmarshalled;
     if (!asmfile.empty()) {
         std::ofstream out{asmfile};
         print(inst_seq, out, {});
