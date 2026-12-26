@@ -104,6 +104,16 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_INLINED_CALLS_LIMIT));
 
+    app.add_option("--max-widening-iterations", ebpf_verifier_options.runtime.max_widening_iterations,
+                   "Maximum number of widening passes over one loop (default: 32)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_WIDENING_ITERATIONS_LIMIT));
+
+    app.add_option("--max-narrowing-iterations", ebpf_verifier_options.runtime.max_narrowing_iterations,
+                   "Maximum number of narrowing passes over one loop (default: 32)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_NARROWING_ITERATIONS_LIMIT));
+
     app.add_option("--max-packet-size", ebpf_verifier_options.runtime.max_packet_size,
                    "Maximum packet offset in a pointer comparison (default: 65535)")
         ->group("Features")
