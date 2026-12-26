@@ -13,6 +13,7 @@
   - `prevail`: command-line verifier for eBPF object files.
   - `tests`: Catch2-based regression suite.
   - `run_yaml`: YAML test case runner.
+  - `soundness_fuzzer`: compares the analysis with random concrete runs (`docs/soundness-fuzzing.md`).
 - **Third-party code:** resides under `external/` and is treated as vendored dependencies. Do not edit these unless explicitly asked.
 
 ## Repository map

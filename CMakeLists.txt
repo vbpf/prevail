@@ -341,16 +341,24 @@ if (prevail_ENABLE_TESTS)
 
   target_link_libraries(run_yaml PRIVATE prevail ebpf_yaml_lib)
 
+  # Random instructions on concrete and abstract states side by side: docs/soundness-fuzzing.md
+  add_executable(soundness_fuzzer
+    "${prevail_source_dir}/src/test/fuzz/concrete_machine.cpp"
+    "${prevail_source_dir}/src/test/fuzz/containment.cpp"
+    "${prevail_source_dir}/src/test/fuzz/soundness_fuzzer.cpp"
+  )
+  target_link_libraries(soundness_fuzzer PRIVATE prevail ebpf_yaml_lib)
+
   target_link_libraries(tests PRIVATE prevail ebpf_yaml_lib bpf_conformance_core Catch2::Catch2WithMain Threads::Threads yaml-cpp::yaml-cpp)
 
   if (CMAKE_CONFIGURATION_TYPES)
-    set_target_properties(tests run_yaml PROPERTIES
+    set_target_properties(tests run_yaml soundness_fuzzer PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY_DEBUG "${prevail_binary_dir}"
       RUNTIME_OUTPUT_DIRECTORY_RELEASE "${prevail_binary_dir}"
       RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${prevail_binary_dir}"
     )
   else ()
-    set_target_properties(tests run_yaml PROPERTIES
+    set_target_properties(tests run_yaml soundness_fuzzer PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY ${prevail_binary_dir})
   endif ()
 
@@ -389,6 +397,8 @@ if (prevail_ENABLE_TESTS)
   # Everything that is not part of the sharded sample corpus (unit tests, YAML
   # suites, the inventory-coverage guard) runs in one process.
   add_test(NAME "unit" COMMAND tests "~[samples]" WORKING_DIRECTORY "${prevail_source_dir}")
+  # A fixed range of seeds, so that the result depends on nothing but the code.
+  add_test(NAME "soundness-fuzzing" COMMAND soundness_fuzzer --seed 1 --count 1000)
 endif ()
 
 # Installation
