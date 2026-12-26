@@ -113,6 +113,7 @@ analysis, one at a time. The last column is the number of the first seed that fo
 | Assigning an unknown number to a register does not forget what was known of it | 23 |
 | A 32-bit operation on a pointer leaves a pointer | 2 |
 | An addition moves a pointer only if the register can be nothing else | 2 |
+| An addition to a stack pointer moves the top of its frame as well | 2 |
 | A comparison with a number is applied to every run, though the register holds a pointer in some of them | 16 |
 | A signed comparison is taken to be true of the unsigned values as well | 256 |
 | A meet keeps the relations of a field that has a meaning in only some of the runs | 365 |

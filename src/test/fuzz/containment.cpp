@@ -29,6 +29,10 @@ static std::optional<Number> field_of(const ConcreteState& state, const Concrete
     // The machine has no map that is read-only or write-only.
     case DataKind::shared_accesses: return value.type == T_SHARED ? std::optional<Number>{0} : std::nullopt;
     case DataKind::stack_offsets: return value.type == T_STACK ? std::optional<Number>{value.position()} : std::nullopt;
+    // The machine has one frame, that of the program, and r10 is always at its top.
+    case DataKind::stack_frame_tops:
+        return value.type == T_STACK ? std::optional<Number>{state.registers.at(R10_STACK_POINTER).position()}
+                                     : std::nullopt;
     case DataKind::stack_numeric_sizes:
         return value.type == T_STACK ? std::optional<Number>{state.numeric_bytes_from(value.position())} : std::nullopt;
     // Were a field of a pointer left out of the states that describe() makes, the checks would refuse most accesses,
