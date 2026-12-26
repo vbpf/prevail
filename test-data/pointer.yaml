@@ -357,7 +357,7 @@ post:
   - r3.stack_offset=3968
   - r3.shared_offset=32
   - r3.shared_region_size=56
-  - r3.stack_numeric_size=1
+  - r3.stack_numeric_size=24
   - r8.type=r3.type
   - r8.stack_offset=3936
   - r8.stack_numeric_size=56

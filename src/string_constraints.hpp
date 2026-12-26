@@ -11,6 +11,7 @@
 #include "arith/linear_constraint.hpp"
 #include "arith/variable.hpp"
 #include "crab/interval.hpp"
+#include "crab/location.hpp"
 #include "crab/type_encoding.hpp"
 #include "crab_utils/debug.hpp"
 
@@ -66,14 +67,14 @@ struct StringInvariant {
 };
 
 struct TypeSetRestriction {
-    Variable var;
+    Location location;
     TypeSet types;
 };
 
-/// Parsed type equality: v1.type == v2.type.
+/// Parsed type equality: a.type == b.type.
 struct TypeEquality {
-    Variable v1;
-    Variable v2;
+    Location a;
+    Location b;
 };
 
 /// All constraint kinds produced by parsing a `StringInvariant`. Consumed as a

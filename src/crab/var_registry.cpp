@@ -1,91 +1,103 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: MIT
 /*
- * Factories for variable names.
+ * Factories for locations, variables and their names.
  */
 
-#include <array>
-#include <optional>
-#include <sstream>
-#include <string>
-#include <string_view>
+#include <ostream>
 
 #include "arith/variable.hpp"
 #include "cfg/label.hpp"
+#include "config.hpp"
+#include "crab/location.hpp"
 #include "crab/var_registry.hpp"
+#include "crab_utils/debug.hpp"
 
 namespace prevail {
 
-namespace {
+// ============================================================================
+// Location
+// ============================================================================
 
-// The layout of an id.
-//
-//   bits 62..63   what the id is:
-//                   0  a kind of a register      index: the number of the register
-//                   1  a global variable         index: its place in global_names
-//                   2  a kind of a stack cell    index: the offset of the cell
-//                   3  a variable known by name  the other bits: its index in VariableRegistry::names
-//   bits 24..55   the index
-//   bits  8..23   the size of the cell, in bytes
-//   bits  0..7    the kind
-//
-// The first three are descriptions, and a description has one id. They are packed so that their ids are ordered as
-// the variables are (VariableRegistry::precedes): by what the variable is of, then its index, its size, its kind.
-enum class Group : uint64_t { reg, global, cell, named };
-
-constexpr int group_shift = 62;
-constexpr int index_shift = 24;
-constexpr int size_shift = 8;
-// What fits. A register or a cell beyond these is known by name instead.
-constexpr uint64_t max_index = 0xffff'ffff;
-constexpr uint64_t max_size = 0xffff;
-constexpr uint64_t kind_mask = 0xff;
-static_assert(static_cast<uint64_t>(KIND_MAX) <= kind_mask);
-
-constexpr uint64_t pack(const Group group, const uint64_t index, const uint64_t size = 0, const uint64_t kind = 0) {
-    return static_cast<uint64_t>(group) << group_shift | index << index_shift | size << size_shift | kind;
-}
-
-constexpr uint64_t pack(const Group group, const uint64_t index, const uint64_t size, const DataKind kind) {
-    return pack(group, index, size, static_cast<uint64_t>(kind));
-}
-
-constexpr Group group_of(const uint64_t id) { return static_cast<Group>(id >> group_shift); }
-constexpr uint64_t index_of(const uint64_t id) { return id >> index_shift & max_index; }
-constexpr uint64_t size_of(const uint64_t id) { return id >> size_shift & max_size; }
-constexpr DataKind packed_kind_of(const uint64_t id) { return static_cast<DataKind>(id & kind_mask); }
-
-// The variables that describe neither a register nor a stack cell, in their order.
-constexpr std::array<std::string_view, 3> global_names{"meta_offset", "packet_size", "data_meta_offset"};
-constexpr uint64_t meta_offset_id = pack(Group::global, 0);
-constexpr uint64_t packet_size_id = pack(Group::global, 1);
-constexpr uint64_t data_meta_offset_id = pack(Group::global, 2);
-
-std::optional<DataKind> kind_named(const std::string_view text) {
-    for (int kind = static_cast<int>(KIND_MIN); kind <= static_cast<int>(KIND_MAX); kind++) {
-        if (name_of(static_cast<DataKind>(kind)) == text) {
-            return static_cast<DataKind>(kind);
-        }
+Location Location::cell(const uint64_t offset, const uint64_t size) {
+    // No stack is as large as this. Truncating would make two cells one, so refuse instead.
+    constexpr uint64_t limit = uint64_t{1} << CELL_SIZE_BITS;
+    static_assert(2 * CELL_SIZE_BITS <= PLACE_BITS);
+    static_assert(static_cast<uint64_t>(RuntimeConfig::MAX_SUBPROGRAM_STACK_SIZE) *
+                      RuntimeConfig::MAX_CALL_STACK_FRAMES_LIMIT <
+                  limit);
+    if (offset >= limit || size >= limit) {
+        CRAB_ERROR("Stack cell at offset ", offset, " of size ", size, " is out of range");
     }
-    return {};
+    return Location{Space::cell, offset << CELL_SIZE_BITS | size};
 }
 
-std::string reg_name(const DataKind kind, const std::string& reg) { return "r" + reg + "." + name_of(kind); }
-
-std::string cell_name(const DataKind kind, const Number& o, const Number& size) {
-    std::stringstream os;
-    os << "s" << "[" << o;
-    if (size != 1) {
-        os << "..." << o + size - 1;
+std::optional<Location> Location::of(const Variable v) {
+    Location res{Reg{0}};
+    res.code_ = v._id >> FIELD_BITS;
+    if (res.space() == Space::quantity || res.space() == Space::loop_counter) {
+        return {};
     }
-    os << "]." << name_of(kind);
-    return os.str();
+    return res;
 }
 
-} // namespace
+std::optional<DataKind> Location::kind_of(const Variable v) {
+    if (!of(v)) {
+        return {};
+    }
+    return static_cast<DataKind>(v._id & ((uint64_t{1} << FIELD_BITS) - 1));
+}
 
-Variable VariableRegistry::intern(const std::string& name) const {
-    static_assert(Variable::named == pack(Group::named, 0));
+std::string to_string(const Location& location) { return variable_registry.name(location); }
+
+std::ostream& operator<<(std::ostream& os, const Location& location) { return os << to_string(location); }
+
+std::string type_name(const Location& location) { return to_string(location) + ".type"; }
+
+// ============================================================================
+// Variables
+// ============================================================================
+
+RegPack reg_pack(const Location& location) {
+    return {
+        .svalue = location[DataKind::svalues],
+        .uvalue = location[DataKind::uvalues],
+        .ctx_offset = location[DataKind::ctx_offsets],
+        .map_fd = location[DataKind::map_fds],
+        .map_fd_programs = location[DataKind::map_fd_programs],
+        .packet_offset = location[DataKind::packet_offsets],
+        .shared_offset = location[DataKind::shared_offsets],
+        .stack_offset = location[DataKind::stack_offsets],
+        .shared_region_size = location[DataKind::shared_region_sizes],
+        .shared_access = location[DataKind::shared_accesses],
+        .stack_numeric_size = location[DataKind::stack_numeric_sizes],
+        .socket_offset = location[DataKind::socket_offsets],
+        .btf_id_offset = location[DataKind::btf_id_offsets],
+        .alloc_mem_offset = location[DataKind::alloc_mem_offsets],
+        .alloc_mem_size = location[DataKind::alloc_mem_sizes],
+        .func_offset = location[DataKind::func_offsets],
+    };
+}
+
+bool is_min_only(const Variable v) {
+    const auto kind = Location::kind_of(v);
+    return kind == DataKind::stack_numeric_sizes || kind == DataKind::shared_region_sizes ||
+           v == variable_registry.packet_size();
+}
+
+bool is_unsigned(const Variable v) { return Location::kind_of(v) == DataKind::uvalues; }
+
+bool is_shared_access(const Variable v) { return Location::kind_of(v) == DataKind::shared_accesses; }
+
+std::ostream& operator<<(std::ostream& o, const Variable& v) { return o << variable_registry.name(v); }
+
+std::ostream& operator<<(std::ostream& o, const DataKind& s) { return o << name_of(s); }
+
+// ============================================================================
+// VariableRegistry
+// ============================================================================
+
+uint64_t VariableRegistry::NameTable::intern(const std::string& name) {
     const auto [it, inserted] = ids.try_emplace(name, names.size());
     if (inserted) {
         try {
@@ -97,10 +109,8 @@ Variable VariableRegistry::intern(const std::string& name) const {
             throw;
         }
     }
-    return Variable(Variable::named | it->second);
+    return it->second;
 }
-
-VariableRegistry::VariableRegistry() = default;
 
 VariableRegistry& get_variable_registry() {
     // Use function-local thread_local to defer construction until first use,
@@ -110,144 +120,96 @@ VariableRegistry& get_variable_registry() {
     return instance;
 }
 
-std::ostream& operator<<(std::ostream& o, const Variable& v) { return o << get_variable_registry().name(v); }
+Location VariableRegistry::saved_reg(const std::string& call_site, const Reg& reg) const {
+    return Location{Location::Space::saved_reg, call_sites.intern(call_site) << Location::REG_BITS | reg.v};
+}
 
-std::ostream& operator<<(std::ostream& o, const DataKind& s) { return o << name_of(s); }
+Variable VariableRegistry::quantity(const Location::Space space, const uint64_t which) {
+    return Variable{Location{space, which}.code_ << Location::FIELD_BITS};
+}
 
-bool VariableRegistry::precedes(const Variable& a, const Variable& b) const {
-    if (a.is_named() && b.is_named()) {
-        // The indices say which name the thread met first. The names do not.
-        return a != b && names.at(a._id & ~Variable::named) < names.at(b._id & ~Variable::named);
+Variable VariableRegistry::packet_size() const { return quantity(Location::Space::quantity, PACKET_SIZE); }
+Variable VariableRegistry::meta_offset() const { return quantity(Location::Space::quantity, META_OFFSET); }
+Variable VariableRegistry::data_meta_offset() const { return quantity(Location::Space::quantity, DATA_META_OFFSET); }
+
+Variable VariableRegistry::loop_counter(const std::string& label) const {
+    return quantity(Location::Space::loop_counter, loop_heads.intern(label));
+}
+
+std::strong_ordering VariableRegistry::compare(const Location& a, const Location& b) const {
+    if (a.space() == Location::Space::saved_reg && b.space() == Location::Space::saved_reg) {
+        // The numbers of two call sites say which one the thread met first. Their names do not.
+        const uint64_t a_site = a.place() >> Location::REG_BITS;
+        const uint64_t b_site = b.place() >> Location::REG_BITS;
+        if (a_site != b_site) {
+            return call_sites.at(a_site) <=> call_sites.at(b_site);
+        }
     }
-    // Two descriptions, ordered as their ids; or one of each, and a name comes after every description.
+    return a.code_ <=> b.code_;
+}
+
+std::strong_ordering Location::compare_named(const Location& a, const Location& b) {
+    return get_variable_registry().compare(a, b);
+}
+
+bool VariableRegistry::precedes(const Variable a, const Variable b) const {
+    static_assert(Variable::named == static_cast<uint64_t>(Location::Space::saved_reg)
+                                         << (Location::PLACE_BITS + Location::FIELD_BITS));
+    const auto location_a = Location::of(a);
+    const auto location_b = Location::of(b);
+    if (location_a && location_b && *location_a != *location_b) {
+        return compare(*location_a, *location_b) < 0;
+    }
+    if (!location_a && !location_b && a.is_named() && b.is_named()) {
+        // Two loop counters. As for call sites, the number of a loop head is history.
+        const auto head = [&](const Variable v) -> const std::string& {
+            return loop_heads.at(v._id >> Location::FIELD_BITS & ((uint64_t{1} << Location::PLACE_BITS) - 1));
+        };
+        return head(a) < head(b);
+    }
+    // Two fields of one location, or two variables of different spaces, or two quantities that are not known by name.
     return a._id < b._id;
 }
 
 bool Variable::named_precedes(const Variable a, const Variable b) { return get_variable_registry().precedes(a, b); }
 
-Variable VariableRegistry::reg(const DataKind kind, const int i) const {
-    if (i >= 0) {
-        return Variable(pack(Group::reg, gsl::narrow<uint64_t>(i), 0, kind));
+std::string VariableRegistry::name(const Location& location) const {
+    const uint64_t place = location.place();
+    switch (location.space()) {
+    case Location::Space::reg: return "r" + std::to_string(place);
+    case Location::Space::saved_reg:
+        return call_sites.at(place >> Location::REG_BITS) + STACK_FRAME_DELIMITER + "r" +
+               std::to_string(place & ((1 << Location::REG_BITS) - 1));
+    case Location::Space::cell: {
+        const uint64_t offset = place >> Location::CELL_SIZE_BITS;
+        const uint64_t size = place & ((uint64_t{1} << Location::CELL_SIZE_BITS) - 1);
+        return "s[" + std::to_string(offset) + (size == 1 ? "" : "..." + std::to_string(offset + size - 1)) + "]";
     }
-    return intern(reg_name(kind, std::to_string(i)));
-}
-
-Variable VariableRegistry::type_reg(const int i) const { return reg(DataKind::types, i); }
-
-Variable VariableRegistry::stack_frame_var(const DataKind kind, const int i, const std::string& prefix) const {
-    return intern(prefix + STACK_FRAME_DELIMITER + reg_name(kind, std::to_string(i)));
-}
-
-Variable VariableRegistry::cell_var(const DataKind array, const Number& offset, const Number& size) const {
-    const uint64_t o = offset.cast_to<uint64_t>();
-    if (o <= max_index && size >= 1 && size <= max_size) {
-        return Variable(pack(Group::cell, o, size.cast_to<uint64_t>(), array));
+    case Location::Space::quantity:
+    case Location::Space::loop_counter: break;
     }
-    return intern(cell_name(array, o, size));
+    CRAB_ERROR("Not a location");
 }
 
-// Given a type variable, get the associated variable of a given kind.
-Variable VariableRegistry::kind_var(const DataKind kind, const Variable type_variable) const {
-    switch (group_of(type_variable._id)) {
-    case Group::reg:
-    case Group::cell: return Variable((type_variable._id & ~kind_mask) | static_cast<uint64_t>(kind));
-    case Group::global:
-    case Group::named: break;
+std::string VariableRegistry::name(const Variable v) const {
+    if (const auto location = Location::of(v)) {
+        return name(*location) + "." + name_of(*Location::kind_of(v));
     }
-    // A variable known by name is of something that does not fit in an id, and so are its other kinds.
-    const std::string name = VariableRegistry::name(type_variable);
-    const auto dot_pos = name.rfind('.');
-    if (dot_pos == std::string::npos) {
-        CRAB_ERROR("Variable name '", name, "' does not contain a dot");
+    Location as_quantity{Reg{0}};
+    as_quantity.code_ = v._id >> Location::FIELD_BITS;
+    if (as_quantity.space() == Location::Space::loop_counter) {
+        return "pc[" + loop_heads.at(as_quantity.place()) + "]";
     }
-    return intern(name.substr(0, dot_pos + 1) + name_of(kind));
-}
-
-Variable VariableRegistry::meta_offset() const { return Variable(meta_offset_id); }
-Variable VariableRegistry::data_meta_offset() const { return Variable(data_meta_offset_id); }
-Variable VariableRegistry::packet_size() const { return Variable(packet_size_id); }
-
-Variable VariableRegistry::loop_counter(const std::string& label) const { return intern("pc[" + label + "]"); }
-
-std::string VariableRegistry::name(const Variable& v) const {
-    switch (group_of(v._id)) {
-    case Group::reg: return reg_name(packed_kind_of(v._id), std::to_string(index_of(v._id)));
-    case Group::global: return std::string{global_names.at(index_of(v._id))};
-    case Group::cell: return cell_name(packed_kind_of(v._id), index_of(v._id), size_of(v._id));
-    case Group::named: break;
+    switch (as_quantity.place()) {
+    case META_OFFSET: return "meta_offset";
+    case PACKET_SIZE: return "packet_size";
+    case DATA_META_OFFSET: return "data_meta_offset";
+    default: CRAB_ERROR("Not a variable");
     }
-    return names.at(v._id & ~Variable::named);
-}
-
-std::optional<DataKind> VariableRegistry::kind_of(const Variable& v) const {
-    switch (group_of(v._id)) {
-    case Group::reg:
-    case Group::cell: return packed_kind_of(v._id);
-    case Group::global: return {};
-    case Group::named: break;
-    }
-    const std::string_view name = names.at(v._id & ~Variable::named);
-    const size_t dot_pos = name.rfind('.');
-    if (dot_pos == std::string_view::npos) {
-        return {};
-    }
-    return kind_named(name.substr(dot_pos + 1));
-}
-
-bool VariableRegistry::is_min_only(const Variable& v) const {
-    const auto kind = kind_of(v);
-    return kind == DataKind::stack_numeric_sizes || kind == DataKind::shared_region_sizes || v._id == packet_size_id;
-}
-
-bool VariableRegistry::is_shared_access(const Variable& v) const { return kind_of(v) == DataKind::shared_accesses; }
-
-[[nodiscard]]
-bool VariableRegistry::is_type(const Variable& v) const {
-    return kind_of(v) == DataKind::types;
-}
-
-[[nodiscard]]
-bool VariableRegistry::is_unsigned(const Variable& v) const {
-    return kind_of(v) == DataKind::uvalues;
-}
-
-bool VariableRegistry::is_in_stack(const Variable& v) const {
-    // A cell that does not fit in an id is known by its name, which says that it is one.
-    return group_of(v._id) == Group::cell || (v.is_named() && names.at(v._id & ~Variable::named).starts_with('s'));
 }
 
 bool VariableRegistry::printing_order(const Variable& a, const Variable& b) {
     return variable_registry.name(a) < variable_registry.name(b);
 }
 
-RegPack VariableRegistry::reg_pack(const int i) const {
-    return {
-        .svalue = reg(DataKind::svalues, i),
-        .uvalue = reg(DataKind::uvalues, i),
-        .ctx_offset = reg(DataKind::ctx_offsets, i),
-        .map_fd = reg(DataKind::map_fds, i),
-        .map_fd_programs = reg(DataKind::map_fd_programs, i),
-        .packet_offset = reg(DataKind::packet_offsets, i),
-        .shared_offset = reg(DataKind::shared_offsets, i),
-        .stack_offset = reg(DataKind::stack_offsets, i),
-        .shared_region_size = reg(DataKind::shared_region_sizes, i),
-        .shared_access = reg(DataKind::shared_accesses, i),
-        .stack_numeric_size = reg(DataKind::stack_numeric_sizes, i),
-        .socket_offset = reg(DataKind::socket_offsets, i),
-        .btf_id_offset = reg(DataKind::btf_id_offsets, i),
-        .alloc_mem_offset = reg(DataKind::alloc_mem_offsets, i),
-        .alloc_mem_size = reg(DataKind::alloc_mem_sizes, i),
-        .func_offset = reg(DataKind::func_offsets, i),
-    };
-}
-
-std::vector<Variable> VariableRegistry::get_loop_counters() const {
-    std::vector<Variable> res;
-    for (const std::string& name : names) {
-        if (name.starts_with("pc")) {
-            res.push_back(intern(name));
-        }
-    }
-    return res;
-}
 } // end namespace prevail

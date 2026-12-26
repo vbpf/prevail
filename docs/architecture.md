@@ -75,7 +75,7 @@ EbpfDomain = TypeToNumDomain × ArrayDomain
 
 - **TypeDomain**: Tracks the set of [types](type-system.md) that each register may have, such as number or stack pointer
 - **NumAbsDomain**: Tracks numeric constraints (intervals + difference bounds)
-- **ArrayDomain**: Models stack memory as array of typed cells
+- **ArrayDomain**: Tracks which bytes of the stack are numbers, and which cells of it have a value in the other two
 
 ### EbpfTransformer (Instruction Semantics)
 
@@ -226,9 +226,9 @@ derives from `std::exception`.
 ## Thread Safety
 
 The verifier uses thread-local storage for:
-- **Variable registry**: Names the variables whose description does not fit in an id (the registers saved for a call frame, the loop counters), and maps each name to an index. Names are never removed, so the registry of a thread grows over all the analyses the thread runs; lookup is by hash, so that growth costs memory and not time
+- **Variable registry**: Numbers what the analyzed program names: the call sites at which registers are saved, and the loop heads that have a counter. Names are never removed, so the registry of a thread grows over all the analyses the thread runs; lookup is by hash, so that growth costs memory and not time
 - **Global program counter**: Tracks current instruction during analysis
 
 This allows multiple verification instances to run concurrently without interference.
 
-The result of an analysis is a function of the program and the options: it does not depend on what the thread analysed before. The registry is the one thing an analysis leaves behind, and nothing in it reaches the next one. A variable of a register, of a stack cell, or one of the global variables is its description packed into an id, the same on every thread. A variable known by name has the index of its name, which follows the order of first use; the index tells such variables apart and is never ordered, hashed or printed. Wherever the analysis needs variables in some order (the keys of a map, the vertices of a zone join, which decide which of several equivalent sets of difference constraints a state keeps), it uses `VariableRegistry::precedes`: registers by number and kind, then the global variables, then stack cells by offset, size and kind, then the variables known by name, by name.
+The result of an analysis is a function of the program and the options: it does not depend on what the thread analysed before. The registry is the one thing an analysis leaves behind, and nothing in it reaches the next one. A variable is its description packed into an id: a field of a register, of a stack cell or of a saved register, or a quantity of the program as a whole (`Location` in `src/crab/location.hpp` has the layout). For a saved register or a loop counter, the id holds the number of the call site or of the loop head, which follows the order of first use; the number tells them apart and is never ordered, hashed or printed. Wherever the analysis needs variables or locations in some order (the keys of a map, the vertices of a zone join, which decide which of several equivalent sets of difference constraints a state keeps), it uses `VariableRegistry::precedes` or `VariableRegistry::compare`: registers by number, then the quantities of the program, then stack cells by offset and size, then saved registers by the name of the call site, then loop counters by the name of the loop head.

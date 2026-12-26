@@ -9,12 +9,11 @@
 #include <set>
 #include <sstream>
 
-#include "arith/variable.hpp"
 #include "crab/dsu.hpp"
+#include "crab/location.hpp"
+#include "crab/location_id_map.hpp"
 #include "crab/type_domain.hpp"
 #include "crab/type_encoding.hpp"
-#include "crab/var_id_map.hpp"
-#include "crab/var_registry.hpp"
 #include "crab_utils/debug.hpp"
 
 #include <ranges>
@@ -89,7 +88,6 @@ std::string name_of(const DataKind kind) {
     case DataKind::alloc_mem_sizes: return "alloc_mem_size";
     case DataKind::func_offsets: return "func_offset";
     case DataKind::svalues: return "svalue";
-    case DataKind::types: return "type";
     case DataKind::uvalues: return "uvalue";
     }
     return {};
@@ -97,7 +95,6 @@ std::string name_of(const DataKind kind) {
 
 DataKind regkind(const std::string& s) {
     static const std::map<std::string, DataKind> string_to_kind{
-        {"type", DataKind::types},
         {"ctx_offset", DataKind::ctx_offsets},
         {"map_fd", DataKind::map_fds},
         {"map_fd_programs", DataKind::map_fd_programs},
@@ -158,13 +155,6 @@ TypeEncoding string_to_type_encoding(const std::string& s) {
         return string_to_type[s];
     }
     throw RuntimeInputError(std::string("Unsupported type name: ") + s);
-}
-
-std::optional<TypeEncoding> int_to_type_encoding(const int v) {
-    if (v >= 0 && v < static_cast<int>(NUM_TYPE_ENCODINGS)) {
-        return static_cast<TypeEncoding>(v);
-    }
-    return std::nullopt;
 }
 
 std::string typeset_to_string(const std::vector<TypeEncoding>& items) {
@@ -308,39 +298,35 @@ std::ostream& operator<<(std::ostream& os, const TypeGroup ts) {
 // TypeDomain -- DSU-based implementation
 // ============================================================================
 
-Variable reg_type(const Reg& lhs) { return variable_registry.type_reg(lhs.v); }
-
 // -- State definition --------------------------------------------------------
 
 struct TypeDomain::State {
     DisjointSetUnion dsu;
-    VarIdMap var_ids;
+    LocationIdMap ids;
     std::vector<TypeSet> class_types;
 
     State();
 
     // Internal helpers
     void merge_if_singleton(size_t id);
-    size_t ensure_var(Variable v);
-    void detach(Variable v);
+    size_t ensure_location(Location v);
+    void detach(Location v);
 
     // Queries
     [[nodiscard]]
-    TypeSet get_typeset(Variable v) const;
+    TypeSet get_typeset(Location v) const;
     [[nodiscard]]
-    bool same_type(Variable a, Variable b) const;
+    bool same_type(Location a, Location b) const;
     [[nodiscard]]
     StringInvariant to_set() const;
 
     // Mutations returning false on empty TypeSet (caller sets bottom)
-    bool restrict_var(Variable v, TypeSet mask);
-    bool assume_eq(Variable v1, Variable v2);
-    bool remove_type(Variable v, TypeEncoding te);
-    bool assign_from_expr(Variable lhs, const LinearExpression& expr);
+    bool restrict_to(Location v, TypeSet mask);
+    bool assume_eq(Location v1, Location v2);
 
     // Mutations that never produce bottom
-    void assign_copy(Variable lhs, Variable rhs);
-    void assign_typeset(Variable v, TypeSet ts);
+    void assign_copy(Location lhs, Location rhs);
+    void assign_typeset(Location v, TypeSet ts);
 
     // Lattice
     [[nodiscard]]
@@ -353,7 +339,7 @@ struct TypeDomain::State {
 
 TypeDomain::State::State() {
     dsu = DisjointSetUnion{NUM_TYPE_ENCODINGS};
-    var_ids = VarIdMap{};
+    ids = LocationIdMap{};
     class_types.resize(NUM_TYPE_ENCODINGS);
     for (const TypeEncoding te : TypeSet::all().to_vector()) {
         class_types[type_to_bit(te)] = TypeSet{te};
@@ -395,40 +381,40 @@ void TypeDomain::State::merge_if_singleton(const size_t id) {
     }
 }
 
-size_t TypeDomain::State::ensure_var(const Variable v) {
-    if (const auto existing = var_ids.find_id(v)) {
+size_t TypeDomain::State::ensure_location(const Location v) {
+    if (const auto existing = ids.find_id(v)) {
         return *existing;
     }
     const size_t id = dsu.push();
-    var_ids.insert(v, id);
+    ids.insert(v, id);
     class_types.push_back(TypeSet::all());
     assert(class_types.size() == dsu.size());
-    assert(var_ids.id_capacity() == dsu.size());
+    assert(ids.id_capacity() == dsu.size());
     return id;
 }
 
-void TypeDomain::State::detach(const Variable v) {
-    var_ids.orphan_var(v);
+void TypeDomain::State::detach(const Location v) {
+    ids.orphan_location(v);
     const size_t new_id = dsu.push();
-    var_ids.insert(v, new_id);
+    ids.insert(v, new_id);
     class_types.push_back(TypeSet::all());
     assert(class_types.size() == dsu.size());
-    assert(var_ids.id_capacity() == dsu.size());
+    assert(ids.id_capacity() == dsu.size());
 }
 
 // -- State: queries ----------------------------------------------------------
 
-TypeSet TypeDomain::State::get_typeset(const Variable v) const {
-    if (const auto id = var_ids.find_id(v)) {
+TypeSet TypeDomain::State::get_typeset(const Location v) const {
+    if (const auto id = ids.find_id(v)) {
         const size_t rep = dsu.find_const(*id);
         return class_types[rep];
     }
-    return TypeSet::all(); // unknown variable = top
+    return TypeSet::all(); // untracked location = top
 }
 
-bool TypeDomain::State::same_type(const Variable a, const Variable b) const {
-    const auto id_a = var_ids.find_id(a);
-    const auto id_b = var_ids.find_id(b);
+bool TypeDomain::State::same_type(const Location a, const Location b) const {
+    const auto id_a = ids.find_id(a);
+    const auto id_b = ids.find_id(b);
     if (id_a && id_b) {
         return dsu.find_const(*id_a) == dsu.find_const(*id_b);
     }
@@ -436,9 +422,9 @@ bool TypeDomain::State::same_type(const Variable a, const Variable b) const {
 }
 
 StringInvariant TypeDomain::State::to_set() const {
-    // Group variables by DSU representative.
-    std::map<size_t, std::vector<Variable>> classes;
-    for (const auto& [v, id] : var_ids.vars()) {
+    // Group locations by DSU representative.
+    std::map<size_t, std::vector<Location>> classes;
+    for (const auto& [v, id] : ids.locations()) {
         const size_t rep = dsu.find_const(id);
         classes[rep].push_back(v);
     }
@@ -452,23 +438,23 @@ StringInvariant TypeDomain::State::to_set() const {
         }
 
         // Sort members for deterministic output
-        std::vector<Variable> sorted = members;
-        std::ranges::sort(sorted, VariableRegistry::printing_order);
+        std::vector<Location> sorted = members;
+        std::ranges::sort(sorted, {}, type_name);
 
         if (const auto te = ts.as_singleton()) {
-            for (const Variable& m : sorted) {
-                // Stack type variables with type=number are implicit (not printed)
-                if (*te == T_NUM && variable_registry.is_in_stack(m)) {
+            for (const Location& m : sorted) {
+                // The numbers on the stack are printed as ranges of bytes (see ArrayDomain)
+                if (*te == T_NUM && m.cell_range()) {
                     continue;
                 }
-                result.insert(variable_registry.name(m) + "=" + ts.to_string());
+                result.insert(type_name(m) + "=" + ts.to_string());
             }
         } else {
-            const std::string first_name = variable_registry.name(sorted[0]);
+            const std::string first_name = type_name(sorted[0]);
             result.insert(first_name + " in " + ts.to_string());
 
             for (size_t i = 1; i < sorted.size(); i++) {
-                result.insert(variable_registry.name(sorted[i]) + "=" + first_name);
+                result.insert(type_name(sorted[i]) + "=" + first_name);
             }
         }
     }
@@ -478,8 +464,8 @@ StringInvariant TypeDomain::State::to_set() const {
 
 // -- State: mutations (return false → bottom) --------------------------------
 
-bool TypeDomain::State::restrict_var(const Variable v, const TypeSet mask) {
-    const size_t id = ensure_var(v);
+bool TypeDomain::State::restrict_to(const Location v, const TypeSet mask) {
+    const size_t id = ensure_location(v);
     const size_t rep = dsu.find(id);
     const TypeSet result = class_types[rep] & mask;
     class_types[rep] = result;
@@ -490,9 +476,9 @@ bool TypeDomain::State::restrict_var(const Variable v, const TypeSet mask) {
     return true;
 }
 
-bool TypeDomain::State::assume_eq(const Variable v1, const Variable v2) {
-    const size_t id1 = ensure_var(v1);
-    const size_t id2 = ensure_var(v2);
+bool TypeDomain::State::assume_eq(const Location v1, const Location v2) {
+    const size_t id1 = ensure_location(v1);
+    const size_t id2 = ensure_location(v2);
     const size_t rep1 = dsu.find(id1);
     const size_t rep2 = dsu.find(id2);
     const TypeSet ts = class_types[rep1] & class_types[rep2];
@@ -505,58 +491,22 @@ bool TypeDomain::State::assume_eq(const Variable v1, const Variable v2) {
     return true;
 }
 
-bool TypeDomain::State::remove_type(const Variable v, const TypeEncoding te) {
-    const size_t id = ensure_var(v);
-    const size_t rep = dsu.find(id);
-    const TypeSet result = class_types[rep].remove(te);
-    class_types[rep] = result;
-    if (result.is_empty()) {
-        return false;
-    }
-    merge_if_singleton(id);
-    return true;
-}
-
-bool TypeDomain::State::assign_from_expr(const Variable lhs, const LinearExpression& expr) {
-    if (const auto& terms = expr.variable_terms(); terms.empty()) {
-        const int val = expr.constant_term().narrow<int>();
-        detach(lhs);
-        const size_t id = *var_ids.find_id(lhs);
-        if (const auto te = int_to_type_encoding(val)) {
-            class_types[id] = TypeSet{*te};
-            merge_if_singleton(id);
-            return true;
-        }
-        return false;
-    } else if (terms.size() == 1) {
-        const auto& [var, coeff] = *terms.begin();
-        if (coeff == 1 && expr.constant_term() == 0) {
-            assign_copy(lhs, var);
-        } else {
-            detach(lhs);
-        }
-    } else {
-        detach(lhs);
-    }
-    return true;
-}
-
 // -- State: mutations (never produce bottom) ---------------------------------
 
-void TypeDomain::State::assign_copy(const Variable lhs, const Variable rhs) {
+void TypeDomain::State::assign_copy(const Location lhs, const Location rhs) {
     detach(lhs);
-    const size_t rhs_id = ensure_var(rhs);
-    const size_t lhs_id = *var_ids.find_id(lhs);
+    const size_t rhs_id = ensure_location(rhs);
+    const size_t lhs_id = *ids.find_id(lhs);
     const TypeSet rhs_ts = class_types[dsu.find(rhs_id)];
     const size_t new_rep = dsu.unite(lhs_id, rhs_id);
     class_types[new_rep] = rhs_ts;
     merge_if_singleton(lhs_id);
 }
 
-void TypeDomain::State::assign_typeset(const Variable v, const TypeSet ts) {
+void TypeDomain::State::assign_typeset(const Location v, const TypeSet ts) {
     assert(!ts.is_empty());
     detach(v);
-    const size_t id = *var_ids.find_id(v);
+    const size_t id = *ids.find_id(v);
     class_types[id] = ts;
     merge_if_singleton(id);
 }
@@ -564,35 +514,35 @@ void TypeDomain::State::assign_typeset(const Variable v, const TypeSet ts) {
 // -- State: lattice ----------------------------------------------------------
 
 TypeDomain::State TypeDomain::State::join(const State& a, const State& b) {
-    // With the singleton-merging invariant, all variables with singleton {te}
+    // With the singleton-merging invariant, all locations with singleton {te}
     // share the same DSU rep (the sentinel) in each operand. So raw DSU reps
     // partition correctly without a special singleton key.
 
-    // Collect all variables from both operands.
-    std::set<Variable> all_vars_seen;
-    for (const auto& v : a.var_ids.vars() | std::views::keys) {
-        all_vars_seen.insert(v);
+    // Collect all locations from both operands.
+    std::set<Location> all_seen;
+    for (const auto& v : a.ids.locations() | std::views::keys) {
+        all_seen.insert(v);
     }
-    for (const auto& v : b.var_ids.vars() | std::views::keys) {
-        all_vars_seen.insert(v);
+    for (const auto& v : b.ids.locations() | std::views::keys) {
+        all_seen.insert(v);
     }
 
-    // Compute (rep_left, rep_right) for each variable, group by key pair.
-    // Variables absent from one side get unique keys (not nullopt) to avoid
-    // falsely unifying unrelated variables that happen to share a rep on the
+    // Compute (rep_left, rep_right) for each location, group by key pair.
+    // Locations absent from one side get unique keys (not nullopt) to avoid
+    // falsely unifying unrelated locations that happen to share a rep on the
     // other side.
     size_t next_unique_a = a.dsu.size();
     size_t next_unique_b = b.dsu.size();
-    std::map<std::pair<size_t, size_t>, std::vector<Variable>> key_groups;
-    for (const auto& v : all_vars_seen) {
+    std::map<std::pair<size_t, size_t>, std::vector<Location>> key_groups;
+    for (const auto& v : all_seen) {
         size_t key_a;
-        if (const auto id = a.var_ids.find_id(v)) {
+        if (const auto id = a.ids.find_id(v)) {
             key_a = a.dsu.find_const(*id);
         } else {
             key_a = next_unique_a++;
         }
         size_t key_b;
-        if (const auto id = b.var_ids.find_id(v)) {
+        if (const auto id = b.ids.find_id(v)) {
             key_b = b.dsu.find_const(*id);
         } else {
             key_b = next_unique_b++;
@@ -603,17 +553,17 @@ TypeDomain::State TypeDomain::State::join(const State& a, const State& b) {
     // Build result
     State result;
     for (const auto& members : key_groups | std::views::values) {
-        // TypeSet = union of per-variable TypeSets from both operands
+        // TypeSet = union of per-location TypeSets from both operands
         TypeSet ts{};
-        for (const Variable& v : members) {
+        for (const Location& v : members) {
             ts |= a.get_typeset(v);
             ts |= b.get_typeset(v);
         }
 
         // Register all members in the result, unified
         std::optional<size_t> first_id;
-        for (const Variable& v : members) {
-            const size_t id = result.ensure_var(v);
+        for (const Location& v : members) {
+            const size_t id = result.ensure_location(v);
             if (first_id) {
                 result.dsu.unite(*first_id, id);
             } else {
@@ -633,14 +583,14 @@ TypeDomain::State TypeDomain::State::join(const State& a, const State& b) {
 std::optional<TypeDomain::State> TypeDomain::State::meet(const State& other) const {
     State result = *this;
 
-    // Ensure all other variables exist in result
-    for (const auto& v : other.var_ids.vars() | std::views::keys) {
-        result.ensure_var(v);
+    // Ensure all other locations exist in result
+    for (const auto& v : other.ids.locations() | std::views::keys) {
+        result.ensure_location(v);
     }
 
     // Merge equalities from other
-    std::map<size_t, std::vector<Variable>> other_classes;
-    for (const auto& [v, id] : other.var_ids.vars()) {
+    std::map<size_t, std::vector<Location>> other_classes;
+    for (const auto& [v, id] : other.ids.locations()) {
         const size_t rep = other.dsu.find_const(id);
         other_classes[rep].push_back(v);
     }
@@ -653,8 +603,8 @@ std::optional<TypeDomain::State> TypeDomain::State::meet(const State& other) con
     }
 
     // Intersect TypeSets from other
-    for (const auto& v : other.var_ids.vars() | std::views::keys) {
-        if (!result.restrict_var(v, other.get_typeset(v))) {
+    for (const auto& v : other.ids.locations() | std::views::keys) {
+        if (!result.restrict_to(v, other.get_typeset(v))) {
             return std::nullopt;
         }
     }
@@ -664,7 +614,7 @@ std::optional<TypeDomain::State> TypeDomain::State::meet(const State& other) con
 
 bool TypeDomain::State::is_subsumed_by(const State& other) const {
     // Check TypeSet refinement: S[v] in self must be subset of S[v] in other.
-    for (const auto& [v, id] : var_ids.vars()) {
+    for (const auto& [v, id] : ids.locations()) {
         const size_t rep = dsu.find_const(id);
         const TypeSet ts_self = class_types[rep];
         const TypeSet ts_other = other.get_typeset(v);
@@ -672,8 +622,8 @@ bool TypeDomain::State::is_subsumed_by(const State& other) const {
             return false;
         }
     }
-    for (const auto& [v, id] : other.var_ids.vars()) {
-        if (!var_ids.contains(v)) {
+    for (const auto& [v, id] : other.ids.locations()) {
+        if (!ids.contains(v)) {
             const size_t rep = other.dsu.find_const(id);
             if (other.class_types[rep] != TypeSet::all()) {
                 return false;
@@ -682,8 +632,8 @@ bool TypeDomain::State::is_subsumed_by(const State& other) const {
     }
 
     // Check equality preservation: other's equalities must hold in self.
-    std::map<size_t, std::vector<Variable>> other_classes;
-    for (const auto& [v, id] : other.var_ids.vars()) {
+    std::map<size_t, std::vector<Location>> other_classes;
+    for (const auto& [v, id] : other.ids.locations()) {
         const size_t rep = other.dsu.find_const(id);
         other_classes[rep].push_back(v);
     }
@@ -691,7 +641,7 @@ bool TypeDomain::State::is_subsumed_by(const State& other) const {
         if (members.size() <= 1) {
             continue;
         }
-        const auto id0 = var_ids.find_id(members[0]);
+        const auto id0 = ids.find_id(members[0]);
         if (!id0) {
             // other requires type(members[0]) == type(members[i]), but members[0] is
             // untracked in self and therefore an independent top -- self does not
@@ -700,7 +650,7 @@ bool TypeDomain::State::is_subsumed_by(const State& other) const {
         }
         const size_t rep0 = dsu.find_const(*id0);
         for (size_t i = 1; i < members.size(); i++) {
-            const auto id_i = var_ids.find_id(members[i]);
+            const auto id_i = ids.find_id(members[i]);
             if (!id_i) {
                 return false;
             }
@@ -780,187 +730,89 @@ TypeDomain TypeDomain::narrow(const TypeDomain& other) const {
 
 // -- Assignment --------------------------------------------------------------
 
-void TypeDomain::assign_type(const Reg& lhs, const Reg& rhs) {
-    if (auto* s = state_.get()) {
-        s->assign_copy(reg_type(lhs), reg_type(rhs));
+void TypeDomain::assign_type(const Location& lhs, const Location& rhs) {
+    if (state_ && lhs != rhs) {
+        state_->assign_copy(lhs, rhs);
     }
 }
 
-void TypeDomain::assign_type(const Reg& lhs, const std::optional<LinearExpression>& rhs) {
-    if (!state_) {
-        return;
-    }
-    if (!rhs) {
-        havoc_type(reg_type(lhs));
-        return;
-    }
-    if (!state_->assign_from_expr(reg_type(lhs), *rhs)) {
-        set_to_bottom();
-    }
-}
+void TypeDomain::assign_type(const Location& lhs, const TypeEncoding type) { assign_type(lhs, TypeSet{type}); }
 
-void TypeDomain::assign_type(const std::optional<Variable> lhs, const LinearExpression& t) {
-    if (!state_ || !lhs) {
-        return;
-    }
-    if (!state_->assign_from_expr(*lhs, t)) {
-        set_to_bottom();
-    }
-}
-
-void TypeDomain::assign_type(const Reg& lhs, const TypeEncoding type) { assign_type(lhs, TypeSet{type}); }
-
-void TypeDomain::assign_type(const Reg& lhs, const TypeSet types) {
-    if (auto* s = state_.get()) {
-        s->assign_typeset(reg_type(lhs), types);
+void TypeDomain::assign_type(const Location& lhs, const TypeSet types) {
+    if (state_) {
+        state_->assign_typeset(lhs, types);
     }
 }
 
 // -- Constraint handling -----------------------------------------------------
 
-void TypeDomain::restrict_to(const Variable v, const TypeSet mask) {
-    if (auto* s = state_.get()) {
-        if (!s->restrict_var(v, mask)) {
-            set_to_bottom();
-        }
+void TypeDomain::restrict_to(const Location& location, const TypeSet mask) {
+    if (state_ && !state_->restrict_to(location, mask)) {
+        set_to_bottom();
     }
 }
 
-void TypeDomain::assume_eq(const Variable v1, const Variable v2) {
-    if (auto* s = state_.get()) {
-        if (!s->assume_eq(v1, v2)) {
-            set_to_bottom();
-        }
-    }
-}
-
-void TypeDomain::remove_type(const Variable v, const TypeEncoding te) {
-    if (auto* s = state_.get()) {
-        if (!s->remove_type(v, te)) {
-            set_to_bottom();
-        }
+void TypeDomain::assume_eq(const Location& a, const Location& b) {
+    if (state_ && !state_->assume_eq(a, b)) {
+        set_to_bottom();
     }
 }
 
 // -- Havoc -------------------------------------------------------------------
 
-void TypeDomain::havoc_type(const Reg& r) {
-    if (auto* s = state_.get()) {
-        s->detach(reg_type(r));
+void TypeDomain::havoc_type(const Location& location) {
+    if (state_) {
+        state_->detach(location);
     }
 }
 
-void TypeDomain::havoc_type(const Variable& v) {
-    if (auto* s = state_.get()) {
-        s->detach(v);
+void TypeDomain::rename(const std::vector<std::pair<Location, Location>>& renaming) {
+    if (state_) {
+        state_->ids.rename(renaming);
     }
-}
-
-void TypeDomain::rename(const std::vector<std::pair<Variable, Variable>>& renaming) {
-    if (auto* s = state_.get()) {
-        s->var_ids.rename(renaming);
-    }
-}
-
-std::vector<Variable> TypeDomain::variables() const {
-    if (!state_) {
-        return {};
-    }
-    std::vector<Variable> res;
-    res.reserve(state_->var_ids.vars().size());
-    for (const auto& v : state_->var_ids.vars() | std::views::keys) {
-        res.push_back(v);
-    }
-    return res;
-}
-
-std::vector<Variable> TypeDomain::variables_with_type(const TypeEncoding type) const {
-    if (!state_) {
-        return {};
-    }
-    std::vector<Variable> res;
-    for (const auto& v : state_->var_ids.vars() | std::views::keys) {
-        if (may_have_type(v, type)) {
-            res.push_back(v);
-        }
-    }
-    return res;
 }
 
 // -- Query methods -----------------------------------------------------------
 
-TypeSet TypeDomain::get_typeset(const Variable v) const {
-    if (const auto* s = state_.get()) {
-        return s->get_typeset(v);
-    }
-    return TypeSet{}; // bottom
-}
-
-std::vector<TypeEncoding> TypeDomain::iterate_types(const Reg& reg) const {
+std::vector<Location> TypeDomain::locations() const {
     if (!state_) {
         return {};
     }
-    const TypeSet ts = get_typeset(reg_type(reg));
+    std::vector<Location> res;
+    res.reserve(state_->ids.locations().size());
+    for (const auto& location : state_->ids.locations() | std::views::keys) {
+        res.push_back(location);
+    }
+    return res;
+}
+
+std::vector<Location> TypeDomain::locations_with_type(const TypeEncoding type) const {
+    std::vector<Location> res = locations();
+    std::erase_if(res, [&](const Location& location) { return !may_have_type(location, type); });
+    return res;
+}
+
+std::vector<Location> TypeDomain::locations_of_same_type(const Location& location) const {
+    std::vector<Location> res = locations();
+    std::erase_if(res, [&](const Location& other) { return other == location || !same_type(location, other); });
+    res.push_back(location);
+    return res;
+}
+
+TypeSet TypeDomain::types_of(const Location& location) const {
+    return state_ ? state_->get_typeset(location) : TypeSet{};
+}
+
+std::vector<TypeEncoding> TypeDomain::iterate_types(const Location& location) const {
+    const TypeSet ts = types_of(location);
     if (ts.contains(T_UNINIT)) {
         return {T_UNINIT};
     }
-    return ts.remove(T_UNINIT).to_vector();
+    return ts.to_vector();
 }
 
-std::optional<TypeEncoding> TypeDomain::get_type(const Reg& r) const { return get_typeset(reg_type(r)).as_singleton(); }
-
-bool TypeDomain::implies_superset(const Reg& premise_reg, const TypeSet premise_set, const Reg& conclusion_reg,
-                                  const TypeSet conclusion_set) const {
-    if (!state_) {
-        return true;
-    }
-    State restricted = *state_;
-    if (!restricted.restrict_var(reg_type(premise_reg), premise_set)) {
-        return true;
-    }
-    return restricted.get_typeset(reg_type(conclusion_reg)).is_subset_of(conclusion_set);
-}
-
-bool TypeDomain::implies_not_type(const Reg& premise_reg, const TypeEncoding excluded_type, const Reg& conclusion_reg,
-                                  const TypeSet conclusion_set) const {
-    if (!state_) {
-        return true;
-    }
-    State restricted = *state_;
-    if (!restricted.remove_type(reg_type(premise_reg), excluded_type)) {
-        return true;
-    }
-    return restricted.get_typeset(reg_type(conclusion_reg)).is_subset_of(conclusion_set);
-}
-
-bool TypeDomain::entail_type(const Variable v, const TypeEncoding te) const {
-    if (!state_) {
-        return true; // bottom entails everything
-    }
-    return get_typeset(v) == TypeSet{te};
-}
-
-bool TypeDomain::may_have_type(const Reg& r, const TypeEncoding type) const {
-    return get_typeset(reg_type(r)).contains(type);
-}
-
-bool TypeDomain::may_have_type(const Variable v, const TypeEncoding type) const {
-    return get_typeset(v).contains(type);
-}
-
-bool TypeDomain::is_initialized(const Reg& r) const { return !get_typeset(reg_type(r)).contains(T_UNINIT); }
-
-bool TypeDomain::is_initialized(const Variable v) const { return !get_typeset(v).contains(T_UNINIT); }
-
-bool TypeDomain::same_type(const Reg& a, const Reg& b) const {
-    if (const auto* s = state_.get()) {
-        return s->same_type(reg_type(a), reg_type(b));
-    }
-    return true; // bottom entails everything
-}
-
-bool TypeDomain::is_in_group(const Reg& r, const TypeSet types) const {
-    return get_typeset(reg_type(r)).is_subset_of(types);
+bool TypeDomain::same_type(const Location& a, const Location& b) const {
+    return !state_ || state_->same_type(a, b); // Bottom entails everything.
 }
 
 // -- Serialization -----------------------------------------------------------

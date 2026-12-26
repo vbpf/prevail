@@ -199,7 +199,7 @@ TEST_CASE("Linux context accesses require a context base in every state", "[cont
 TEST_CASE("Linux context offset guard checks all possible base offsets", "[context][platform]") {
     using namespace dsl_syntax;
     const auto context = context_program(g_ebpf_platform_linux, {"r0 = 0", "exit"});
-    const auto pre = EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}},
+    const auto pre = EbpfDomain::from_constraints({{Reg{1}, TypeSet{T_CTX}}},
                                                   {reg_pack(1).ctx_offset >= 0, reg_pack(1).ctx_offset <= 4});
     const ValidAccess access{1, Reg{1}, 0, Imm{4}, false, AccessType::read};
     const auto error = ebpf_domain_check(pre, access, Label{0}, context);

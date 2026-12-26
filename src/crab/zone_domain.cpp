@@ -66,7 +66,7 @@ Bound ZoneDomain::get_ub(const std::optional<VertId>& v) const {
 Bound ZoneDomain::get_lb(const Variable x) const { return get_lb(get_vertid(x)); }
 
 Bound ZoneDomain::get_ub(const Variable x) const {
-    if (variable_registry.is_min_only(x)) {
+    if (is_min_only(x)) {
         return PLUS_INFINITY;
     }
     return get_ub(get_vertid(x));
@@ -262,7 +262,7 @@ bool ZoneDomain::add_linear_leq(const LinearExpression& exp) {
 
     // Apply upper bounds
     for (const auto& [var, n] : ubs) {
-        if (variable_registry.is_min_only(var)) {
+        if (is_min_only(var)) {
             continue;
         }
         const VertId vert = get_vert(var);
@@ -314,7 +314,7 @@ bool ZoneDomain::add_univar_disequation(const Variable x, const Number& n) {
             return false;
         }
     }
-    if (new_i.ub().is_finite() && !variable_registry.is_min_only(x)) {
+    if (new_i.ub().is_finite() && !is_min_only(x)) {
         if (!core_->strengthen_bound(v, Side::RIGHT, Weight{*new_i.ub().number()})) {
             return false;
         }
@@ -571,7 +571,7 @@ void ZoneDomain::assign(Variable lhs, const LinearExpression& e) {
     // Otherwise, the meet operator misses some non-redundant edges.
     // set() drops the upper bound of a min-only variable. For those assignments keep the relations
     // to the operands, even when they determine the result exactly.
-    if (value_interval.is_singleton() && (e.is_constant() || !variable_registry.is_min_only(lhs))) {
+    if (value_interval.is_singleton() && (e.is_constant() || !is_min_only(lhs))) {
         set(lhs, value_interval);
         normalize();
         return;
@@ -597,7 +597,7 @@ void ZoneDomain::assign(Variable lhs, const LinearExpression& e) {
     }
 
     VertId vert = core_->assign_vertex(core_->potential_at_zero() + e_val, diffs_from, diffs_to, lb_w,
-                                       (ub_w && !variable_registry.is_min_only(lhs)) ? ub_w : std::nullopt);
+                                       (ub_w && !is_min_only(lhs)) ? ub_w : std::nullopt);
 
     assert(vert <= rev_map_.size());
     if (vert == rev_map_.size()) {
@@ -635,7 +635,7 @@ void ZoneDomain::set(const Variable x, const Interval& intv) {
     }
 
     const VertId v = get_vert(x);
-    if (intv.ub().is_finite() && !variable_registry.is_min_only(x)) {
+    if (intv.ub().is_finite() && !is_min_only(x)) {
         core_->set_bound(v, Side::RIGHT, Weight{*intv.ub().number()});
     }
     if (intv.lb().is_finite()) {
@@ -730,18 +730,18 @@ StringInvariant ZoneDomain::to_set() const {
 
     // A shared_access is shown only by its interval, and only where it is not read-write (0): it relates only to
     // other registers' shared_access, and read-write is what an invariant that does not mention it means.
-    const auto is_shared_access = [&](const VertId v) { return variable_registry.is_shared_access(*rev_map_.at(v)); };
+    const auto is_shared_access_vert = [&](const VertId v) { return is_shared_access(*rev_map_.at(v)); };
 
     std::map<Variable, Variable> equivalence_classes;
     std::set<std::tuple<Variable, Variable, Weight>> diff_csts;
     for (const VertId s : g_excl.verts()) {
-        if (is_shared_access(s)) {
+        if (is_shared_access_vert(s)) {
             continue;
         }
         const Variable vs = *rev_map_.at(s);
         Variable least = vs;
         for (const VertId d : g_excl.succs(s)) {
-            if (is_shared_access(d)) {
+            if (is_shared_access_vert(d)) {
                 continue;
             }
             const Variable vd = *rev_map_.at(d);
@@ -792,12 +792,12 @@ StringInvariant ZoneDomain::to_set() const {
         if (!pvar) {
             continue;
         }
-        const bool shown_by_interval_only = variable_registry.is_shared_access(*pvar);
+        const bool shown_by_interval_only = is_shared_access(*pvar);
         if (!shown_by_interval_only && !representatives.contains(*pvar)) {
             continue;
         }
         const bool has_lb = g.elem(v, 0);
-        const bool has_ub = g.elem(0, v) && !variable_registry.is_min_only(*pvar);
+        const bool has_ub = g.elem(0, v) && !is_min_only(*pvar);
         if (!has_lb && !has_ub) {
             continue;
         }
@@ -812,7 +812,7 @@ StringInvariant ZoneDomain::to_set() const {
 
         std::stringstream elem;
         elem << variable;
-        if (variable_registry.is_min_only(variable)) {
+        if (is_min_only(variable)) {
             // One-sided variables: display just the lower bound
             elem << "=" << v_out.lb();
         } else {
@@ -867,7 +867,7 @@ Interval ZoneDomain::eval_difference(const Variable x, const Variable y) const {
     // An edge y -> x with weight w proves x - y <= w. The reverse edge gives a lower bound.
     // Either edge may be absent in the split DBM, so retain the bounds from the individual intervals too.
     // For min-only sizes, stored relations must hold for the size itself even though get_ub masks
-    // its constant upper bound (see VariableRegistry::is_min_only and EbpfTransformer::advance_stack_numeric_size).
+    // its constant upper bound (see is_min_only and EbpfDomain::move_pointer).
     const auto& graph = core_->graph();
     const auto* upper = graph.lookup(*vy, *vx);
     const auto* reverse_upper = graph.lookup(*vx, *vy);

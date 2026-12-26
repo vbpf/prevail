@@ -3,7 +3,8 @@
 The analysis tracks, for every register and stack cell, which kinds of value it may hold. This is what tells a
 pointer from a number, and what decides which region an access is checked against.
 
-**Files**: `src/crab/type_encoding.hpp`, `src/crab/type_domain.hpp`, `src/crab/type_to_num.hpp`
+**Files**: `src/crab/type_encoding.hpp`, `src/crab/type_domain.hpp`, `src/crab/type_to_num.hpp`,
+`src/crab/region_semantics.hpp`
 
 ## Types
 
@@ -37,13 +38,13 @@ keeps the exact set of types that the register may have (`TypeSet`).
 `TypeDomain` also records which registers and cells must have the same type, whatever that type is. After `r2 = r1`, a
 test that shows `r1` to be a number shows it of `r2` as well.
 
-## Kind variables
+## Fields
 
-What the numeric domain tracks about a register depends on its type. Each type has its own variables, called kind
-variables:
+What the numeric domain tracks about a value depends on its type. Each type has its own fields, and a field of a register
+or stack cell is a variable of the numeric domain, such as `r1.packet_offset`:
 
-| Type | Kind variables |
-|------|----------------|
+| Type | Fields |
+|------|--------|
 | `T_NUM` | `svalue`, `uvalue`: the number as a signed and as an unsigned one |
 | `T_CTX` | `ctx_offset` |
 | `T_STACK` | `stack_offset`, `stack_numeric_size` |
@@ -61,18 +62,10 @@ depends on the type and the offset alone.
 
 `func_offset` is the label of the first instruction of the function, not its address.
 
-**A kind variable means something only in the states where the register has its type.** For a register that is a
-number or a packet pointer, `svalue` describes the numbers and `packet_offset` the pointers, and neither says
-anything about the other. Two rules follow, and breaking either is unsound:
-
-- A transfer function may decide something by a kind variable only for the states in which the register has that
-  type. `TypeToNumDomain::join_over_types()` splits a state by the type of a register, runs a function on each part
-  and joins the results.
-- When a register can no longer have a type, the variables of that type are forgotten. Meet, narrowing and
-  `join_over_types()` do this, so that a fact about an alternative that was ruled out does not become a fact about
-  what remains.
-
-[Abstract domains](abstract-domains.md) describes how join, meet and subsumption treat these variables.
+**A field means something only in the states where the value has its type.** For a register that is a number or a
+packet pointer, `svalue` describes the numbers and `packet_offset` the pointers, and neither says anything about the
+other. [Abstract domains](abstract-domains.md#typetonumdomain-the-values-of-a-program) describes the two rules that follow, and the
+operations that keep them.
 
 ## Null
 
@@ -85,7 +78,7 @@ if r0 == 0 goto <out>
                    ; r0.type=shared, r0.shared_offset=0, r0.shared_region_size=4
 ```
 
-Everything else follows from the rules for sets of types and for kind variables:
+Everything else follows from the rules for sets of types and for fields:
 
 - **A null check** is a comparison with zero. The number 0 fails `r0 != 0` and a pointer fails `r0 == 0`, so each branch
   keeps one of the types. On the null branch the register is the number 0, which the program may return or store

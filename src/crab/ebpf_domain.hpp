@@ -46,8 +46,6 @@ std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector
 void ebpf_domain_initialize_loop_counter(EbpfDomain& dom, const Label& label, const AnalysisContext& context);
 
 class EbpfDomain final {
-    friend class EbpfChecker;
-    friend class EbpfTransformer;
 
     friend std::ostream& operator<<(std::ostream& o, const EbpfDomain& dom);
 
@@ -92,7 +90,7 @@ class EbpfDomain final {
     /// Direct construction from typed constraints. The stack remains top at the
     /// requested size; pure-semantics callers (tests) can omit it for the
     /// default-options size.
-    static EbpfDomain from_constraints(const std::vector<std::pair<Variable, TypeSet>>& type_restrictions,
+    static EbpfDomain from_constraints(const std::vector<std::pair<Location, TypeSet>>& type_restrictions,
                                        const std::vector<LinearConstraint>& value_constraints,
                                        size_t total_stack_size = RuntimeConfig{}.total_stack_size());
     /// Construction from fully parsed constraints. Always seeds blank (top, with
@@ -114,43 +112,81 @@ class EbpfDomain final {
     [[nodiscard]]
     std::optional<int64_t> get_stack_offset(const Reg& reg) const;
 
+    /// The types that the value at `location` may have (see TypeToNumDomain::iterate_types).
     [[nodiscard]]
-    std::optional<uint32_t> get_map_type(const Reg& map_fd_reg, const AnalysisContext& context) const;
-    [[nodiscard]]
-    std::optional<int> get_map_inner_map_fd(const Reg& map_fd_reg, const AnalysisContext& context) const;
-    [[nodiscard]]
-    Interval get_map_key_size(const Reg& map_fd_reg, const AnalysisContext& context) const;
-    [[nodiscard]]
-    Interval get_map_value_size(const Reg& map_fd_reg, const AnalysisContext& context) const;
-    [[nodiscard]]
-    Interval get_map_max_entries(const Reg& map_fd_reg, const AnalysisContext& context) const;
-    /// The hull of the EbpfMapAccess values of the maps the register may refer to.
-    [[nodiscard]]
-    Interval get_map_program_access(const Reg& map_fd_reg, const AnalysisContext& context) const;
+    std::vector<TypeEncoding> iterate_types(const Location& location) const {
+        return state.iterate_types(location);
+    }
+    /// Keep the states in which the value at `location` has one of `types`.
+    void restrict_to(const Location& location, TypeSet types);
 
-    bool get_map_fd_range(const Reg& map_fd_reg, const AnalysisContext& context, int32_t* start_fd,
-                          int32_t* end_fd) const;
+    /// Whether the `width` bytes that start `offset` bytes past the position of `reg` certainly hold numbers, where it
+    /// is a stack pointer.
+    [[nodiscard]]
+    bool holds_numbers(const Reg& reg, int offset, const LinearExpression& width) const;
 
-  private:
-    // Generic domain mutators. The first three maintain the
-    // `state.is_bottom() <=> !stack` invariant via normalize_after_state_mutation.
-    // `havoc` cannot drive the numeric domain to bottom, so the invariant holds
-    // without a normalization step.
-    void add_value_constraint(const LinearConstraint& cst);
-    void assume_eq_types(Variable v1, Variable v2);
-    void restrict_type(Variable v, const TypeSet& ts);
-    void havoc(Variable var);
+    /// The maps that `reg` may refer to where it is a map, or nothing if there is no telling which.
+    /// No more than max_map_fd_range of them are looked at.
+    [[nodiscard]]
+    std::optional<std::vector<const EbpfMapDescriptor*>> maps_of(const Reg& reg, const AnalysisContext& context) const;
 
-    // Restore the bottom invariant after a `state` mutation that may have
-    // driven it to bottom.
-    void normalize_after_state_mutation();
+    /// The least interval that has `attribute` of every map that `reg` may refer to.
+    template <typename T>
+    [[nodiscard]]
+    Interval map_attribute(const Reg& reg, const AnalysisContext& context, T EbpfMapDescriptor::* attribute) const {
+        const auto maps = maps_of(reg, context);
+        if (!maps) {
+            return Interval::top();
+        }
+        Interval result = Interval::bottom();
+        for (const EbpfMapDescriptor* map : *maps) {
+            result = result | Interval{static_cast<int64_t>(map->*attribute)};
+        }
+        return result;
+    }
 
-    /// Type + numeric tracking
+    // ------------------------------------------------------------------------
+    // The stack, and the pointers into it
+    //
+    // A stack pointer has a stack_numeric_size: how many bytes from its position upwards are numbers. So writing to the
+    // stack changes what is true of the pointers into it, and moving such a pointer needs the stack. These operations
+    // keep the two in step, and nothing else changes the stack.
+    //
+    // Where an operation takes a pointer to the stack, it must be one in every state (see split_by_type).
+    // ------------------------------------------------------------------------
+
+    /// `target` holds what the program reads at `access`.
+    void load(const Location& target, const Deref& access, bool big_endian);
+
+    /// The bytes at `access` hold `value`, or its low bytes.
+    void store(const Deref& access, const Value& value, bool big_endian);
+
+    /// The `width` bytes at `pointer` hold unknown numbers: surely, or perhaps what they held before.
+    void store_numbers(const Reg& pointer, const Interval& width, bool surely, bool big_endian);
+
+    /// The `width` bytes at `addr` hold anything.
+    void havoc_stack(const Interval& addr, const Interval& width, bool big_endian);
+
+    /// Add `n` to the position of the pointer in `reg`, in the states in which it is a `type`.
+    void move_pointer(const Reg& reg, TypeEncoding type, const LinearExpression& n);
+
+    /// The values of the registers and of the cells of the stack.
     TypeToNumDomain state;
 
-    /// Represents the stack as a memory region, i.e., an array of bytes,
-    /// allowing mapping to variable in the m_inv numeric domains
-    /// while dealing with overlapping byte ranges.
+  private:
+    void raise_stack_numeric_size(const Location& location);
+    void update_stack_numeric_sizes(const Interval& addr, const Interval& width, bool is_num);
+
+    void assume_eq_types(const Location& a, const Location& b);
+    void add_unguarded(const LinearConstraint& cst);
+    /// Something is known of the value at `location` (see ArrayDomain::track).
+    void track(const Location& location);
+
+    /// Restore the invariant `state.is_bottom() <=> !stack` after an assumption, which may contradict what is known.
+    void normalize();
+
+    /// The stack as a memory region, i.e., an array of bytes: which of them are numbers,
+    /// and which cells of them have a value in `state`.
     ///
     /// Wrapped in `std::optional` to add an explicit bottom: ArrayDomain /
     /// BitsetDomain have no meaningful bottom of their own (AddBottom from

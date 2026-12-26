@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include <optional>
+#include <compare>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include "arith/num_big.hpp"
+#include <gsl/narrow>
+
 #include "arith/variable.hpp"
+#include "crab/location.hpp"
 #include "crab/type_encoding.hpp"
 
 namespace prevail {
 
-/// The fan of variables that describe one register: every field is
-/// `VariableRegistry::reg(kind, i)` for the corresponding DataKind.
-/// Produced by `VariableRegistry::reg_pack(i)`.
+/// The variables that describe one register: every field is `Location{reg}[kind]` for the corresponding DataKind.
 struct RegPack {
     Variable svalue; // int64_t value.
     Variable uvalue; // uint64_t value.
@@ -35,46 +35,66 @@ struct RegPack {
     Variable func_offset; // The label of the function a T_FUNC register points to.
 };
 
-// Variables are represented throughout the domains as compact ids rather than as structured eBPF variable keys.
-// The registry owns the mapping between canonical variable descriptions and ids, and provides the eBPF-specific
-// constructors/classifiers for those descriptions.
-//
-// The result of an analysis must be a function of the program and the options alone. A thread's registry outlives
-// its analyses, so nothing an analysis can see of a variable may depend on what the registry met before. Hence:
-//
-//   - The id of a kind of a register, of a kind of a stack cell, and of a global variable is its description,
-//     packed (var_registry.cpp has the layout). No state is involved: the id is the same in every registry.
-//   - A variable that does not fit (a register saved for a call frame, a loop counter) is known by name, and its
-//     id is the index of the name in `names`, in order of first use. That order is history, so the index is used
-//     for identity only; such variables are ordered by name.
-//
-// See `precedes` for the order of variables and for how an order by index would reach results.
-//
-// The registry is stored thread-locally, so `intern`'s append path has no
-// concurrency concerns on the current design. Sharing a registry across
-// threads would require synchronization on `names` and `ids`.
-//
-// Names are never removed, so the registry grows for the life of its thread, over every analysis the thread runs.
-// The analyzed program decides how many names there are: a set per inlined call site and one per loop.
-class VariableRegistry final {
-    /// The variable known by `name`, which must not be the name of a variable whose description fits in an id.
-    Variable intern(const std::string& name) const;
-    // The names of the variables known by name, in order of first use.
-    mutable std::vector<std::string> names;
-    // The inverse of `names`: ids.at(names[i]) == i for every i. Looking a name up must not scan `names`, whose
-    // length the analyzed programs choose.
-    mutable std::unordered_map<std::string, uint64_t> ids;
+RegPack reg_pack(const Location& location);
+inline RegPack reg_pack(const int i) { return reg_pack(Reg{gsl::narrow<uint8_t>(i)}); }
 
-    /// The kind of `v`, if it is a kind of a register (saved or not) or of a stack cell.
-    [[nodiscard]]
-    std::optional<DataKind> kind_of(const Variable& v) const;
+/// EXPERIMENTAL: Variables where only the lower bound is semantically meaningful.
+/// The numeric domain drops constant upper bounds on them. Relations between them are kept, so the transfer
+/// functions must record only relations that are true of the quantity itself; for stack_numeric_size see
+/// EbpfDomain::move_pointer.
+[[nodiscard]]
+bool is_min_only(Variable v);
+
+[[nodiscard]]
+bool is_unsigned(Variable v);
+
+/// Whether `v` is the shared_access of a location, which invariants show only where it is not read-write.
+[[nodiscard]]
+bool is_shared_access(Variable v);
+
+// Variables are represented throughout the domains as compact ids rather than as structured keys. A field of a
+// location is packed into its id (see Location). What remains is what the analyzed program names: the registry
+// numbers the call sites whose callers have registers saved, and the loop heads that have a counter.
+//
+// The result of an analysis must be a function of the program and the options alone. A thread's registry outlives its
+// analyses, so nothing an analysis can see of a variable or a location may depend on what the registry met before. The
+// numbers are in order of first use, which is history. So they are used for identity only, and call sites and loop
+// heads are ordered by name. See `compare` for the order, and for how an order by number would reach results.
+//
+// The registry is stored thread-locally, so interning has no concurrency concerns on the current design. Sharing a
+// registry across threads would require synchronization on the tables.
+//
+// Names are never removed, so the registry grows for the life of its thread, over every analysis the thread runs:
+// by one name for each inlined call site and for each loop head.
+class VariableRegistry final {
+    /// Numbers names in order of first use. Looking a name up must not scan the earlier ones, whose number the
+    /// analyzed programs choose.
+    class NameTable final {
+        std::vector<std::string> names;
+        // The inverse of `names`: ids.at(names[i]) == i for every i.
+        std::unordered_map<std::string, uint64_t> ids;
+
+      public:
+        uint64_t intern(const std::string& name);
+        [[nodiscard]]
+        const std::string& at(const uint64_t id) const {
+            return names.at(id);
+        }
+    };
+
+    mutable NameTable call_sites;
+    mutable NameTable loop_heads;
+
+    // The quantities that belong to the program as a whole and not to a location.
+    enum Quantity : uint64_t { META_OFFSET, PACKET_SIZE, DATA_META_OFFSET };
+    static Variable quantity(Location::Space space, uint64_t which);
 
   public:
-    VariableRegistry();
+    VariableRegistry() = default;
 
-    // Copying would fork the name cache: two registries could then assign
+    // Copying would fork the name tables: two registries could then assign
     // different ids to the same name (or the same id to different names),
-    // and since `Variable` is a bare index with no back-pointer, a Variable
+    // and since `Variable` is a bare id with no back-pointer, a Variable
     // from one registry would silently misinterpret against the other.
     // Move is fine — it transfers identity rather than duplicating it.
     VariableRegistry(const VariableRegistry&) = delete;
@@ -83,61 +103,46 @@ class VariableRegistry final {
     VariableRegistry& operator=(VariableRegistry&&) = default;
 
     [[nodiscard]]
-    std::string name(const Variable& v) const;
+    std::string name(Variable v) const;
+    [[nodiscard]]
+    std::string name(const Location& location) const;
 
-    /// The order of variables (`Variable::operator<`): a strict total order that is a function of what the two
-    /// variables describe, and of nothing a registry has met before.
+    /// Where the call at `call_site` keeps register `reg` of its caller.
+    [[nodiscard]]
+    Location saved_reg(const std::string& call_site, const Reg& reg) const;
+
+    [[nodiscard]]
+    Variable meta_offset() const;
+    /// The packet offset held by the context's data_meta field. It is at least meta_offset, the lowest
+    /// accessible offset, but need not equal it.
+    [[nodiscard]]
+    Variable data_meta_offset() const;
+    [[nodiscard]]
+    Variable packet_size() const;
+    [[nodiscard]]
+    Variable loop_counter(const std::string& label) const;
+
+    /// The order of locations (`Location::operator<=>`): a strict total order that is a function of what the two
+    /// locations name, and of nothing a registry has met before.
     ///
     /// Ordered containers decide the order in which the domains visit variables, and that order reaches results.
     /// It numbers the vertices of a zone join; the numbering breaks ties between equally short paths when the
     /// join closes its operands; the ties decide which of several equivalent sets of difference constraints the
-    /// state keeps; and widening keeps a constraint only if it is written down in both operands. An order by
-    /// index would let the programs a thread analysed earlier choose all that for the next one.
+    /// state keeps; and widening keeps a constraint only if it is written down in both operands. An order by the
+    /// numbers of the names would let the programs a thread analysed earlier choose all that for the next one.
     ///
-    /// The order: the variables of a register, by register and then kind; the global variables (meta_offset,
-    /// packet_size, data_meta_offset); the variables of a stack cell, by offset, size and kind; then the variables
-    /// known by name, by name.
+    /// The order: registers, by number; stack cells, by offset and then size; then saved registers, by the name of
+    /// their call site and then the number of the register.
     [[nodiscard]]
-    bool precedes(const Variable& a, const Variable& b) const;
+    std::strong_ordering compare(const Location& a, const Location& b) const;
 
+    /// The order of variables (`Variable::operator<`), in the same way: the fields of registers; the quantities of the
+    /// program (meta_offset, packet_size, data_meta_offset); the fields of stack cells; those of saved registers; and
+    /// the loop counters, by the name of the loop head. The fields of one location are ordered by kind.
     [[nodiscard]]
-    bool is_type(const Variable& v) const;
+    bool precedes(Variable a, Variable b) const;
 
-    [[nodiscard]]
-    bool is_unsigned(const Variable& v) const;
-
-    [[nodiscard]]
-    bool is_in_stack(const Variable& v) const;
-
-    Variable reg(DataKind, int) const;
-    Variable type_reg(int) const;
-    Variable stack_frame_var(DataKind kind, int i, const std::string& prefix) const;
-    Variable cell_var(DataKind array, const Number& offset, const Number& size) const;
-    Variable kind_var(DataKind kind, Variable type_variable) const;
-    Variable meta_offset() const;
-    /// The packet offset held by the context's data_meta field. It is at least meta_offset, the lowest
-    /// accessible offset, but need not equal it.
-    Variable data_meta_offset() const;
-    Variable packet_size() const;
-
-    /// EXPERIMENTAL: Variables where only the lower bound is semantically meaningful.
-    /// The numeric domain drops constant upper bounds on them. Relations between them are kept, so the transfer
-    /// functions must record only relations that are true of the quantity itself; for stack_numeric_size see
-    /// EbpfTransformer::advance_stack_numeric_size.
-    [[nodiscard]]
-    bool is_min_only(const Variable& v) const;
-
-    /// Whether `v` is a register's shared_access, which invariants show only where it is not read-write.
-    [[nodiscard]]
-    bool is_shared_access(const Variable& v) const;
-
-    std::vector<Variable> get_loop_counters() const;
-    Variable loop_counter(const std::string& label) const;
     static bool printing_order(const Variable& a, const Variable& b);
-
-    /// All variables associated with register `i`. A bulk version of `reg(kind, i)`.
-    [[nodiscard]]
-    RegPack reg_pack(int i) const;
 };
 
 /// Returns the per-thread VariableRegistry, constructing it on first access.

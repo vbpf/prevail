@@ -10,29 +10,29 @@ namespace prevail {
 // Wrapper for typed variables used by the abstract domains and linear_constraints.
 // Being a class (instead of a type alias) enables overloading in dsl_syntax
 //
-// A Variable is an id made by the VariableRegistry, in one of two forms (see var_registry.cpp for the layout):
+// A Variable is an id that says what the variable describes: a field of a location (see Location, which has the
+// layout), or a quantity of the program as a whole, such as the packet size. Most ids are descriptions in full. They
+// are the same on every thread, and are ordered as what they describe.
 //
-//   - What the variable describes, packed into the id: a kind of a register, a kind of a stack cell, or one of the
-//     few global variables. Such an id is the same on every thread, and ids of this form are ordered as the
-//     variables are.
-//   - With the two highest bits set, the index of a name in the thread's registry, for a variable whose description
-//     does not fit (a register saved for a call frame, a loop counter). The index says when the thread first met
-//     the name, which depends on every program the thread has analysed. So it identifies the variable and nothing
-//     else may be read from it: such variables are ordered by name.
+// The others have the highest bit set. They describe something that the analyzed program names, a register saved at a
+// call site or the counter of a loop, and hold the index of that name in the thread's VariableRegistry. The index says
+// when the thread first met the name, which depends on every program the thread has analysed. So it identifies the
+// name and nothing else may be read from it: such variables are ordered by name.
 //
 // An analysis must not depend on what its thread analysed before, so variables are not hashed by id either: the
 // iteration order of a hashed container would follow the indices.
 class Variable final {
+    friend class Location;
     friend class VariableRegistry;
     uint64_t _id;
 
-    explicit Variable(const uint64_t id) : _id(id) {}
+    explicit constexpr Variable(const uint64_t id) : _id(id) {}
 
-    static constexpr uint64_t named = uint64_t{3} << 62;
+    static constexpr uint64_t named = uint64_t{1} << 63;
 
     [[nodiscard]]
     bool is_named() const {
-        return (_id & named) == named;
+        return (_id & named) != 0;
     }
 
     // The order of two variables that are both known by name: VariableRegistry::precedes of the thread's registry.

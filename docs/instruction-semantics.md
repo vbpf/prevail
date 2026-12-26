@@ -2,6 +2,13 @@
 
 This document describes how Prevail models eBPF instruction semantics.
 
+`EbpfTransformer` (`src/crab/ebpf_transformer.cpp`) has one function per instruction. The fragments below are shortened
+versions of them. They are written in the operations of [`TypeToNumDomain`](abstract-domains.md), which `state` is: an
+operation on a register (`assign`, `assign_number`, `assign_pointer`, `havoc`) replaces its value, type and all, and one
+on a field of a register (`dst.svalue`) changes what is known of the value while its type stays. By the time the
+transformer sees an instruction, the checker has accepted its assertions, so where they rule out a type, the transformer
+only has to forget the result.
+
 ## Instruction Representation
 
 **File**: `src/ir/syntax.hpp`
@@ -53,25 +60,28 @@ struct Bin {
 
 ### Arithmetic Semantics
 
-**ADD**: `dst = dst + src`
+**ADD**: `dst = dst + src`. Adding a number changes the fields of every type that `dst` may have, each by the same
+amount:
 
 ```cpp
-void EbpfTransformer::operator()(const Bin& bin) {
-    if (bin.op == Bin::Op::ADD) {
-        // Get source value
-        auto src_val = get_value(bin.src);
-        
-        // For pointers: add to offset
-        if (is_pointer(bin.dst)) {
-            add_to_offset(bin.dst, src_val);
-        } else {
-            // For numbers: update svalue and uvalue
-            inv.add(dst.svalue, dst.svalue, src_val);
-            inv.add(dst.uvalue, dst.uvalue, src_val);
-        }
+for (const TypeEncoding type : state.iterate_types(dst)) {
+    if (type == T_NUM) {
+        state.numbers(dst, {src}).add_overflow(dst.svalue, dst.uvalue, src.svalue, finite_width);
+    } else {
+        move_pointer(dst, type, src.svalue); // The position of the pointer, and what depends on it.
     }
 }
 ```
+
+If `src` may be a pointer, what happens depends on its type, so the state is split by it: a number plus a pointer is the
+pointer, moved by the number, and the difference of two pointers into one region is a number.
+
+```cpp
+split_by_type(dom, src, [&](EbpfDomain& part, const TypeEncoding type) { ... });
+```
+
+The other operations have a meaning for numbers only. With any other operand, the result is a value of which nothing is
+known.
 
 **SDIV/SMOD**: Signed division with zero-divisor handling
 
@@ -79,17 +89,8 @@ Per RFC 9669, division/modulo by zero produces:
 - SDIV: `dst = 0`
 - SMOD: `dst = dst` (unchanged)
 
-```cpp
-void do_signed_div_mod(const Bin& bin) {
-    if (bin.op == Bin::Op::SDIV) {
-        // dst = (src != 0) ? (dst / src) : 0
-        assume_nonzero_or_zero_result(bin.src, bin.dst);
-    } else if (bin.op == Bin::Op::SMOD) {
-        // dst = (src != 0) ? (dst % src) : dst
-        assume_nonzero_or_unchanged(bin.src, bin.dst);
-    }
-}
-```
+The numeric domain does this (`FiniteDomain::sdiv`, `srem`), for registers whose divisor may be zero. Whether the program
+is allowed to divide by zero is up to the checker (`ValidDivisor`).
 
 ### 32-bit Operations
 
@@ -98,28 +99,14 @@ void do_signed_div_mod(const Bin& bin) {
 
 ### Sign Extension (MOVSX)
 
-Sign extension expands smaller values:
+Sign extension takes the low 8, 16 or 32 bits of the source as a signed number:
 
 ```cpp
-void do_movsx(const Bin& bin) {
-    switch (bin.op) {
-        case MOVSX8:  // Sign-extend 8-bit to 32 or 64
-            inv.sign_extend(dst, src, 8, bin.is64 ? 64 : 32);
-            break;
-        case MOVSX16: // Sign-extend 16-bit
-            inv.sign_extend(dst, src, 16, bin.is64 ? 64 : 32);
-            break;
-        case MOVSX32: // Sign-extend 32-bit to 64
-            inv.sign_extend(dst, src, 32, 64);
-            break;
-    }
-    
-    if (!bin.is64) {
-        // 32-bit MOVSX: upper 32 bits are zeroed
-        apply_32bit(dst);
-    }
-}
+state.assign_number(dst);
+state.numbers(dst, {src}).sign_extend(dst.svalue, dst.uvalue, src.svalue, finite_width, source_bits);
 ```
+
+As for every 32-bit operation, the upper 32 bits of a 32-bit result are zero.
 
 ## Unary Operations (Un)
 
@@ -141,30 +128,13 @@ struct Un {
 ### Negation
 
 ```cpp
-void operator()(const Un& un) {
-    if (un.op == Un::Op::NEG) {
-        // dst = -dst
-        inv.neg(dst.svalue, dst.svalue);
-        inv.neg(dst.uvalue, dst.uvalue);  // Two's complement
-    }
-}
+state.numbers(dst).neg(dst.svalue, dst.uvalue, finite_width);
 ```
 
 ### Byte Swaps
 
-Byte swaps are conservatively handled:
-
-```cpp
-void do_byte_swap(const Un& un) {
-    // Result bounds depend on input
-    // For BE16/LE16: result ∈ [0, 0xFFFF]
-    // For BE32/LE32: result ∈ [0, 0xFFFFFFFF]
-    // For BE64/LE64: full range
-    
-    havoc(dst);
-    apply_width_constraint(dst, width);
-}
-```
+The result of a byte swap is computed if the number is known. Otherwise nothing is known of the result but that it is a
+number.
 
 ## Memory Operations (Mem)
 
@@ -184,57 +154,48 @@ struct Mem {
 
 ### Load Semantics
 
+What a load yields depends on where the pointer points, so the state is split by the type of the base register:
+
 ```cpp
-void do_load(const Mem& mem) {
-    Type ptr_type = inv.get_type(mem.access.basereg);
-    int offset = mem.access.offset;
-    int width = mem.access.width;
-    
-    switch (ptr_type) {
-        case T_STACK:
-            // Read from stack array domain
-            inv.load_from_stack(mem.valuereg, offset, width);
-            break;
-            
-        case T_CTX:
-            // Read from context - result type depends on field
-            inv.load_from_context(mem.valuereg, offset, width);
-            break;
-            
-        case T_PACKET:
-            // Read from packet - numeric value
-            inv.assign_type(mem.valuereg, T_NUM);
-            inv.havoc(mem.valuereg);  // Unknown value
-            break;
-            
-        case T_SHARED:
-            // Read from a map value - numeric value
-            inv.assign_type(mem.valuereg, T_NUM);
-            inv.havoc(mem.valuereg);  // Unknown value
-            break;
+split_by_type(dom, base, [&](EbpfDomain& part, const TypeEncoding type) {
+    switch (type) {
+    case T_STACK:
+        // A copy of what was stored there: a value of any type.
+        part.stack->load(part.state, target, addr, width, is_num, big_endian);
+        break;
+    case T_CTX:
+        // A packet pointer, if the field is one; a number for other fields.
+        do_load_ctx(part.state, context, target, addr, width, is_signed);
+        break;
+    case T_PACKET:
+    case T_SHARED:
+    case T_ALLOC_MEM:
+    case T_SOCKET:
+        // The contents are not tracked. The program can store only numbers there.
+        assign_loaded_number(part.state, target, width, is_signed);
+        break;
+    default:
+        part.state.havoc(target); // The checker has rejected the access.
     }
-}
+});
 ```
 
 ### Store Semantics
 
+Only the contents of the stack are tracked, so a store changes the states in which the pointer points there:
+
 ```cpp
-void do_store(const Mem& mem) {
-    Type ptr_type = inv.get_type(mem.access.basereg);
-    
-    if (ptr_type == T_STACK) {
-        // Store to stack array domain
-        inv.store_to_stack(
-            get_offset(mem.access.basereg) + mem.access.offset,
-            mem.access.width,
-            mem.valuereg
-        );
-    } else {
-        // Other pointer types: just verify access is valid
-        // (no need to track values)
+split_by_type(dom, base, [&](EbpfDomain& part, const TypeEncoding type) {
+    if (type == T_STACK) {
+        // The stack says which cell holds the bytes now, if there is one. It is a location like a register.
+        if (const auto cell = part.stack->store(part.state, addr, width, is_num, big_endian)) {
+            part.state.assign(*cell, value);
+        }
     }
-}
+});
 ```
+
+A pointer has a cell only if all of it is stored. The bytes of a part of one are not a value of any type.
 
 ## Jump Operations (Jmp)
 
@@ -270,23 +231,20 @@ struct Assume {
     Condition cond;
     bool is64;
 };
+```
 
-void operator()(const Assume& a) {
-    // Refine domain with condition
-    switch (a.cond.op) {
-        case Condition::Op::EQ:
-            inv.assume(left == right);
-            break;
-        case Condition::Op::GT:
-            inv.assume(left.uvalue > right);
-            break;
-        case Condition::Op::SGT:
-            inv.assume(left.svalue > right);
-            break;
-        // ... etc
-    }
+The condition is assumed of the alternatives in which it has a meaning, one at a time if there are several. For two
+numbers, `FiniteDomain` gives the constraints that follow from the condition, on both views of the values:
+
+```cpp
+for (const LinearConstraint& cst : /* what `left > right` says of left.svalue, left.uvalue, ... */) {
+    state.assume(cst);
 }
 ```
+
+For two pointers into one region, the condition compares their positions. A pointer is compared with a number only to
+check whether it is null: null is the number 0, so `if r0 == 0` keeps the numbers in one branch, and what is not the
+number 0 in the other.
 
 ## Function Calls (Call)
 
@@ -304,21 +262,8 @@ Before call:
 - R1-R5 are caller-saved (clobbered)
 - R6-R9 are callee-saved (preserved)
 
-```cpp
-void operator()(const Call& call) {
-    // Save callee-saved registers (R6-R9)
-    // They're already preserved - no action needed
-    
-    // Havoc caller-saved registers
-    for (r in {R1, R2, R3, R4, R5}) {
-        inv.havoc(r);
-        inv.assign_type(r, T_UNINIT);
-    }
-    
-    // Set return value based on helper semantics
-    apply_helper_contract(call.func);
-}
-```
+The registers r1 to r5 hold anything after the call (`state.havoc(r)`), and r0 holds what the contract of the helper
+says.
 
 ### Helper Contracts
 
@@ -333,27 +278,16 @@ Helpers that read the region and may also overwrite any part of it, such as `bpf
 `PTR_TO_READWRITE_MEM` or `PTR_TO_READWRITE_MEM_OR_NULL`. The region must be initialized before the call, and the
 verifier forgets its previous contents after the call.
 
+The value of r0 depends on the declared return type:
+
 ```cpp
-void apply_helper_contract(int func) {
-    switch (func) {
-        case BPF_FUNC_map_lookup_elem:
-            // Returns a pointer to a map value, or NULL, which is the number 0
-            inv.assign_type(R0, {T_NUM, T_SHARED});
-            inv.assign(R0.svalue, 0);
-            inv.assign(R0.uvalue, 0);
-            inv.assign(R0.shared_offset, 0);
-            inv.assign(R0.shared_region_size, value_size);
-            break;
-            
-        case BPF_FUNC_get_prandom_u32:
-            // Returns random 32-bit value
-            inv.assign_type(R0, T_NUM);
-            inv.assume(R0.uvalue <= 0xFFFFFFFF);
-            break;
-            
-        // ... many more helpers
-    }
-}
+// bpf_map_lookup_elem: a pointer to the start of a map value, or null, which is the number 0.
+state.assign_pointer(r0, T_SHARED, /*maybe_null=*/true);
+state.assign(r0.shared_offset, 0);
+state.set(r0.shared_region_size, value_size); // An interval: the register may refer to one of several maps.
+
+// bpf_get_prandom_u32: a number.
+state.assign_number(r0);
 ```
 
 ## Atomic Operations (Atomic)
@@ -375,23 +309,9 @@ struct Atomic {
 
 ### Atomic Semantics
 
-```cpp
-void operator()(const Atomic& atomic) {
-    // Memory location is updated atomically
-    // For FETCH variants, old value is returned in valreg (CMPXCHG: in R0)
-    
-    if (atomic.fetch) {
-        inv.havoc(atomic.valreg);
-        inv.assign_type(atomic.valreg, T_NUM);
-    }
-    
-    // Stack content at access location becomes unknown
-    inv.havoc_stack_range(
-        get_offset(atomic.access.basereg) + atomic.access.offset,
-        atomic.access.width
-    );
-}
-```
+On the stack, an atomic operation is a load, the operation, and a store, with a register that programs do not have for
+the result. `CMPXCHG` stores a number of which nothing is known. The contents of other memory are not tracked, so there
+only the register that receives the old value changes: it holds a number.
 
 ## Register Model
 

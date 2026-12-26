@@ -11,8 +11,8 @@ using namespace prevail;
 TEST_CASE("Zone differences combine relational and individual bounds", "[zone]") {
     using namespace dsl_syntax;
     ZoneDomain zone;
-    const Variable x = variable_registry.reg_pack(0).svalue;
-    const Variable y = variable_registry.reg_pack(1).svalue;
+    const Variable x = reg_pack(0).svalue;
+    const Variable y = reg_pack(1).svalue;
     zone.set(x, Interval{10, 20});
     CHECK(zone.eval_interval(x - y).is_top());
     zone.set(y, Interval{10, 20});
@@ -29,9 +29,9 @@ TEST_CASE("Zone differences combine relational and individual bounds", "[zone]")
 TEST_CASE("Advancing a stack pointer keeps the relation to its saved numeric size", "[zone]") {
     using namespace dsl_syntax;
     ZoneDomain zone;
-    const Variable advance = variable_registry.reg_pack(0).svalue;
-    const Variable size = variable_registry.reg_pack(1).stack_numeric_size;
-    const Variable saved_size = variable_registry.reg_pack(2).stack_numeric_size;
+    const Variable advance = reg_pack(0).svalue;
+    const Variable size = reg_pack(1).stack_numeric_size;
+    const Variable saved_size = reg_pack(2).stack_numeric_size;
     zone.set(advance, Interval{10, 20});
     zone.assign(size, advance + 4);
     zone.assign(saved_size, size);
@@ -45,8 +45,8 @@ TEST_CASE("Advancing a stack pointer keeps the relation to its saved numeric siz
 TEST_CASE("A disequality excludes only the difference it names", "[zone]") {
     using namespace dsl_syntax;
     ZoneDomain zone;
-    const Variable x = variable_registry.reg_pack(0).svalue;
-    const Variable y = variable_registry.reg_pack(1).svalue;
+    const Variable x = reg_pack(0).svalue;
+    const Variable y = reg_pack(1).svalue;
     REQUIRE(zone.add_constraint(x - y <= 4));
     REQUIRE(zone.intersect(x - y != 4));
     REQUIRE(zone.add_constraint(x - y >= 4));
@@ -59,8 +59,8 @@ TEST_CASE("A disequality excludes only the difference it names", "[zone]") {
 TEST_CASE("A bound of zero on a difference is printed as an inequality", "[zone]") {
     using namespace dsl_syntax;
     ZoneDomain zone;
-    const Variable x = variable_registry.reg_pack(0).svalue;
-    const Variable y = variable_registry.reg_pack(1).svalue;
+    const Variable x = reg_pack(0).svalue;
+    const Variable y = reg_pack(1).svalue;
     zone.set(x, Interval{0, 100});
     zone.set(y, Interval{0, 100});
 

@@ -156,6 +156,13 @@ static Reg reg(const std::string& s) {
 
 static uint8_t regnum(const std::string& s) { return static_cast<uint8_t>(to_int(s.substr(1))); }
 
+static Location location(const std::string& reg_name) { return Reg{regnum(reg_name)}; }
+
+// The cell that covers the bytes of the stack from `lb` to `ub`, inclusive.
+static Location stack_cell(const Number& lb, const Number& ub) {
+    return Location::cell(lb.narrow<uint64_t>(), (ub - lb + 1).narrow<uint64_t>());
+}
+
 static Imm imm(const std::string& s, const bool lddw) {
     if (lddw) {
         if (s.at(0) == '-') {
@@ -373,29 +380,29 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             value_csts.push_back(d <= ub);
         } else if (regex_match(cst_text, m, regex(SPECIAL_VAR "=" REG DOT KIND))) {
             LinearExpression d = special_var(m[1]);
-            LinearExpression s = variable_registry.reg(regkind(m[3]), regnum(m[2]));
+            LinearExpression s = location(m[2])[regkind(m[3])];
             value_csts.push_back(d == s);
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "=" SPECIAL_VAR))) {
-            LinearExpression d = variable_registry.reg(regkind(m[2]), regnum(m[1]));
+            LinearExpression d = location(m[1])[regkind(m[2])];
             LinearExpression s = special_var(m[3]);
             value_csts.push_back(d == s);
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "=" REG DOT KIND))) {
-            LinearExpression d = variable_registry.reg(regkind(m[2]), regnum(m[1]));
-            LinearExpression s = variable_registry.reg(regkind(m[4]), regnum(m[3]));
+            LinearExpression d = location(m[1])[regkind(m[2])];
+            LinearExpression s = location(m[3])[regkind(m[4])];
             value_csts.push_back(d == s);
         } else if (regex_match(cst_text, m,
                                regex(REG DOT "type"
                                              "=" REG DOT "type"))) {
-            Variable d = variable_registry.type_reg(regnum(m[1]));
-            Variable s = variable_registry.type_reg(regnum(m[2]));
+            const Location d = location(m[1]);
+            const Location s = location(m[2]);
             type_equalities.push_back({d, s});
         } else if (regex_match(cst_text, m,
                                regex(REG DOT "type"
                                              "=" TYPE))) {
-            Variable d = variable_registry.type_reg(regnum(m[1]));
+            const Location d = location(m[1]);
             type_restrictions.push_back({d, TypeSet{string_to_type_encoding(m[2])}});
         } else if (regex_match(cst_text, m, regex(REG DOT "type" IN TYPE_SET))) {
-            Variable d = variable_registry.type_reg(regnum(m[1]));
+            const Location d = location(m[1]);
             const std::string inside = m[2]; // everything between the braces
 
             // Tokenize items inside {...} using the existing TYPE regex.
@@ -417,7 +424,7 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
 
             type_restrictions.push_back({d, ts});
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "=" IMM))) {
-            Variable d = variable_registry.reg(regkind(m[2]), regnum(m[1]));
+            Variable d = location(m[1])[regkind(m[2])];
             Number value;
             if (m[2] == "uvalue") {
                 value = unsigned_number(m[3]);
@@ -426,7 +433,7 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             }
             value_csts.push_back(d == value);
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "=" INTERVAL))) {
-            Variable d = variable_registry.reg(regkind(m[2]), regnum(m[1]));
+            Variable d = location(m[1])[regkind(m[2])];
             Number lb, ub;
             if (m[2] == "uvalue") {
                 lb = unsigned_number(m[3]);
@@ -438,8 +445,8 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             value_csts.push_back(lb <= d);
             value_csts.push_back(d <= ub);
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "-" REG DOT KIND "<=" IMM))) {
-            Variable d = variable_registry.reg(regkind(m[2]), regnum(m[1]));
-            Variable s = variable_registry.reg(regkind(m[4]), regnum(m[3]));
+            Variable d = location(m[1])[regkind(m[2])];
+            Variable s = location(m[3])[regkind(m[4])];
             Number diff = signed_number(m[5]);
             value_csts.push_back(d - s <= diff);
         } else if (regex_match(cst_text, m,
@@ -451,7 +458,7 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             } else {
                 Number lb = signed_number(m[1]);
                 Number ub = signed_number(m[2]);
-                Variable d = variable_registry.cell_var(DataKind::types, lb, ub - lb + 1);
+                const Location d = stack_cell(lb, ub);
                 type_restrictions.push_back({d, TypeSet{type}});
             }
         } else if (regex_match(cst_text, m,
@@ -459,14 +466,14 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
                                      "=" IMM))) {
             Number lb = signed_number(m[1]);
             Number ub = signed_number(m[2]);
-            Variable d = variable_registry.cell_var(DataKind::svalues, lb, ub - lb + 1);
+            Variable d = stack_cell(lb, ub)[DataKind::svalues];
             value_csts.push_back(d == signed_number(m[3]));
         } else if (regex_match(cst_text, m,
                                regex("s" ARRAY_RANGE DOT "uvalue"
                                      "=" IMM))) {
             Number lb = signed_number(m[1]);
             Number ub = signed_number(m[2]);
-            Variable d = variable_registry.cell_var(DataKind::uvalues, lb, ub - lb + 1);
+            Variable d = stack_cell(lb, ub)[DataKind::uvalues];
             value_csts.push_back(d == unsigned_number(m[3]));
         } else {
             throw RuntimeInputError(std::string("Unknown constraint: ") + cst_text);

@@ -8,32 +8,25 @@ Prevail uses a composite domain structure:
 
 ```text
 EbpfDomain
-├── TypeToNumDomain (type-guided numeric constraints)
+├── TypeToNumDomain (what is known of the value at each location)
 │   ├── TypeDomain (pointer type tracking)
 │   └── NumAbsDomain = AddBottom<FiniteDomain>
 │       └── FiniteDomain (finite-width arithmetic)
 │           └── ZoneDomain (Variable↔VertId mapping)
 │               └── splitdbm::SplitDBM (Split Difference Bound Matrix)
-└── ArrayDomain (stack memory modeling)
+└── ArrayDomain (which bytes of the stack are numbers, and which cells are tracked)
 ```
 
 ## EbpfDomain
 
 **File**: `src/crab/ebpf_domain.hpp`
 
-The top-level domain combining all tracking:
+The state of the program at one point, as the analysis knows it:
 
 ```cpp
-struct EbpfDomain {
-    TypeToNumDomain state;  // Type + numeric tracking
-    ArrayDomain stack;      // Stack memory model
-    
-    // Domain operations
-    EbpfDomain operator|(const EbpfDomain&) const;  // Join
-    EbpfDomain operator&(const EbpfDomain&) const;  // Meet
-    EbpfDomain widen(const EbpfDomain&) const;
-    EbpfDomain narrow(const EbpfDomain&) const;
-    bool operator<=(const EbpfDomain&) const;       // Ordering
+class EbpfDomain {
+    TypeToNumDomain state;             // The values in registers, in stack cells, and saved for a caller
+    std::optional<ArrayDomain> stack;  // The layout of the stack. Absent exactly if the state is Bottom
 };
 ```
 
@@ -47,65 +40,127 @@ struct EbpfDomain {
 
 Nothing is known about any other register or about the contents of the stack, so the program may not read them.
 
-## TypeToNumDomain (Type-Guided Numeric Constraints)
+## TypeToNumDomain (The Values of a Program)
 
-**File**: `src/crab/type_to_num.hpp`
+**Files**: `src/crab/type_to_num.hpp`, `src/crab/location.hpp`
 
-`TypeToNumDomain` tracks two things: the possible type of each register (number vs different pointer kinds), and numeric constraints (intervals / DBM constraints) over per-register variables.
+This is the domain that the checker and the transformer speak to. Its operations are about values, not about the two
+domains it is made of. This section describes the terms, and the two rules that make them safe to use.
 
-Some numeric variables are type-dependent ("kind variables") such as `packet_offset`, `stack_offset`, `ctx_offset`, etc. A kind variable is only meaningful when the type domain says the register may have the corresponding type; otherwise that variable is inactive / not applicable.
+### Terms
 
-### Type-Dependent Variables
+| Term | In the code | Example |
+|------|-------------|---------|
+| A **location** holds one value: a register, a cell of the stack, or a register that a call has saved | `Location` | `r1`, `s[4088...4095]`, `12/r6` |
+| A value has one of a set of **types**, its alternatives | `TypeSet` | `r1.type in {number, packet}` |
+| Each type has **fields**, which describe a value of that type | `type_to_kinds` | `packet_offset` of `packet` |
+| A field of a location is a **variable** of the numeric domain | `location[kind]` | `r1.packet_offset` |
+| A few variables are **quantities** of the program, and belong to no location | `variable_registry` | `packet_size` |
+| A pointer has a **position** in a region with a floor and a ceiling | `region_extent()` | `r1.packet_offset`, from `meta_offset` to `packet_size` |
 
-Each register has multiple associated variables:
+[Type system](type-system.md#fields) lists the fields of each type.
 
-| Variable | When Meaningful | Purpose |
-|----------|-----------------|---------|
-| `svalue` | type = NUM | Signed 64-bit value |
-| `uvalue` | type = NUM | Unsigned 64-bit value |
-| `ctx_offset` | type = CTX | Offset into context struct |
-| `stack_offset` | type = STACK | Offset from stack base |
-| `packet_offset` | type = PACKET | Offset into packet buffer |
-| `shared_offset` | type = SHARED | Offset into shared memory |
-| `shared_region_size` | type = SHARED | Size of the shared region |
-| `shared_access` | type = SHARED | Whether the program may read and write the region |
-| `stack_numeric_size` | type = STACK | Number of bytes from the pointer on that are known to be numeric |
-| `map_fd` | type = MAP | Map file descriptor |
-| `map_fd_programs` | type = MAP_PROGRAMS | Descriptor of a map of programs |
-| `func_offset` | type = FUNC | Label of the function |
-| `socket_offset` | type = SOCKET | Offset into socket structure |
-| `btf_id_offset` | type = BTF_ID | Offset into BTF-typed kernel object |
-| `alloc_mem_offset` | type = ALLOC_MEM | Offset into helper-allocated memory |
-| `alloc_mem_size` | type = ALLOC_MEM | Size of helper-allocated memory region |
+So a value is a tagged union: its type is the tag, and the fields of the type are the payload.
 
-### Type-Aware Domain Operations
+### What a constraint says
 
-This affects the main domain operations:
+A field has a meaning only where its location has the type that the field belongs to. A numeric constraint is therefore
+a conditional statement. The condition, its *guard*, is not written, because the variables imply it:
 
-* **Subsumption (A ⊆ B)** is type-aware: kind variables that are inactive in A are treated as "don't care" during numeric comparison, so states like `{r is NUM}` can be subsumed by `{r is NUM or PACKET, r.packet_offset = 5}` without failing on `packet_offset`. This is sound only because no transfer function decides anything by an inactive kind variable. In particular `svalue` and `uvalue` belong to NUM: a pointer has neither, and its [null check](type-system.md#null) is decided by its type.
+```text
+r1.packet_offset + 4 <= packet_size    reads    r1 is a packet pointer  →  r1.packet_offset + 4 <= packet_size
+r1.svalue <= r2.svalue                 reads    r1 and r2 are numbers   →  r1.svalue <= r2.svalue
+```
 
-* **Join** is type-aware: constraints on kind variables that exist only on the branch where the guarding type is possible are preserved instead of being dropped by a naive numeric join. So the number 0 joined with a pointer is a pointer that may be null.
+Precisely: the state contains a program state if *there are* values for the fields that have no meaning in it with
+which all constraints hold.
 
-* **Widening** does the same for a type that is new in the next iterate, whose variables have nothing to be widened from. It must not do so for a type that is only in the previous one: re-adding those constraints in every step can keep the sequence from converging. A type becomes new to a register at most once, since the type sets only grow, so this does not.
+### Two rules
 
-* **Meet and narrowing** are type-aware: kind variables whose guarding type does not survive the intersection of the type sets are forgotten, so a constraint that described a removed alternative (`{r is NUM or CTX, r.svalue = 0}` meeting `{r is CTX}`) can neither make the numeric meet infeasible nor be read as a fact about the type that remains. The per-type split in `join_over_types()` does the same for every variable whose type set it restricts.
+`TypeToNumDomain` keeps both, so its callers need not.
 
-Intuitively, this behaves like "splitting the numeric state by possible types", but it's implemented compactly as one relational numeric domain plus type-aware subsumption and join.
+1. **Whatever replaces a value forgets every field of the old one.** The new value may have a type that the old one had,
+   and then a leftover would be a false statement about it. Whatever only rules out a type forgets the fields of that type
+   too. This is not a matter of soundness, since a constraint whose guard is false says nothing. But it would still take
+   part in the numeric operations, where it can only do harm. So a field of a type that its location cannot have is
+   always unconstrained (normal form).
 
-### Type Assignment
+2. **A constraint is added only where its guard holds.** Suppose `r0` is a number or the context, and the program learns
+   `r1 <= r0` and `r0 <= r2`, as numbers. Adding both constraints to the numeric domain as they are would also make
+   `r1 <= r2` true where `r0` is the context, and there it need not be. `assume()` therefore splits the state by the type
+   of `r0`, adds the constraint to one part, and joins the parts.
 
-When type changes, irrelevant variables are havocked:
+Proving is easier than assuming. If the state entails a constraint, then the constraint holds wherever its guard does.
+That is all that a check needs, so **a check never splits**.
+
+### Operations
+
+| To | Use |
+|----|-----|
+| Ask what a value may be | `types_of`, `is_in_group`, `may_have_type`, `is_nullable_pointer` |
+| Ask about one value where another has certain types | `types().given(location, types)` |
+| Ask about fields, where they have a meaning | `entail`, `intersect`, `eval_interval` |
+| Keep the states in which something holds | `restrict_to(location, types)`, `assume_eq_types(a, b)`, `assume(constraint)` |
+| Replace a value | `assign(to, from)`, `assign_number`, `assign_pointer`, `havoc(location)` |
+| Change one field of a value | `assign(field, expression)`, `set(field, interval)`, `havoc(field)`, `move_pointer` |
+| Compute with numbers | `numbers(result, {operands})`, which is the arithmetic of `FiniteDomain` |
+| Treat each type of a value in its own way | `split_by_type(state, location, transition)` |
+
+A transfer function reads as what the instruction does. This is a load of the pointer to the end of the packet:
 
 ```cpp
-void TypeToNumDomain::assign_type(Reg r, Type t) {
-    type_domain.assign(r, t);
-    
-    // Havoc variables not meaningful for this type
-    if (t != T_CTX) num_domain.havoc(r.ctx_offset);
-    if (t != T_STACK) num_domain.havoc(r.stack_offset);
-    // ... etc
-}
+state.assign_pointer(target, T_PACKET);
+state.assign(reg_pack(target).packet_offset, variable_registry.packet_size());
 ```
+
+`EbpfDomain` puts the stack next to these values, and has the operations that need both:
+
+| To | Use |
+|----|-----|
+| Read or write the stack | `load(target, access)`, `store(access, value)`, `store_numbers(pointer, width)`, `havoc_stack` |
+| Move a pointer, of any type | `move_pointer(reg, type, n)` |
+| Ask whether bytes are numbers | `holds_numbers(reg, offset, width)` |
+
+A stack pointer carries `stack_numeric_size`, the number of bytes from its position upwards that are numbers. So a write
+to the stack changes what is true of the pointers into it. These operations keep the two in step, and nothing else
+changes the stack.
+
+There is one question about numeric bytes, because it has two sources. The stack knows which bytes are numbers on every
+path. `stack_numeric_size` knows it relative to a pointer, and is the better of the two after a merge: if one path makes
+a map key at `r10 - 48` and the other at `r10 - 32`, then neither range is numeric on both paths, but the 8 bytes at `r2`
+are.
+
+`split_by_type` works on an `EbpfDomain` too. Then the parts have their own stack, so a store through a pointer that may
+point elsewhere changes the stack only in the part in which it points there. A value with one possible type is not
+copied, and that is nearly every value: of the registers with a known type in the sample programs, about 97 of 100 have
+one type, and nearly all others are a pointer that may be null.
+
+`add_unguarded` adds a constraint to the numeric domain as it is. It is for describing a state from outside, where the
+types are given along with the constraints, and for a guess that is checked later.
+
+### Lattice operations
+
+All of them follow from what a constraint says:
+
+* **Subsumption (A ⊆ B)** ignores what B says of a type that the location cannot have in A: `{r is NUM}` is below
+  `{r is NUM or PACKET, r.packet_offset = 5}`.
+
+* **Join** keeps the bounds of a field whose type is possible on one side only. The numeric join alone would take the
+  unconstrained field of the other side for "any value". So the number 0 joined with a pointer is a pointer that may be
+  null. Relations of such a field to other variables are lost.
+
+* **Widening** does the same for a type that is new in the next iterate, whose fields have nothing to be widened from. It
+  must not do so for a type that is only in the previous one: re-adding those constraints in every step can keep the
+  sequence from converging. A type becomes new to a location at most once, since the type sets only grow, so this does
+  not.
+
+* **Meet and narrowing** forget the fields of types that they rule out, before those can contradict each other:
+  `{r is NUM or CTX, r.svalue = 0}` meets `{r is CTX}`. Of a field of one of several remaining types, meet keeps
+  only the bounds, since a relation could refute states of the other types (the second rule).
+
+There is one numeric state, not one for each combination of types. The latter would be `k^n` states for `k` types and `n`
+locations, nearly all of them equal. `split_by_type` makes the few that one operation needs, for as long as it needs
+them.
 
 ## TypeDomain
 
@@ -155,14 +210,15 @@ DSU representative comparison.
   are unified. Empty intersection -> bottom.
 
 - **Subsumption (<=)**: `A <= B` iff every type set in A is a subset of the
-  corresponding set in B, and every equality in A is also present in B.
+  corresponding set in B, and every equality in B also holds in A.
 
 - **Unify (add_constraint x == y)**: Merge the classes of x and y; intersect their
   type sets. Transitive: assume_eq(x,y) then assume_eq(y,z) narrows all three.
 
 - **restrict_to(v, mask)**: Intersect v's type set with mask (non-convex narrowing).
 
-- **remove_type(v, te)**: Remove a single type from v's set.
+- **given(v, mask)**: The types of all variables in the states in which that of v is in mask. It answers questions such
+  as "is the stored value a number wherever the pointer does not point to the stack?".
 
 ## NumAbsDomain
 
@@ -295,69 +351,29 @@ Closure and join compute the weight of a derived edge as a sum of stored weights
 
 **File**: `src/crab/array_domain.hpp`
 
-Models stack memory as an array of cells.
+The layout of the stack. [Memory model](memory-model.md#stack-memory) describes the stack itself. The domain keeps
 
-### Cell-Based Representation
+- the **numeric bytes**, a set of bytes that certainly hold numbers, and
+- the **cells** that are tracked, each a range of bytes that is read or written as one value.
 
-The stack is divided into cells, where each cell tracks:
-- **Offset range**: `[lb, ub]` byte range
-- **Type**: What kind of value is stored
-- **Value constraints**: Numeric bounds if applicable
+It does not keep the values. A cell is a location like a register, so its type and its fields are in `TypeToNumDomain`,
+and a spill is the same operation as a register move: `state.assign(cell, reg)`.
 
-```cpp
-struct Cell {
-    Interval offset;    // Byte range covered
-    Type type;          // Type of stored value
-    Var value;          // Variable tracking the value
-};
-```
+| Operation | Effect |
+|-----------|--------|
+| `load(state, target, addr, width, is_num)` | Assign the value of those bytes to `target` |
+| `store(state, addr, width, is_num)` | Forget what the write may replace, and return the cell to assign the new value to, if the address is known |
+| `store_numbers(state, addr, width, surely)` | A helper writes numbers there, or may write them |
+| `havoc(state, addr, width)` | The bytes may hold anything |
 
-### Overlapping Cells
+**Every cell that the state knows something of is in the set of cells.** A write relies on this to forget what it
+replaces. Which cells are in the set says nothing else, so join takes the union.
 
-eBPF allows unaligned access, so cells may overlap:
+### Overlapping cells
 
-```
-Stack layout:
-[0-3]  : 32-bit value A
-  [2-5]: 32-bit value B (overlaps A!)
-[0-7]  : 64-bit value C (contains both)
-```
-
-When a store overlaps existing cells:
-1. Remove cells that are completely overwritten
-2. Invalidate cells that are partially overwritten
-3. Add new cell for the store
-
-### Load Operation
-
-```cpp
-Value load(Offset offset, Width width) {
-    // Find cell exactly matching [offset, offset+width)
-    Cell* cell = find_exact_cell(offset, width);
-    
-    if (cell) {
-        return cell->value;  // Return tracked value
-    } else {
-        return TOP;  // Unknown value
-    }
-}
-```
-
-### Store Operation
-
-```cpp
-void store(Offset offset, Width width, Value val, Type type) {
-    // Kill overlapping cells
-    remove_overlapping(offset, width);
-    
-    // Create new cell
-    cells.insert(Cell{
-        .offset = [offset, offset+width),
-        .type = type,
-        .value = val
-    });
-}
-```
+The program may access the stack with any width at any offset, so a cell may cover a part of another one. A write forgets every cell that shares a byte with it. If such a cell held a constant, its bytes are known,
+and those that are not written become cells of their own. In the same way, a load that matches no cell yields a constant
+if all its bytes are known from other cells.
 
 ## Domain Composition
 
@@ -375,7 +391,7 @@ EbpfDomain join(EbpfDomain a, EbpfDomain b) {
     }
 
     // Numeric domain: join constraints
-    // (the bounds of a kind variable are kept if only one state has its type)
+    // (the bounds of a field are kept if only one state has its type)
     result.num = a.num | b.num;
     
     // Array domain: join cells
@@ -427,7 +443,7 @@ struct RegPack {
 
 > See [instruction-semantics.md](instruction-semantics.md#register-model) for the complete RegPack definition.
 
-This is managed by a thread-local variable registry.
+`reg_pack(location)` gives these variables for a register, a stack cell or a saved register.
 
 ### Sparse Representation
 

@@ -270,7 +270,7 @@ post:
   - pc[8]-packet_size<=0
   - r0.type=number
   - r1.packet_offset=0
-  - r1.packet_offset-packet_size<=-1  # unclear if this should be here
+  - r1.packet_offset-packet_size<=0
   - r1.type=packet
   - r2.type=number
   - r3.type=number

@@ -318,16 +318,16 @@ Skip any test marked as SLOW unless specifically requested.
 
 ---
 
-### Test 21: Non-Numerical Map Key (bpf_sock)
+### Test 21: Non-Numerical Map Key (bpf_loop_helper)
 
 ```bash
-./bin/prevail ebpf-samples/cilium-core/bpf_sock.o "cgroup/recvmsg6" -v
+./bin/prevail ebpf-samples/build/bpf_loop_helper.o .text loop_callback -v
 ```
 
-**Expected error**: `Illegal map update with a non-numerical value [4048-4072) (within(r2:key_size(r1)))`
+**Expected error**: `Illegal map update with a non-numerical value [4092-4096) (within(r2:key_size(r1)))`
 **Pattern**: 4.9 - Map Key/Value Size Mismatch (non-numeric variant)
-**Key invariant**: Stack region `[4048-4072)` contains bytes not proven numeric — some bytes in the map key buffer were not initialized with numeric values
-**Fix**: Initialize all bytes of the map key structure before passing to map helper
+**Key invariant**: Stack region `[4092-4096)` is not proven numeric — it holds the low bytes of `r1`, an argument of the function whose type is not known when the function is analyzed as a program of its own
+**Fix**: Initialize all bytes of the map key with numbers before passing it to the map helper
 
 ---
 

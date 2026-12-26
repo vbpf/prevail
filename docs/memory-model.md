@@ -56,7 +56,8 @@ entry function only.
 A store with a known offset and width replaces the cells that it overlaps. A load of exactly the bytes of a cell gives
 its value. A load of other bytes gives a number if all of them are numeric, with a value that is known only in simple
 cases, and otherwise a register that the program may not use. The latter covers bytes that were never written and parts
-of a pointer.
+of a pointer. Either way the bytes are a cell from then on, if the offset is known and they could hold a value: the next
+load of them gives the same one.
 
 A store at an offset that is not known may have changed any byte that it could reach, so what was known about those
 bytes is forgotten.

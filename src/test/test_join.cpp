@@ -8,7 +8,7 @@
 
 using namespace prevail;
 
-using TypeRestrictions = std::vector<std::pair<Variable, TypeSet>>;
+using TypeRestrictions = std::vector<std::pair<Location, TypeSet>>;
 
 static void require_join(const TypeRestrictions& a_type, const std::vector<LinearConstraint>& a_csts,
                          const TypeRestrictions& b_type, const std::vector<LinearConstraint>& b_csts,
@@ -24,17 +24,17 @@ static void require_join(const TypeRestrictions& a_type, const std::vector<Linea
 }
 
 static const RegPack r0 = reg_pack(0);
-static const Variable r0_type = reg_type(Reg{0});
+static const Location r0_type = Reg{0};
 static const RegPack r1 = reg_pack(1);
-static const Variable r1_type = reg_type(Reg{1});
+static const Location r1_type = Reg{1};
 static const RegPack r2 = reg_pack(2);
-static const Variable r2_type = reg_type(Reg{2});
+static const Location r2_type = Reg{2};
 static const RegPack r6 = reg_pack(6);
-static const Variable r6_type = reg_type(Reg{6});
+static const Location r6_type = Reg{6};
 static const RegPack r7 = reg_pack(7);
-static const Variable r7_type = reg_type(Reg{7});
+static const Location r7_type = Reg{7};
 static const RegPack r10 = reg_pack(10);
-static const Variable r10_type = reg_type(Reg{10});
+static const Location r10_type = Reg{10};
 
 TEST_CASE("EbpfDomain basic join", "[join][lattice]") {
     using namespace dsl_syntax;
@@ -594,7 +594,7 @@ TEST_CASE("derived weights do not double round after round", "[join][closure]") 
     using namespace dsl_syntax;
     // Enough rounds to overflow 128 bits by doubling, from 2^64 or from -1.
     constexpr int rounds = 140;
-    const auto var = [](const int i) { return variable_registry.cell_var(DataKind::uvalues, 8 * i, 8); };
+    const auto var = [](const int i) { return Location::cell(8 * i, 8)[DataKind::uvalues]; };
     ZoneDomain dom;
 
     // high and low become copies of a pair of variables, or else are only known to be ordered.
