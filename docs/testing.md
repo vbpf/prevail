@@ -5,8 +5,9 @@ All tests run from the root of the repository, since they read `test-data/` and 
 | Program | Runs |
 |---------|------|
 | `bin/tests` | every test: unit tests, YAML suites, conformance tests and the sample programs ([Catch2](https://github.com/catchorg/Catch2) v3) |
-| `ctest --test-dir build` | the same tests, with one entry per sample object, so that they can run in parallel |
+| `ctest --test-dir build` | the same tests, with one entry per sample object, so that they can run in parallel, and a short run of the fuzzer |
 | `bin/run_yaml` | the cases of one YAML file |
+| `bin/soundness_fuzzer` | random instructions, comparing the analysis with concrete runs: [Soundness fuzzing](soundness-fuzzing.md) |
 
 ```bash
 ctest --test-dir build -j4                  # everything, in parallel; this is what CI runs
@@ -33,6 +34,9 @@ A YAML case has a context of 64 bytes that the program may read and write direct
 
 A change to the analysis needs a test that fails without it. If the change makes the verifier refuse something, add the
 nearest program that must still pass as well.
+
+A change to a transfer function or to an operation of a domain is also worth a longer run of the
+[soundness fuzzer](soundness-fuzzing.md) than the one in `ctest`.
 
 ## YAML tests
 

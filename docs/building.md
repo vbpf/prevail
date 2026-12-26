@@ -121,6 +121,7 @@ After building, you'll find these executables in `bin/`:
 | `prevail` | Main verifier CLI tool |
 | `tests` | Catch2 test runner |
 | `run_yaml` | YAML test case runner |
+| `soundness_fuzzer` | Comparison of the analysis with random concrete runs |
 
 ## Running Tests
 

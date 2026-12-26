@@ -16,6 +16,7 @@ This documentation provides a comprehensive guide to understanding the Prevail e
 | [Failure Slicing](failure-slicing.md) | Minimal diagnostic slices for verification failures |
 | [Building](building.md) | Build instructions for all platforms |
 | [Testing](testing.md) | Test infrastructure and conformance testing |
+| [Soundness Fuzzing](soundness-fuzzing.md) | Random concrete runs compared with the analysis |
 | [Glossary](glossary.md) | Terminology and definitions |
 | [LLM Context](llm-context.md) | Guide for LLM-assisted failure diagnosis |
 
