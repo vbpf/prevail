@@ -15,7 +15,9 @@
 #include "crab/type_encoding.hpp"
 #include "crab/var_registry.hpp"
 #include "ir/call_resolver.hpp"
+#include "ir/program.hpp"
 #include "ir/syntax.hpp"
+#include "ir/unmarshal.hpp"
 #include "platform.hpp"
 #include "verifier.hpp"
 
@@ -750,6 +752,17 @@ void print(const InstructionSeq& insts, std::ostream& out, const std::optional<c
         }
         pc += size(ins);
     }
+}
+
+bool disassemble(const RawProgram& raw_prog, const VerifierOptions& options, std::ostream& out,
+                 const std::optional<const Label>& label_to_print, const bool print_line_info) {
+    const auto inst_seq = unmarshal(raw_prog, options);
+    if (!inst_seq) {
+        out << "unmarshaling error at " << inst_seq.error();
+        return false;
+    }
+    print(*inst_seq, out, label_to_print, print_line_info, &raw_prog.info);
+    return true;
 }
 
 std::ostream& operator<<(std::ostream& o, const EbpfMapDescriptor& desc) {

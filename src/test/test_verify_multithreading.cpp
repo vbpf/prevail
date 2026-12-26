@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 
+#include "ir/unmarshal.hpp"
 #include "test/parse.hpp"
 #include "test_verify.hpp"
 
@@ -14,8 +15,7 @@ static prevail::Program prepare(const std::string& section) {
                                                          &prevail::g_ebpf_platform_linux);
     REQUIRE(raw_progs.size() == 1);
     prevail::RawProgram raw_prog = raw_progs.back();
-    auto prog_or_error = prevail::unmarshal(raw_prog, {});
-    auto inst_seq = std::get_if<prevail::InstructionSeq>(&prog_or_error);
+    const auto inst_seq = prevail::unmarshal(raw_prog, {});
     REQUIRE(inst_seq);
     return prevail::Program::from_sequence(*inst_seq, raw_prog.info, {});
 }

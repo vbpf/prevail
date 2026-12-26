@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+// Not installed, and not to be included by a header that is: this needs C++23, while users of the library are
+// promised C++20 (target_compile_features in CMakeLists.txt). They have Program::from_raw() and disassemble().
+
+#include <expected>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "ir/syntax.hpp"
@@ -27,11 +30,9 @@ namespace prevail {
  *  caller, not of the program.
  */
 [[nodiscard]]
-std::variant<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog,
-                                                    std::vector<std::vector<std::string>>& notes,
-                                                    const prevail::VerifierOptions& options);
+std::expected<InstructionSeq, std::string>
+unmarshal(const RawProgram& raw_prog, std::vector<std::vector<std::string>>& notes, const VerifierOptions& options);
 [[nodiscard]]
-std::variant<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog,
-                                                    const prevail::VerifierOptions& options);
+std::expected<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog, const VerifierOptions& options);
 
 } // namespace prevail

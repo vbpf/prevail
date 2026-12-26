@@ -37,6 +37,7 @@
 #include "ebpf_verifier.hpp"
 #include "io/elf_loader.hpp"
 #include "io/elf_reader.hpp"
+#include "ir/unmarshal.hpp"
 #include "platform.hpp"
 
 using namespace prevail;
@@ -3884,12 +3885,11 @@ TEST_CASE("ELF loader treats the address of an unresolved extern as an unknown n
 
         const VerifierOptions options{};
         const auto sequence = unmarshal(programs[0], options);
-        REQUIRE(std::holds_alternative<InstructionSeq>(sequence));
-        const auto& [label, load, _] = std::get<InstructionSeq>(sequence).at(1);
+        REQUIRE(sequence.has_value());
+        const auto& [label, load, _] = sequence.value().at(1);
         REQUIRE(load == Instruction{LoadPseudo{.dst = Reg{1}, .addr = {.kind = PseudoAddress::Kind::EXTERN_ADDR}}});
         const ThreadLocalGuard guard;
-        REQUIRE_FALSE(
-            verify(Program::from_sequence(std::get<InstructionSeq>(sequence), programs[0].info, options), options));
+        REQUIRE_FALSE(verify(Program::from_sequence(sequence.value(), programs[0].info, options), options));
     }
 
     SECTION("strong and weak data symbols") {
@@ -4313,9 +4313,9 @@ TEST_CASE("ELF loader loads the address of code as a function pointer", "[elf][h
     const VerifierOptions options{};
     const auto verifies = [&](const RawProgram& program) {
         const auto sequence = unmarshal(program, options);
-        REQUIRE(std::holds_alternative<InstructionSeq>(sequence));
+        REQUIRE(sequence.has_value());
         const ThreadLocalGuard guard;
-        return verify(Program::from_sequence(std::get<InstructionSeq>(sequence), program.info, options), options);
+        return verify(Program::from_sequence(sequence.value(), program.info, options), options);
     };
 
     SECTION("code guarded by a test of the address is verified") {
@@ -4332,8 +4332,8 @@ TEST_CASE("ELF loader loads the address of code as a function pointer", "[elf][h
         REQUIRE(programs.size() == 1);
         REQUIRE(programs[0].info.func_address_offsets == std::set<size_t>{1});
         const auto sequence = unmarshal(programs[0], options);
-        REQUIRE(std::holds_alternative<InstructionSeq>(sequence));
-        const auto& [label, load, _] = std::get<InstructionSeq>(sequence).at(1);
+        REQUIRE(sequence.has_value());
+        const auto& [label, load, _] = sequence.value().at(1);
         REQUIRE(load == Instruction{LoadPseudo{.dst = Reg{1}, .addr = {.kind = PseudoAddress::Kind::FUNC_ADDR}}});
         REQUIRE_FALSE(verifies(programs[0]));
     }

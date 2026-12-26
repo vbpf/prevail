@@ -772,19 +772,18 @@ struct Unmarshaller {
     }
 };
 
-std::variant<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog, vector<vector<string>>& notes,
-                                                    const prevail::VerifierOptions& options) {
+std::expected<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog, vector<vector<string>>& notes,
+                                                     const VerifierOptions& options) {
     try {
         return Unmarshaller{notes, raw_prog.info}.unmarshal(raw_prog.prog, options);
     } catch (InvalidInstruction& arg) {
         std::ostringstream ss;
         ss << arg.pc << ": " << arg.what() << "\n";
-        return ss.str();
+        return std::unexpected(ss.str());
     }
 }
 
-std::variant<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog,
-                                                    const prevail::VerifierOptions& options) {
+std::expected<InstructionSeq, std::string> unmarshal(const RawProgram& raw_prog, const VerifierOptions& options) {
     vector<vector<string>> notes;
     return unmarshal(raw_prog, notes, options);
 }

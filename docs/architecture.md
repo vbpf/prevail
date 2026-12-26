@@ -201,13 +201,13 @@ bool verify_section(const std::string& path, const std::string& section) {
     const VerifierOptions options;
     ElfObject elf{path, options, &g_ebpf_platform_linux};
     for (const RawProgram& raw_prog : elf.get_programs(section)) {
-        const auto decoded = unmarshal(raw_prog, options);
-        if (const auto* error = std::get_if<std::string>(&decoded)) {
-            std::cerr << *error << "\n";
+        std::vector<std::vector<std::string>> notes;
+        const std::optional<Program> program = Program::from_raw(raw_prog, notes, options);
+        if (!program) {
+            std::cerr << notes.back().back() << "\n";
             return false;
         }
-        const AnalysisContext context{
-            Program::from_sequence(std::get<InstructionSeq>(decoded), raw_prog.info, options), options};
+        const AnalysisContext context{*program, options};
         const AnalysisResult result = analyze(context);
         if (result.failed) {
             if (const auto error = result.find_first_error()) {

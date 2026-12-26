@@ -3,7 +3,10 @@
 #pragma once
 
 #include <map>
+#include <optional>
+#include <ostream>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "cfg/cfg.hpp"
@@ -69,6 +72,14 @@ class Program {
 
     static Program from_sequence(const InstructionSeq& inst_seq, const ProgramInfo& info,
                                  const VerifierOptions& options);
+
+    /// Decodes the bytecode of a program and builds the Program from it. If the bytecode cannot be decoded, there is
+    /// none, and the last of `notes` says why. `notes` also gets the warnings of the decoder.
+    ///
+    /// \throw what from_sequence() throws for a program that can be decoded.
+    [[nodiscard]]
+    static std::optional<Program> from_raw(const RawProgram& raw_prog, std::vector<std::vector<std::string>>& notes,
+                                           const VerifierOptions& options);
 };
 
 class InvalidControlFlow final : public RuntimeInputError {
@@ -86,4 +97,9 @@ std::vector<Assertion> get_assertions(const Instruction& ins, const ProgramInfo&
 
 void print_program(const Program& prog, std::ostream& os, const VerbosityOptions& verbosity);
 void print_dot(const Program& prog, const std::string& outfile);
+
+/// Writes the disassembly of `raw_prog`, or only of the instruction at `label_to_print`. If the bytecode cannot be
+/// decoded, writes why instead and returns false.
+bool disassemble(const RawProgram& raw_prog, const VerifierOptions& options, std::ostream& out,
+                 const std::optional<const Label>& label_to_print = {}, bool print_line_info = false);
 } // namespace prevail
