@@ -3200,15 +3200,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "cgroup/recvmsg6": {
-                "kind": "VerifierMapTyping",
-                "reason": "map value/key typing and scalarization are too conservative here",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "bpf_wireguard.o": {

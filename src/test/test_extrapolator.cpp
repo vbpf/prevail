@@ -27,7 +27,7 @@ EbpfDomain make_domain(const TypeSet& types, const int upper_bound) {
     using namespace dsl_syntax;
 
     const RegPack r0 = reg_pack(0);
-    return EbpfDomain::from_constraints({{reg_type(Reg{0}), types}}, {r0.svalue >= 0, r0.svalue <= upper_bound});
+    return EbpfDomain::from_constraints({{Reg{0}, types}}, {r0.svalue >= 0, r0.svalue <= upper_bound});
 }
 
 } // namespace

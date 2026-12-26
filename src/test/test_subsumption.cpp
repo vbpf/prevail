@@ -7,7 +7,7 @@
 
 using namespace prevail;
 
-using TypeRestrictions = std::vector<std::pair<Variable, TypeSet>>;
+using TypeRestrictions = std::vector<std::pair<Location, TypeSet>>;
 
 // Assert that the domain defined by `specific_csts` is subsumed by the one from `general_csts`.
 // (i.e., specific <= general)
@@ -27,9 +27,9 @@ static void require_not_subsumes(const TypeRestrictions& a_type, const std::vect
 }
 
 static const RegPack r0 = reg_pack(0);
-static const Variable r0_type = reg_type(Reg{0});
+static const Location r0_type = Reg{0};
 static const RegPack r1 = reg_pack(1);
-static const Variable r1_type = reg_type(Reg{1});
+static const Location r1_type = Reg{1};
 
 TEST_CASE("Basic subsumption properties", "[subsumption][lattice]") {
     using namespace dsl_syntax;

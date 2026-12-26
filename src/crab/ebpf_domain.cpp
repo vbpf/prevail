@@ -5,6 +5,7 @@
 
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -33,7 +34,7 @@ std::optional<int64_t> EbpfDomain::get_stack_offset(const Reg& reg) const {
     if (state.get_type(reg) != T_STACK) {
         return std::nullopt;
     }
-    const auto offset = state.values.eval_interval(reg_pack(reg).stack_offset);
+    const auto offset = state.eval_interval(reg_pack(reg).stack_offset);
     // Pointer arithmetic does not wrap stack_offset and deps are collected before the
     // access is bounds-checked, so the singleton may exceed any machine integer. Any
     // offset that can pass valid_access fits in 32 bits; report nothing otherwise so
@@ -171,21 +172,21 @@ EbpfDomain EbpfDomain::calculate_constant_limits(const AnalysisContext& context,
     EbpfDomain inv = top(context);
     using namespace dsl_syntax;
     for (const int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}) {
-        const auto r = variable_registry.reg_pack(i);
-        inv.add_value_constraint(r.svalue <= std::numeric_limits<int32_t>::max());
-        inv.add_value_constraint(r.svalue >= std::numeric_limits<int32_t>::min());
-        inv.add_value_constraint(r.uvalue <= std::numeric_limits<uint32_t>::max());
-        inv.add_value_constraint(r.uvalue >= 0);
-        inv.add_value_constraint(r.stack_offset <= context.runtime().total_stack_size());
-        inv.add_value_constraint(r.stack_offset >= 0);
-        inv.add_value_constraint(r.shared_offset <= r.shared_region_size);
-        inv.add_value_constraint(r.shared_offset >= 0);
-        inv.add_value_constraint(r.packet_offset <= variable_registry.packet_size());
-        inv.add_value_constraint(r.packet_offset >= 0);
+        const auto r = reg_pack(i);
+        inv.add_unguarded(r.svalue <= std::numeric_limits<int32_t>::max());
+        inv.add_unguarded(r.svalue >= std::numeric_limits<int32_t>::min());
+        inv.add_unguarded(r.uvalue <= std::numeric_limits<uint32_t>::max());
+        inv.add_unguarded(r.uvalue >= 0);
+        inv.add_unguarded(r.stack_offset <= context.runtime().total_stack_size());
+        inv.add_unguarded(r.stack_offset >= 0);
+        inv.add_unguarded(r.shared_offset <= r.shared_region_size);
+        inv.add_unguarded(r.shared_offset >= 0);
+        inv.add_unguarded(r.packet_offset <= variable_registry.packet_size());
+        inv.add_unguarded(r.packet_offset >= 0);
         for (const Variable counter : loop_counters) {
-            inv.add_value_constraint(counter <= std::numeric_limits<int32_t>::max());
-            inv.add_value_constraint(counter >= 0);
-            inv.add_value_constraint(counter <= r.svalue);
+            inv.add_unguarded(counter <= std::numeric_limits<int32_t>::max());
+            inv.add_unguarded(counter >= 0);
+            inv.add_unguarded(counter <= r.svalue);
         }
     }
     return inv;
@@ -208,149 +209,174 @@ EbpfDomain EbpfDomain::narrow(const EbpfDomain& other) const {
     return EbpfDomain{state.narrow(other.state), *stack & *other.stack};
 }
 
-// State mutators on EbpfDomain are responsible for maintaining the
-// "state.is_bottom() <=> !stack" invariant: if a constraint drives the
-// numeric (or type) sub-domain to bottom, drop the stack so that observers
-// don't read a materialized stack on a bottom domain.
-void EbpfDomain::normalize_after_state_mutation() {
+void EbpfDomain::normalize() {
     if (state.is_bottom()) {
         stack.reset();
     }
 }
 
-void EbpfDomain::add_value_constraint(const LinearConstraint& cst) {
-    state.values.add_constraint(cst);
-    normalize_after_state_mutation();
-}
-
-void EbpfDomain::assume_eq_types(const Variable v1, const Variable v2) {
-    state.assume_eq_types(v1, v2);
-    normalize_after_state_mutation();
-}
-
-void EbpfDomain::restrict_type(const Variable v, const TypeSet& ts) {
-    state.types.restrict_to(v, ts);
-    normalize_after_state_mutation();
-}
-
-void EbpfDomain::havoc(const Variable var) {
-    // TODO: type inv?
-    state.values.havoc(var);
-}
-
-// Get the start and end of the range of possible map fd values.
-// In the future, it would be cleaner to use a set rather than an interval
-// for map fds.
-bool EbpfDomain::get_map_fd_range(const Reg& map_fd_reg, const AnalysisContext& context, int32_t* start_fd,
-                                  int32_t* end_fd) const {
-    const Interval& map_fd_interval = state.values.eval_interval(reg_pack(map_fd_reg).map_fd);
-    const auto lb = map_fd_interval.lb().number();
-    const auto ub = map_fd_interval.ub().number();
-    if (!lb || !lb->fits<int32_t>() || !ub || !ub->fits<int32_t>()) {
-        return false;
+void EbpfDomain::track(const Location& location) {
+    if (stack) {
+        stack->track(location);
     }
-    *start_fd = lb->narrow<int32_t>();
-    *end_fd = ub->narrow<int32_t>();
-
-    // The range holds finite_size() + 1 descriptors; resolve at most max_map_fd_range of them.
-    return *map_fd_interval.finite_size() < context.runtime().max_map_fd_range;
 }
 
-// All maps in the range must have the same type for us to use it.
-std::optional<uint32_t> EbpfDomain::get_map_type(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int32_t start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
+void EbpfDomain::add_unguarded(const LinearConstraint& cst) {
+    state.add_unguarded(cst);
+    for (const Variable& v : cst.expression().variable_terms() | std::views::keys) {
+        if (const auto location = Location::of(v)) {
+            track(*location);
+        }
+    }
+    normalize();
+}
+
+void EbpfDomain::assume_eq_types(const Location& a, const Location& b) {
+    state.assume_eq_types(a, b);
+    normalize();
+}
+
+void EbpfDomain::restrict_to(const Location& location, const TypeSet types) {
+    state.restrict_to(location, types);
+    normalize();
+}
+
+bool EbpfDomain::holds_numbers(const Reg& reg, const int offset, const LinearExpression& width) const {
+    using namespace dsl_syntax;
+    const auto pointer = reg_pack(reg);
+    const LinearExpression addr = pointer.stack_offset + offset;
+    if (stack->all_num_lb_ub(state.eval_interval(addr), state.eval_interval(addr + width))) {
+        return true;
+    }
+    // stack_numeric_size counts numeric bytes from stack_offset upwards, while the access starts `offset`
+    // bytes away from it: it says nothing about the bytes below, and only size - offset bytes remain above.
+    return offset >= 0 && state.entail(width <= pointer.stack_numeric_size - offset);
+}
+
+// If more bytes are known to be numeric from the stack pointer at `location` upwards than its stack_numeric_size says,
+// record that.
+//
+// Invariant: every constraint on a stack_numeric_size held by the numeric domain is true of N, the length of the run of
+// numeric bytes that starts at the stack_offset of the same location. The domain keeps no constant upper bound on these
+// variables (is_min_only), since a constant is only ever proved as a lower bound on N, but it does keep relations
+// between them, such as the equality a copy creates. Join, meet and widening are sound for such true facts, so the
+// transfer functions must not record a relation that can be false.
+//
+// The relations follow from N2 = N1 - n for two pointers n bytes apart, 0 <= n <= N1. Writing numbers only makes runs
+// longer, and then the n bytes between the pointers are still numeric, so such a relation stays true. That is why
+// a bound that is already as good may stay as it is. It can be better than what the bytes show: in a state in which
+// only some alternatives have a stack pointer here, the bytes are those that are numeric in all of them.
+void EbpfDomain::raise_stack_numeric_size(const Location& location) {
+    const Variable size = location[DataKind::stack_numeric_sizes];
+    const int proved = stack->min_all_num_size(state.eval_interval(location[DataKind::stack_offsets]));
+    if (proved > 0 && !(state.eval_interval(size).lb() >= Number{proved})) {
+        state.assign(size, proved);
+    }
+}
+
+// The `width` bytes at `addr` have been written, by numbers or not. Bring the stack_numeric_size of every stack pointer
+// up to date: those in registers, on the stack itself, and saved for a caller.
+void EbpfDomain::update_stack_numeric_sizes(const Interval& addr, const Interval& width, const bool is_num) {
+    for (const Location& location : state.types().locations_with_type(T_STACK)) {
+        const Variable size = location[DataKind::stack_numeric_sizes];
+        // Whether the numeric run may touch the written bytes. Compare interval bounds instead of calling intersect(),
+        // which copies the whole numeric domain: this loop runs on every stack store for every stack pointer. The
+        // bounds over-approximate the relational answer, so no required update is skipped.
+        const Interval start = state.eval_interval(location[DataKind::stack_offsets]);
+        const Interval end = start + state.eval_interval(size);
+        if (addr.lb() <= end.ub() && (addr + width).ub() >= start.lb()) {
+            if (!is_num) {
+                state.havoc(size);
+            }
+            raise_stack_numeric_size(location);
+        }
+    }
+}
+
+// Add `n` to the position of `reg` in the states in which it is a pointer of type `type`.
+//
+// The stack_numeric_size of a stack pointer moves along. Let N be the run of numeric bytes at the old offset and N' the
+// run at the new one. If the pointer moves up, past bytes that are all numeric (0 <= n <= N), then N' = N - n exactly,
+// and recording that equality is sound. Otherwise N' is unrelated to N: a skipped byte may be a pointer and any number
+// of numeric bytes may follow. Recording N' = N - n then would bound N from below by N' + n, so a later proof of
+// numeric bytes at the new pointer (in a meet) would raise the size of the old one, e.g., of a copy that still points
+// at a spilled pointer (ANT-2026-5BZGMKXJ). In that case forget the size and recompute what the stack contents prove.
+void EbpfDomain::move_pointer(const Reg& reg, const TypeEncoding type, const LinearExpression& n) {
+    using namespace dsl_syntax;
+    if (type == T_STACK) {
+        const Variable size = reg_pack(reg).stack_numeric_size;
+        if (state.entail(n >= 0) && state.entail(n <= size)) {
+            state.assign(size, size - n);
+        } else {
+            state.havoc(size);
+        }
+    }
+    state.move_pointer(reg, type, n);
+    if (type == T_STACK) {
+        raise_stack_numeric_size(reg);
+    }
+}
+
+void EbpfDomain::load(const Location& target, const Deref& access, const bool big_endian) {
+    using namespace dsl_syntax;
+    const Interval addr = state.eval_interval(reg_pack(access.basereg).stack_offset + access.offset);
+    const bool is_num = holds_numbers(access.basereg, access.offset, access.width);
+    stack->load(state, target, addr, access.width, is_num, big_endian);
+}
+
+void EbpfDomain::store(const Deref& access, const Value& value, const bool big_endian) {
+    using namespace dsl_syntax;
+    const auto* reg = std::get_if<Reg>(&value);
+    // A register of unknown type may hold a pointer.
+    const bool is_num = !reg || state.is_in_group(*reg, TS_NUM);
+    const Interval addr = state.eval_interval(reg_pack(access.basereg).stack_offset + access.offset);
+    if (const auto cell = stack->store(state, addr, access.width, is_num, big_endian)) {
+        const Variable svalue = (*cell)[DataKind::svalues];
+        const Variable uvalue = (*cell)[DataKind::uvalues];
+        if (!reg) {
+            const uint64_t imm = std::get<Imm>(value).v;
+            state.assign_number(*cell);
+            state.assign(svalue, to_signed(imm));
+            state.assign(uvalue, imm);
+        } else if (is_num || access.width == 8) {
+            state.assign(*cell, *reg);
+        }
+        if (is_num && access.width < 8) {
+            // Keep track of numbers on the stack that might be used as array indices.
+            state.numbers(*cell).overflow_bounds(svalue, access.width * 8, true);
+            state.numbers(*cell).overflow_bounds(uvalue, access.width * 8, false);
+        }
+    }
+    update_stack_numeric_sizes(addr, Interval{access.width}, is_num);
+}
+
+void EbpfDomain::store_numbers(const Reg& pointer, const Interval& width, const bool surely, const bool big_endian) {
+    const Interval addr = state.eval_interval(reg_pack(pointer).stack_offset);
+    stack->store_numbers(state, addr, width, surely, big_endian);
+    update_stack_numeric_sizes(addr, width, true);
+}
+
+void EbpfDomain::havoc_stack(const Interval& addr, const Interval& width, const bool big_endian) {
+    stack->havoc(state, addr, width, big_endian);
+    update_stack_numeric_sizes(addr, width, false);
+}
+
+// In the future, it would be cleaner to use a set rather than an interval for map fds.
+std::optional<std::vector<const EbpfMapDescriptor*>> EbpfDomain::maps_of(const Reg& reg,
+                                                                         const AnalysisContext& context) const {
+    const Interval fds = state.eval_interval(reg_pack(reg).map_fd);
+    const auto lb = fds.lb().number();
+    const auto ub = fds.ub().number();
+    // The range holds finite_size() + 1 descriptors.
+    if (!lb || !lb->fits<int32_t>() || !ub || !ub->fits<int32_t>() ||
+        *fds.finite_size() >= context.runtime().max_map_fd_range) {
         return {};
     }
-
-    std::optional<uint32_t> type;
-    for (int32_t map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        if (!type.has_value()) {
-            type = map.type;
-        } else if (map.type != *type) {
-            return {};
-        }
+    std::vector<const EbpfMapDescriptor*> maps;
+    for (int64_t fd = lb->narrow<int32_t>(); fd <= ub->narrow<int32_t>(); fd++) {
+        maps.push_back(&context.map_descriptor(gsl::narrow<int>(fd)));
     }
-    return type;
-}
-
-std::optional<int> EbpfDomain::get_map_inner_map_fd(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
-        return {};
-    }
-
-    std::optional<int> inner_map_fd;
-    for (int map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        if (map.inner_map_fd == NO_INNER_MAP_FD) {
-            // Nothing says which maps this one holds, so nothing is known about the map a lookup yields.
-            return {};
-        }
-        if (!inner_map_fd.has_value()) {
-            inner_map_fd = map.inner_map_fd;
-        } else if (map.inner_map_fd != *inner_map_fd) {
-            return {};
-        }
-    }
-    return inner_map_fd;
-}
-
-Interval EbpfDomain::get_map_key_size(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
-        return Interval::top();
-    }
-
-    Interval result = Interval::bottom();
-    for (int map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        result = result | Interval{map.key_size};
-    }
-    return result;
-}
-
-Interval EbpfDomain::get_map_value_size(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
-        return Interval::top();
-    }
-
-    Interval result = Interval::bottom();
-    for (int map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        result = result | Interval(map.value_size);
-    }
-    return result;
-}
-
-Interval EbpfDomain::get_map_max_entries(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
-        return Interval::top();
-    }
-
-    Interval result = Interval::bottom();
-    for (int map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        result = result | Interval(map.max_entries);
-    }
-    return result;
-}
-
-Interval EbpfDomain::get_map_program_access(const Reg& map_fd_reg, const AnalysisContext& context) const {
-    int start_fd, end_fd;
-    if (!get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
-        return Interval::top();
-    }
-
-    Interval result = Interval::bottom();
-    for (int map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        result = result | Interval(static_cast<int>(map.program_access));
-    }
-    return result;
+    return maps;
 }
 
 ExtendedNumber EbpfDomain::get_loop_count_upper_bound(const std::span<const Variable> loop_counters) const {
@@ -360,21 +386,12 @@ ExtendedNumber EbpfDomain::get_loop_count_upper_bound(const std::span<const Vari
     }
     // Each loop head has its own counter, and a counter is never reset: the iterations add up.
     for (const Variable counter : loop_counters) {
-        ub += state.values.eval_interval(counter).ub();
+        ub += state.eval_interval(counter).ub();
     }
     return ub;
 }
 
-Interval EbpfDomain::get_r0() const { return state.values.eval_interval(reg_pack(R0_RETURN_VALUE).svalue); }
-
-std::ostream& operator<<(std::ostream& o, const TypeToNumDomain& dom) {
-    if (dom.is_bottom()) {
-        o << "_|_";
-    } else {
-        o << dom.types << dom.values;
-    }
-    return o;
-}
+Interval EbpfDomain::get_r0() const { return state.eval_interval(reg_pack(R0_RETURN_VALUE).svalue); }
 
 std::ostream& operator<<(std::ostream& o, const EbpfDomain& dom) {
     if (dom.is_bottom()) {
@@ -388,48 +405,52 @@ std::ostream& operator<<(std::ostream& o, const EbpfDomain& dom) {
 void EbpfDomain::initialize_packet(const AnalysisContext& context) {
     using namespace dsl_syntax;
     EbpfDomain& inv = *this;
-    inv.havoc(variable_registry.packet_size());
-    inv.havoc(variable_registry.meta_offset());
-    inv.havoc(variable_registry.data_meta_offset());
+    inv.state.havoc(variable_registry.packet_size());
+    inv.state.havoc(variable_registry.meta_offset());
+    inv.state.havoc(variable_registry.data_meta_offset());
 
     // No upper bound: max_packet_size does not bound the packet (see do_load_ctx).
-    inv.add_value_constraint(0 <= variable_registry.packet_size());
+    inv.add_unguarded(0 <= variable_registry.packet_size());
     if (context.program_info().type.ctx_descriptor->meta >= 0) {
-        inv.add_value_constraint(variable_registry.meta_offset() <= 0);
-        inv.add_value_constraint(variable_registry.meta_offset() >= -4098);
+        inv.add_unguarded(variable_registry.meta_offset() <= 0);
+        inv.add_unguarded(variable_registry.meta_offset() >= -4098);
         // Linux sets xdp_md.data_meta to data + 1 on a driver without XDP metadata support, so the field
         // holds either the start of the metadata or one byte past data.
-        inv.add_value_constraint(variable_registry.meta_offset() <= variable_registry.data_meta_offset());
-        inv.add_value_constraint(variable_registry.data_meta_offset() <= variable_registry.meta_offset() + 1);
+        inv.add_unguarded(variable_registry.meta_offset() <= variable_registry.data_meta_offset());
+        inv.add_unguarded(variable_registry.data_meta_offset() <= variable_registry.meta_offset() + 1);
     } else {
-        inv.state.values.assign(variable_registry.meta_offset(), 0);
+        inv.state.assign(variable_registry.meta_offset(), 0);
     }
 }
 
-EbpfDomain EbpfDomain::from_constraints(const std::vector<std::pair<Variable, TypeSet>>& type_restrictions,
+EbpfDomain EbpfDomain::from_constraints(const std::vector<std::pair<Location, TypeSet>>& type_restrictions,
                                         const std::vector<LinearConstraint>& value_constraints,
                                         const size_t total_stack_size) {
     EbpfDomain inv{TypeToNumDomain::top(), ArrayDomain{total_stack_size}};
 
-    for (const auto& [var, ts] : type_restrictions) {
-        inv.restrict_type(var, ts);
+    for (const auto& [location, ts] : type_restrictions) {
+        inv.track(location);
+        inv.restrict_to(location, ts);
     }
     for (const auto& cst : value_constraints) {
-        inv.add_value_constraint(cst);
+        inv.add_unguarded(cst);
     }
     return inv;
 }
 
 EbpfDomain EbpfDomain::from_constraints(const ParsedConstraints& constraints, const AnalysisContext& context) {
     EbpfDomain inv{TypeToNumDomain::top(), ArrayDomain{to_unsigned(context.runtime().total_stack_size())}};
-    for (const auto& [v1, v2] : constraints.type_equalities) {
-        inv.assume_eq_types(v1, v2);
+    for (const auto& [a, b] : constraints.type_equalities) {
+        inv.track(a);
+        inv.track(b);
+        inv.assume_eq_types(a, b);
     }
-    for (const auto& [var, ts] : constraints.type_restrictions) {
-        inv.restrict_type(var, ts);
+    for (const auto& [location, ts] : constraints.type_restrictions) {
+        inv.track(location);
+        inv.restrict_to(location, ts);
     }
     for (const auto& cst : constraints.value_csts) {
-        inv.add_value_constraint(cst);
+        inv.add_unguarded(cst);
     }
     if (inv.is_bottom()) {
         return inv;
@@ -446,20 +467,20 @@ EbpfDomain EbpfDomain::from_constraints(const ParsedConstraints& constraints, co
 EbpfDomain EbpfDomain::setup_entry(const bool init_r1, const AnalysisContext& context) {
     EbpfDomain inv = top(context);
 
-    const auto r10 = variable_registry.reg_pack(R10_STACK_POINTER);
+    const auto r10 = reg_pack(R10_STACK_POINTER);
     constexpr Reg r10_reg{R10_STACK_POINTER};
     const auto total_stack = context.runtime().total_stack_size();
-    inv.state.values.assign(r10.stack_offset, total_stack);
+    inv.state.assign_pointer(r10_reg, T_STACK);
     // stack_numeric_size would be 0, but TOP has the same result
     // so no need to assign it.
-    inv.state.assign_type(r10_reg, T_STACK);
+    inv.state.assign(r10.stack_offset, total_stack);
 
     if (init_r1) {
-        const auto r1 = variable_registry.reg_pack(R1_ARG);
+        const auto r1 = reg_pack(R1_ARG);
         constexpr Reg r1_reg{R1_ARG};
         // The context pointer may be null, as every T_CTX may: see may_be_address_zero().
-        inv.state.values.assign(r1.ctx_offset, 0);
-        inv.state.assign_type(r1_reg, T_CTX);
+        inv.state.assign_pointer(r1_reg, T_CTX);
+        inv.state.assign(r1.ctx_offset, 0);
     }
 
     inv.initialize_packet(context);

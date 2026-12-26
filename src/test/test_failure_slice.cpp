@@ -98,7 +98,7 @@ TEST_CASE("extract_instruction_deps for Mem load through a derived stack pointer
     const int total_stack_size = RuntimeConfig{}.total_stack_size();
     const auto stack_read_at = [&](const Number& r10_delta) {
         using namespace dsl_syntax;
-        const EbpfDomain dom = EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_STACK}}},
+        const EbpfDomain dom = EbpfDomain::from_constraints({{Reg{1}, TypeSet{T_STACK}}},
                                                             {reg_pack(1).stack_offset == r10_delta + total_stack_size});
         return extract_instruction_deps(ins, dom, total_stack_size).stack_read;
     };

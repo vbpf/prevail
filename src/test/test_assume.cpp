@@ -61,7 +61,7 @@ EbpfDomain ctx_and_number(const int64_t number) {
     using namespace dsl_syntax;
     const RegPack r1 = reg_pack(1);
     const RegPack r2 = reg_pack(2);
-    return EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_NUM}}},
+    return EbpfDomain::from_constraints({{Reg{1}, TypeSet{T_CTX}}, {Reg{2}, TypeSet{T_NUM}}},
                                         {r1.ctx_offset == 0, r2.svalue == number, r2.uvalue == number});
 }
 
@@ -72,9 +72,7 @@ EbpfDomain same_type_pointers(const TypeEncoding type, const Variable left_offse
                               const Number& left, const Number& right) {
     using namespace dsl_syntax;
     return EbpfDomain::from_constraints(
-        {{reg_type(Reg{1}), TypeSet{type}},
-         {reg_type(Reg{2}), TypeSet{type}},
-         {reg_type(Reg{R10_STACK_POINTER}), TypeSet{T_STACK}}},
+        {{Reg{1}, TypeSet{type}}, {Reg{2}, TypeSet{type}}, {Reg{R10_STACK_POINTER}, TypeSet{T_STACK}}},
         {left_offset == left, right_offset == right, reg_pack(R10_STACK_POINTER).stack_offset == stack_size,
          variable_registry.meta_offset() == 0, reg_pack(1).shared_region_size == shared_size,
          reg_pack(2).shared_region_size == shared_size});
@@ -165,7 +163,7 @@ TEST_CASE("Pointer compared with zero is a null check", "[assume][pointer][null]
     const RegPack r1 = reg_pack(1);
     const RegPack r2 = reg_pack(2);
     const auto shared_value = [&](const TypeSet types) {
-        return EbpfDomain::from_constraints({{reg_type(Reg{1}), types}, {reg_type(Reg{2}), TypeSet{T_NUM}}},
+        return EbpfDomain::from_constraints({{Reg{1}, types}, {Reg{2}, TypeSet{T_NUM}}},
                                             {r1.shared_offset == 0, r1.shared_region_size == shared_size,
                                              r1.svalue == 0, r1.uvalue == 0, r2.svalue == 0, r2.uvalue == 0});
     };
@@ -371,9 +369,8 @@ TEST_CASE("Pointers of different types keep both branches", "[assume][pointer]")
     using Op = Condition::Op;
     const RegPack r1 = reg_pack(1);
     const RegPack r2 = reg_pack(2);
-    const EbpfDomain pre =
-        EbpfDomain::from_constraints({{reg_type(Reg{1}), TypeSet{T_CTX}}, {reg_type(Reg{2}), TypeSet{T_STACK}}},
-                                     {r1.ctx_offset == 0, r2.stack_offset == 0});
+    const EbpfDomain pre = EbpfDomain::from_constraints({{Reg{1}, TypeSet{T_CTX}}, {Reg{2}, TypeSet{T_STACK}}},
+                                                        {r1.ctx_offset == 0, r2.stack_offset == 0});
     CHECK(is_feasible(pre, reg_cond(Op::EQ, 1, 2)));
     CHECK(is_feasible(pre, reg_cond(Op::NE, 1, 2)));
     CHECK(is_feasible(pre, reg_cond(Op::GT, 1, 2)));

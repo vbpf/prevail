@@ -26,24 +26,42 @@
 #include <memory>
 #include <optional>
 
-#include "arith/variable.hpp"
-#include "crab/add_bottom.hpp"
 #include "crab/bitset_domain.hpp"
 #include "crab/cow.hpp"
-#include "crab/type_domain.hpp"
+#include "crab/location.hpp"
+#include "crab/type_to_num.hpp"
 
 namespace prevail {
 
-/// Stack-cell tracking state — kept opaque via pImpl so callers don't depend on
-/// the offset-map / cell-set internals. Shared (COW) across `ArrayDomain` copies;
-/// each instance maps `DataKind -> cells at (offset, size)`. The registry exists so
-/// `ArrayDomain` can deduplicate `mk_cell` calls and answer overlap queries.
+/// The cells of the stack that the rest of the state may know something of, kept opaque so that callers don't depend
+/// on its internals. Shared (COW) across `ArrayDomain` copies.
 class StackCellRegistry;
+struct Cell;
 std::shared_ptr<StackCellRegistry> make_stack_cell_registry();
 
+/// The layout of the stack: which of its bytes certainly hold numbers, and which cells are tracked.
+///
+/// The value of a cell is not here. A cell is a Location like a register, whose type and fields are in the
+/// TypeToNumDomain. The operations below find the location for an address, and keep the two in step: a write forgets
+/// every cell that it may touch.
 class ArrayDomain final {
     BitsetDomain num_bytes;
     Cow<StackCellRegistry> cells_;
+
+    /// The cell of the `width` bytes at `addr`, if both are known and it lies in the stack.
+    [[nodiscard]]
+    std::optional<Cell> exact_cell(const Interval& addr, const Interval& width) const;
+
+    /// If the numeric bytes of `cell` are known, assign their value to `target`.
+    static bool assign_constant(TypeToNumDomain& state, const Location& target, const Cell& cell, bool big_endian);
+
+    void split_constants(TypeToNumDomain& state, const Cell& written, bool big_endian);
+
+    /// Forget the values that a write of `width` bytes to `addr` may replace.
+    /// Returns the cell that it certainly replaces, if there is one.
+    std::optional<Cell> forget_written(TypeToNumDomain& state, const Interval& addr, const Interval& width,
+                                       bool big_endian);
+    void forget_numeric(const Interval& addr, const Interval& width);
 
   public:
     // Top at the requested size.
@@ -86,27 +104,33 @@ class ArrayDomain final {
     bool all_num_width(const Interval& index, const Interval& width) const;
     [[nodiscard]]
     bool all_num_lb_ub(const Interval& lb, const Interval& ub) const;
+    /// The number of bytes that certainly hold numbers, from any address in `offset` upwards.
     [[nodiscard]]
-    int min_all_num_size(const NumAbsDomain& inv, Variable offset) const;
+    int min_all_num_size(const Interval& offset) const;
 
-    [[nodiscard]]
-    std::optional<LinearExpression> load(const NumAbsDomain& inv, DataKind kind, const Interval& i, int width,
-                                         bool big_endian);
-    std::optional<LinearExpression> load_type(const Interval& i, int width);
-    std::optional<Variable> store(NumAbsDomain& inv, DataKind kind, const Interval& idx, const Interval& elem_size,
+    /// Let `target` hold the value of the `width` bytes at `addr`. `is_num` says that they are known to hold numbers.
+    void load(TypeToNumDomain& state, const Location& target, const Interval& addr, int width, bool is_num,
+              bool big_endian);
+
+    /// The `width` bytes at `addr` are replaced by a value, which is certainly a number if `is_num`.
+    /// Returns the location of that value, for the caller to assign to, unless the address is not known.
+    std::optional<Location> store(TypeToNumDomain& state, const Interval& addr, int width, bool is_num,
                                   bool big_endian);
-    std::optional<Variable> store_type(TypeDomain& inv, const Interval& idx, const Interval& width, bool is_num);
-    void havoc(NumAbsDomain& inv, DataKind kind, const Interval& idx, const Interval& elem_size, bool big_endian);
-    void havoc_type(TypeDomain& inv, const Interval& idx, const Interval& elem_size);
 
-    // Perform array stores over an array segment
-    void store_numbers(const Interval& _idx, const Interval& _width);
+    /// The `width` bytes at `addr` are replaced by numbers of which nothing is known: all of them if `surely`, and
+    /// otherwise any of them.
+    void store_numbers(TypeToNumDomain& state, const Interval& addr, const Interval& width, bool surely,
+                       bool big_endian);
 
-    void split_number_var(NumAbsDomain& inv, DataKind kind, const Interval& ii, const Interval& elem_size,
-                          bool big_endian);
-    void split_cell(NumAbsDomain& inv, DataKind kind, int cell_start_index, unsigned int len, bool big_endian);
+    /// The `width` bytes at `addr` may hold anything.
+    void havoc(TypeToNumDomain& state, const Interval& addr, const Interval& width, bool big_endian);
 
+    /// The bytes [lb, lb + width) hold numbers.
     void initialize_numbers(int lb, int width);
+
+    /// Something is known of the value at `cell`, so a write to any of its bytes must forget it. This is for
+    /// a state that is described from outside; load() and store() see to the cells that they use.
+    void track(const Location& cell);
 };
 
 } // namespace prevail

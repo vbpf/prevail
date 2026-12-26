@@ -83,15 +83,16 @@ bool is_valid_struct_access(const EbpfStructDescriptor& descriptor, const int of
 }
 
 template <size_t N>
-bool write_may_touch_readonly_field(const NumAbsDomain& values, const LinearExpression& lb, const LinearExpression& ub,
+bool write_may_touch_readonly_field(const TypeToNumDomain& state, const LinearExpression& lb,
+                                    const LinearExpression& ub,
                                     const std::array<EbpfStructFieldDescriptor, N>& fields) {
     using namespace dsl_syntax;
     for (const EbpfStructFieldDescriptor& field : fields) {
         if (!field_is_present(field) || field.permission != EbpfStructFieldPermission::read_only) {
             continue;
         }
-        if (values.intersect(ub > LinearExpression{field.offset}) &&
-            values.intersect(lb < LinearExpression{field_end(field)})) {
+        if (state.intersect(ub > LinearExpression{field.offset}) &&
+            state.intersect(lb < LinearExpression{field_end(field)})) {
             return true;
         }
     }
@@ -123,8 +124,9 @@ class EbpfChecker final {
     void operator()(const ZeroCtxOffset&) const;
 
   private:
-    void require_value(const TypeToNumDomain& inv, const LinearConstraint& cst, const std::string& msg) const {
-        if (!inv.values.entail(cst)) {
+    /// `cst` must hold wherever its variables have a meaning.
+    void require(const LinearConstraint& cst, const std::string& msg) const {
+        if (!dom.state.entail(cst)) {
             throw_fail(msg);
         }
     }
@@ -134,42 +136,43 @@ class EbpfChecker final {
         throw VerificationFailureSignal(msg + " (" + to_string(assertion) + ")");
     }
 
-    // Per-region bounds checks compose two primitives at each call site, so
-    // the floor and ceiling for a given access are spelled out where they
-    // are checked rather than picked by a dispatcher.
-    void require_lower_bound(const LinearExpression& access_lb, const LinearExpression& floor,
-                             const std::string& msg) const {
+    /// The bytes [lb, ub) that a pointer refers to must lie in the memory it points into.
+    void require_within(const RegionExtent& region, const LinearExpression& lb, const LinearExpression& ub,
+                        const bool is_comparison) const {
         using namespace dsl_syntax;
-        require_value(dom.state, access_lb >= floor, msg);
-    }
-    void require_upper_bound(const LinearExpression& access_ub, const LinearExpression& ceiling,
-                             const std::string& msg) const {
-        using namespace dsl_syntax;
-        require_value(dom.state, access_ub <= ceiling, msg);
+        require(lb >= region.floor.value, "Lower bound must be at least " + to_string(region.floor));
+        const bool may_exceed =
+            is_comparison && region.comparison_ceiling && !dom.state.entail(ub <= region.ceiling.value);
+        const PositionBound& ceiling = may_exceed ? *region.comparison_ceiling : region.ceiling;
+        require(ub <= ceiling.value, "Upper bound must be at most " + to_string(ceiling));
     }
 
-    // Map memory may be read or written only as the map lets the program (see EbpfMapAccess).
-    void require_shared_access(const RegPack& reg, const AccessType access_type) const {
+    /// Whether the region lets the program access it at all, wherever in it that is.
+    void require_access_right(const Reg& pointer, const TypeEncoding type, const AccessType access_type) const {
         using namespace dsl_syntax;
-        switch (access_type) {
-        case AccessType::compare: break;
-        case AccessType::read: require_value(dom.state, reg.shared_access <= 0, "Shared memory is write-only"); break;
-        case AccessType::write: require_value(dom.state, reg.shared_access >= 0, "Shared memory is read-only"); break;
+        const bool reads = access_type == AccessType::read;
+        const bool writes = access_type == AccessType::write;
+        if (type == T_PACKET && writes && !context.program_info().type.packet_writable) {
+            throw_fail("Packet is read-only");
+        }
+        if (type == T_SOCKET && writes) {
+            throw_fail("Socket memory is read-only");
+        }
+        // Map memory may be read or written only as the map lets the program (see EbpfMapAccess).
+        if (type == T_SHARED && reads) {
+            require(reg_pack(pointer).shared_access <= 0, "Shared memory is write-only");
+        }
+        if (type == T_SHARED && writes) {
+            require(reg_pack(pointer).shared_access >= 0, "Shared memory is read-only");
         }
     }
 
-    // A null pointer access is only valid with zero width.
-    void require_zero_width(const Value& width) const {
-        using namespace dsl_syntax;
-        if (std::holds_alternative<Imm>(width)) {
-            if (std::get<Imm>(width).v != 0) {
-                throw_fail("Non-zero access size with null pointer");
-            }
-        } else {
-            require_value(dom.state, reg_pack(std::get<Reg>(width)).svalue == 0,
-                          "Non-zero access size with null pointer");
-        }
-    }
+    /// The access must be one that a field of a structure of the runtime admits.
+    void require_field_access(const EbpfStructDescriptor& layout, const ValidAccess& s, const LinearExpression& lb,
+                              const std::string& what) const;
+
+    void require_ctx_access(const ValidAccess& s, const RegionExtent& region, const LinearExpression& lb,
+                            const LinearExpression& ub, bool is_comparison) const;
 
     const Assertion assertion;
 
@@ -181,7 +184,7 @@ class EbpfChecker final {
     static TypeSet types_over(const std::vector<const EbpfDomain*>& states, const Reg& reg) {
         TypeSet types;
         for (const EbpfDomain* state : states) {
-            for (const TypeEncoding type : state->state.enumerate_types(reg)) {
+            for (const TypeEncoding type : state->iterate_types(reg)) {
                 types |= TypeSet{type};
             }
         }
@@ -240,10 +243,9 @@ void EbpfChecker::operator()(const Comparable& s) const {
     using namespace dsl_syntax;
     if (dom.state.same_type(s.r1, s.r2)) {
         // Same type. If both are numbers, that's okay. Otherwise:
-        TypeDomain non_number_types = dom.state.types;
-        non_number_types.remove_type(reg_type(s.r2), T_NUM);
+        const TypeSet pointer_types = dom.state.types_of(s.r1) & ~TS_NUM;
         // We must check that they belong to a singleton region:
-        if (!non_number_types.is_in_group(s.r1, TS_SINGLETON_PTR) && !non_number_types.is_in_group(s.r1, TS_MAP)) {
+        if (!pointer_types.is_subset_of(TS_SINGLETON_PTR) && !pointer_types.is_subset_of(TS_MAP)) {
             throw_fail("Cannot subtract pointers to non-singleton regions");
         }
         // And, to avoid wraparound errors, they must be within bounds.
@@ -252,20 +254,20 @@ void EbpfChecker::operator()(const Comparable& s) const {
     } else if (s.or_r2_is_number) {
         // _Maybe_ different types, so r2 must be a number.
         // We checked in a previous assertion that r1 is a pointer or a number.
-        if (!dom.state.entail_type(reg_type(s.r2), T_NUM)) {
+        if (!dom.state.is_in_group(s.r2, TS_NUM)) {
             throw_fail("Cannot subtract pointers to different regions");
         }
     } else {
         // _Maybe_ different types. A pointer compared with a number is a null check, so the
         // number must be exactly zero: any other value would be compared with an address.
-        if (!dom.state.entail_type(reg_type(s.r2), T_NUM) || !dom.state.values.entail(reg_pack(s.r2).svalue == 0)) {
+        if (!dom.state.is_in_group(s.r2, TS_NUM) || !dom.state.entail(reg_pack(s.r2).svalue == 0)) {
             throw_fail("Cannot compare values of different types");
         }
     }
 }
 
 void EbpfChecker::operator()(const Addable& s) const {
-    if (!dom.state.implies_superset(s.ptr, TS_POINTER, s.num, TS_NUM)) {
+    if (!dom.state.types().given(s.ptr, TS_POINTER).is_in_group(s.num, TS_NUM)) {
         throw_fail("Only numbers can be added to pointers");
     }
 }
@@ -275,8 +277,8 @@ void EbpfChecker::operator()(const Addable& s) const {
 // Consulting both matters: a range like [1, 0xffffffff] crosses the 32-bit sign boundary,
 // so sign-extending it yields the whole signed range, while zero-extending keeps it exact.
 static bool may_be_zero_at_32_bits(const TypeToNumDomain& state, const RegPack& reg) {
-    return state.values->eval_interval(reg.uvalue, 32).contains(0) &&
-           state.values->eval_interval(reg.svalue, 32).contains(0);
+    return state.eval_interval(reg.uvalue).zero_extend(32).contains(0) &&
+           state.eval_interval(reg.svalue).sign_extend(32).contains(0);
 }
 
 void EbpfChecker::operator()(const ValidDivisor& s) const {
@@ -295,7 +297,7 @@ void EbpfChecker::operator()(const ValidDivisor& s) const {
         const auto reg = reg_pack(divisor_reg);
         if (s.is64) {
             const auto v = s.is_signed ? reg.svalue : reg.uvalue;
-            require_value(dom.state, v != 0, "Possible division by zero");
+            require(v != 0, "Possible division by zero");
         } else if (may_be_zero_at_32_bits(dom.state, reg)) {
             // A 32-bit division divides by the register's low half, the same view the
             // transformer divides by. Testing all 64 bits instead would accept a divisor
@@ -306,7 +308,7 @@ void EbpfChecker::operator()(const ValidDivisor& s) const {
 }
 
 void EbpfChecker::operator()(const ValidStore& s) const {
-    if (!dom.state.implies_not_type(s.mem, T_STACK, s.val, TS_NUM)) {
+    if (!dom.state.types().given(s.mem, ~TypeSet{T_STACK}).is_in_group(s.val, TS_NUM)) {
         throw_fail("Only numbers can be stored to externally-visible regions");
     }
 }
@@ -333,7 +335,7 @@ void EbpfChecker::operator()(const BoundedLoopCount& s) const {
     // does not exceed the specified limit
     using namespace dsl_syntax;
     const auto counter = variable_registry.loop_counter(to_string(s.name));
-    require_value(dom.state, counter <= s.limit, "Loop counter is too large (max_loop_iterations)");
+    require(counter <= s.limit, "Loop counter is too large (max_loop_iterations)");
 }
 
 void EbpfChecker::operator()(const FuncConstraint& s) const {
@@ -341,7 +343,7 @@ void EbpfChecker::operator()(const FuncConstraint& s) const {
     if (dom.state.is_bottom()) {
         return;
     }
-    const auto src_interval = dom.state.values.eval_interval(reg_pack(s.reg).uvalue);
+    const auto src_interval = dom.state.eval_interval(reg_pack(s.reg).uvalue);
     if (const auto sn = src_interval.singleton()) {
         if (sn->fits<int32_t>()) {
             // We can now process it as if the id was immediate.
@@ -376,25 +378,25 @@ void EbpfChecker::operator()(const FuncConstraint& s) const {
 void EbpfChecker::operator()(const ValidSize& s) const {
     using namespace dsl_syntax;
     const auto r = reg_pack(s.reg);
-    require_value(dom.state, s.can_be_zero ? r.svalue >= 0 : r.svalue > 0, "Invalid size");
+    require(s.can_be_zero ? r.svalue >= 0 : r.svalue > 0, "Invalid size");
 }
 
 void EbpfChecker::operator()(const ValidArgZero& s) const {
     using namespace dsl_syntax;
     const auto r = reg_pack(s.reg);
-    require_value(dom.state, r.svalue == 0, "Argument must be zero");
+    require(r.svalue == 0, "Argument must be zero");
 }
 
 void EbpfChecker::operator()(const ValidReturnValue& s) const {
     using namespace dsl_syntax;
     // The whole register is held to the range, whichever part of it the runtime reads.
     const auto r = reg_pack(R0_RETURN_VALUE);
-    require_value(dom.state, r.svalue >= s.min, "Invalid return value for the program type");
-    require_value(dom.state, r.svalue <= s.max, "Invalid return value for the program type");
+    require(r.svalue >= s.min, "Invalid return value for the program type");
+    require(r.svalue <= s.max, "Invalid return value for the program type");
 }
 
 void EbpfChecker::operator()(const ValidCallbackTarget& s) const {
-    const auto callback_interval = dom.state.values.eval_interval(reg_pack(s.reg).func_offset);
+    const auto callback_interval = dom.state.eval_interval(reg_pack(s.reg).func_offset);
     const auto callback_target = callback_interval.singleton();
     if (!callback_target.has_value() || !callback_target->fits<int32_t>()) {
         throw_fail("callback function pointer must be a singleton code address");
@@ -414,16 +416,14 @@ void EbpfChecker::operator()(const ValidCallbackTarget& s) const {
 // mixed-type range is enough to require the check, and an unknown range counts as an unbounded array.
 static std::optional<Interval> array_map_max_entries(const EbpfDomain& dom, const Reg& map_fd_reg,
                                                      const AnalysisContext& context) {
-    int32_t start_fd, end_fd;
-    if (!dom.get_map_fd_range(map_fd_reg, context, &start_fd, &end_fd)) {
+    const auto maps = dom.maps_of(map_fd_reg, context);
+    if (!maps) {
         return Interval::top();
     }
-
     std::optional<Interval> result;
-    for (int32_t map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const auto& map = context.map_descriptor(map_fd);
-        if (context.platform().get_map_type(map.type).is_array) {
-            result = result.has_value() ? *result | Interval{map.max_entries} : Interval{map.max_entries};
+    for (const EbpfMapDescriptor* map : *maps) {
+        if (context.platform().get_map_type(map->type).is_array) {
+            result = result.value_or(Interval::bottom()) | Interval{map->max_entries};
         }
     }
     return result;
@@ -434,101 +434,56 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
 
     // In strict mode, an array-map key must be a known in-range index.
     const std::optional<Interval> array_max_entries =
-        context.runtime().strict ? array_map_max_entries(dom, s.map_fd_reg, context) : std::nullopt;
+        context.runtime().strict && s.key ? array_map_max_entries(dom, s.map_fd_reg, context) : std::nullopt;
 
-    const auto access_reg = reg_pack(s.access_reg);
-    Number width;
-    if (s.key) {
-        const auto key_size = dom.get_map_key_size(s.map_fd_reg, context).singleton();
-        if (!key_size.has_value()) {
-            throw_fail("Map key size is not singleton");
-        }
-        if (!key_size->fits<uint32_t>()) {
-            throw_fail("Map key size is out of supported range");
-        }
-        width = *key_size;
-    } else {
-        const auto value_size = dom.get_map_value_size(s.map_fd_reg, context).singleton();
-        if (!value_size.has_value()) {
-            throw_fail("Map value size is not singleton");
-        }
-        if (!value_size->fits<uint32_t>()) {
-            throw_fail("Map value size is out of supported range");
-        }
-        width = *value_size;
+    const std::string what = s.key ? "Map key size" : "Map value size";
+    const auto width =
+        dom.map_attribute(s.map_fd_reg, context, s.key ? &EbpfMapDescriptor::key_size : &EbpfMapDescriptor::value_size)
+            .singleton();
+    if (!width) {
+        throw_fail(what + " is not singleton");
+    }
+    if (!width->fits<uint32_t>()) {
+        throw_fail(what + " is out of supported range");
     }
 
-    for (const auto access_reg_type : dom.state.enumerate_types(s.access_reg)) {
-        switch (access_reg_type) {
-        case T_STACK: {
-            // The helper reads or writes all `width` bytes through the pointer, so the whole range
-            // must lie inside the stack, with the same floor and ceiling as a direct dereference.
-            // all_num_width() alone is not enough: it clips the range to the stack before testing it.
-            Variable lb = access_reg.stack_offset;
-            LinearExpression ub = LinearExpression{lb} + LinearExpression{width};
-            require_lower_bound(lb, reg_pack(R10_STACK_POINTER).stack_offset - context.runtime().subprogram_stack_size,
-                                "Lower bound must be at least r10.stack_offset - subprogram_stack_size");
-            require_upper_bound(ub, LinearExpression{context.runtime().total_stack_size()},
-                                "Upper bound must be at most total_stack_size");
-            Interval offset = dom.state.values.eval_interval(access_reg.stack_offset);
-            if (!dom.stack->all_num_width(offset, Interval{width})) {
-                auto lb_is = offset.lb().number();
-                std::string lb_s = lb_is && lb_is->fits<int32_t>() ? std::to_string(lb_is->narrow<int32_t>()) : "-oo";
-                Interval ub = offset + Interval{width};
-                auto ub_is = ub.ub().number();
-                std::string ub_s = ub_is && ub_is->fits<int32_t>() ? std::to_string(ub_is->narrow<int32_t>()) : "oo";
-                require_value(dom.state, LinearConstraint::false_const(),
-                              "Illegal map update with a non-numerical value [" + lb_s + "-" + ub_s + ")");
-            } else if (array_max_entries.has_value()) {
-                // Get offset value.
-                Variable key_ptr = access_reg.stack_offset;
-                std::optional<Number> offset_num = dom.state.values.eval_interval(key_ptr).singleton();
-                if (!offset_num.has_value()) {
-                    throw_fail("Pointer must be a singleton");
-                } else if (s.key) {
-                    // Look up the value pointed to by the key pointer.
-                    Variable key_value =
-                        variable_registry.cell_var(DataKind::svalues, offset_num.value(), sizeof(uint32_t));
-
-                    if (auto max_entries = array_max_entries->lb().number()) {
-                        require_value(dom.state, key_value < *max_entries, "Array index overflow");
-                    } else {
-                        throw_fail("Max entries is not finite");
-                    }
-                    require_value(dom.state, key_value >= 0, "Array index underflow");
-                }
-            }
-            break;
+    for (const TypeEncoding type : dom.state.iterate_types(s.access_reg)) {
+        if (type != T_STACK && type != T_PACKET && type != T_SHARED) {
+            throw_fail("Only stack, packet, or shared can be used as a parameter");
         }
-        case T_PACKET: {
-            Variable lb = access_reg.packet_offset;
-            LinearExpression ub = LinearExpression{lb} + LinearExpression{width};
-            require_lower_bound(lb, variable_registry.meta_offset(), "Lower bound must be at least meta_offset");
-            require_upper_bound(ub, variable_registry.packet_size(), "Upper bound must be at most packet_size");
-            if (s.access_type == AccessType::write && !context.program_info().type.packet_writable) {
-                throw_fail("Packet is read-only");
+        // The helper reads or writes all `width` bytes through the pointer, so the whole range
+        // must lie inside the region, as for a direct dereference.
+        const RegionExtent region = *region_extent(context, s.access_reg, type);
+        const Variable lb = region.position;
+        require_within(region, lb, lb + *width, false);
+        require_access_right(s.access_reg, type, s.access_type);
+        if (type == T_STACK) {
+            if (!dom.holds_numbers(s.access_reg, 0, *width)) {
+                const Interval offset = dom.state.eval_interval(lb);
+                const auto bound = [](const std::optional<Number>& n, const std::string& infinity) {
+                    return n && n->fits<int32_t>() ? std::to_string(n->narrow<int32_t>()) : infinity;
+                };
+                throw_fail("Illegal map update with a non-numerical value [" + bound(offset.lb().number(), "-oo") +
+                           "-" + bound((offset + Interval{*width}).ub().number(), "oo") + ")");
             }
-            if (array_max_entries.has_value() && s.key) {
-                // Packet contents are not tracked, so the index cannot be bounded.
+        }
+        if (array_max_entries) {
+            if (type != T_STACK) {
+                // The contents of other regions are not tracked, so the index cannot be bounded.
                 throw_fail("Array index must be on the stack");
             }
-            break;
-        }
-        case T_SHARED: {
-            Variable lb = access_reg.shared_offset;
-            LinearExpression ub = LinearExpression{lb} + LinearExpression{width};
-            require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
-            require_upper_bound(ub, access_reg.shared_region_size,
-                                "Upper bound must be at most " + variable_registry.name(access_reg.shared_region_size));
-            // Shared memory is zero-initialized when created, so it may be read and written as the map allows.
-            require_shared_access(access_reg, s.access_type);
-            if (array_max_entries.has_value() && s.key) {
-                // Shared memory contents are not tracked, so the index cannot be bounded.
-                throw_fail("Array index must be on the stack");
+            const std::optional<Number> offset = dom.state.eval_interval(lb).singleton();
+            if (!offset) {
+                throw_fail("Pointer must be a singleton");
             }
-            break;
-        }
-        default: throw_fail("Only stack, packet, or shared can be used as a parameter");
+            // Look up the value pointed to by the key pointer.
+            const Variable key_value = Location::cell(offset->narrow<uint64_t>(), sizeof(uint32_t))[DataKind::svalues];
+            const auto max_entries = array_max_entries->lb().number();
+            if (!max_entries) {
+                throw_fail("Max entries is not finite");
+            }
+            require(key_value < *max_entries, "Array index overflow");
+            require(key_value >= 0, "Array index underflow");
         }
     }
 }
@@ -539,25 +494,24 @@ void EbpfChecker::operator()(const ValidMapType& s) const {
     }
     // The register may refer to any map in its fd range, so every one of them must be allowed;
     // an unknown range cannot be proven compatible.
-    int32_t start_fd, end_fd;
-    if (!dom.get_map_fd_range(s.map_fd_reg, context, &start_fd, &end_fd)) {
+    const auto maps = dom.maps_of(s.map_fd_reg, context);
+    if (!maps) {
         const int max_maps = context.runtime().max_map_fd_range;
-        const auto span = dom.state.values.eval_interval(reg_pack(s.map_fd_reg).map_fd).finite_size();
+        const auto span = dom.state.eval_interval(reg_pack(s.map_fd_reg).map_fd).finite_size();
         if (span && *span >= max_maps) {
             throw_fail("map fd range exceeds " + std::to_string(max_maps) + " maps (max_map_fd_range) for " +
                        s.helper_name);
         }
         throw_fail("map type is not known for " + s.helper_name);
     }
-    for (int32_t map_fd = start_fd; map_fd <= end_fd; map_fd++) {
-        const EbpfMapDescriptor& map = context.map_descriptor(map_fd);
-        if (s.modifies_map && map.program_access == EbpfMapAccess::read_only) {
+    for (const EbpfMapDescriptor* map : *maps) {
+        if (s.modifies_map && map->program_access == EbpfMapAccess::read_only) {
             throw_fail("Map is read-only for " + s.helper_name);
         }
         if (s.allowed_map_types == 0) {
             continue;
         }
-        const uint32_t map_type = map.type;
+        const uint32_t map_type = map->type;
         // UNSPEC (0) means the ELF metadata did not say; allow it rather than reject every such program.
         if (map_type == 0) {
             continue;
@@ -571,216 +525,130 @@ void EbpfChecker::operator()(const ValidMapType& s) const {
     }
 }
 
-static std::tuple<LinearExpression, LinearExpression> lb_ub_access_pair(const ValidAccess& s,
-                                                                        const Variable offset_var) {
+void EbpfChecker::require_field_access(const EbpfStructDescriptor& layout, const ValidAccess& s,
+                                       const LinearExpression& lb, const std::string& what) const {
+    const std::string title = static_cast<char>(std::toupper(what.front())) + what.substr(1);
+    const auto* width = std::get_if<Imm>(&s.width);
+    if (!width) {
+        throw_fail(title + " access size must be constant");
+    }
+    const auto offset = dom.state.eval_interval(lb).singleton();
+    if (!offset || !offset->fits_cast_to<int32_t>()) {
+        throw_fail(title + " access offset must be precise");
+    }
+    if (!is_valid_struct_access(layout, offset->cast_to<int32_t>(), static_cast<int>(width->v), s.access_type,
+                                s.sign_extending)) {
+        throw_fail("Invalid " + what + " access");
+    }
+}
+
+void EbpfChecker::require_ctx_access(const ValidAccess& s, const RegionExtent& region, const LinearExpression& lb,
+                                     const LinearExpression& ub, const bool is_comparison) const {
     using namespace dsl_syntax;
-    LinearExpression lb = offset_var + s.offset;
-    LinearExpression ub = std::holds_alternative<Imm>(s.width) ? lb + std::get<Imm>(s.width).v
-                                                               : lb + reg_pack(std::get<Reg>(s.width)).svalue;
-    return {lb, ub};
+    const bool rewrites_access = rewrites_ctx_access(context.program_info());
+    if (!is_comparison && rewrites_access) {
+        // Linux rewrites a context access according to its instruction
+        // offset alone. A shifted base would select a different runtime
+        // field than the total offset used by our abstract transformer.
+        require(region.position == 0, "Nonzero context offset");
+        // The rewrite also needs the base to be the context in every state in which
+        // the instruction runs. One state cannot show that: see
+        // ebpf_domain_check_instruction().
+    }
+    const auto* desc = context.program_info().type.ctx_descriptor;
+    if (s.access_type == AccessType::write && desc->end >= 0) {
+        const int field_width = desc->end - desc->data;
+        if (field_width <= 0) {
+            throw_fail("Cannot write to context with unexpected pointer-field layout");
+        }
+        const auto pointer_field = [&](const int offset) {
+            return EbpfStructFieldDescriptor{.offset = offset,
+                                             .span = field_width,
+                                             .permission = EbpfStructFieldPermission::read_only,
+                                             .max_access_width = field_width};
+        };
+        const std::array packet_pointer_fields{pointer_field(desc->data), pointer_field(desc->end),
+                                               pointer_field(desc->meta)};
+        if (write_may_touch_readonly_field(dom.state, lb, ub, packet_pointer_fields)) {
+            throw_fail("Cannot write to context pointer field");
+        }
+    }
+    require_within(region, lb, ub, is_comparison);
+    // Being in bounds does not make a store safe when the context is live kernel
+    // state (the pt_regs of a probed function, the saved arguments of a traced one).
+    if (s.access_type == AccessType::write && !context.program_info().type.ctx_writable) {
+        throw_fail("Context is read-only");
+    }
+    if (is_comparison) {
+        return;
+    }
+    // Where the runtime rewrites a context access by the field it names, being in bounds is not
+    // enough: what executes is an access to whatever backs that field, of the width the runtime
+    // chooses. So the access must be one that a field of the layout admits, which takes a known
+    // offset and width.
+    if (const auto* layout = context.program_info().type.ctx_layout) {
+        require_field_access(*layout, s, lb, "context");
+    } else if (rewrites_access) {
+        // Such a runtime does not run the access as written, and without a layout nothing says what
+        // it runs instead: the bounds above describe memory that the context is not.
+        throw_fail("Context layout is unavailable");
+    }
+    // T_CTX: no null test. The context may be null (see may_be_address_zero() in
+    // ebpf_transformer.cpp), but the access is still sound under the runtime contract:
+    // a program is started without a context only if it accesses none of it (Linux
+    // refuses the run unless ctx_size_in >= max_ctx_offset), so an access here
+    // never executes with a null base.
 }
 
 void EbpfChecker::operator()(const ValidAccess& s) const {
     using namespace dsl_syntax;
-
-    const bool is_comparison_check = s.width == Value{Imm{0}};
-
-    const auto reg = reg_pack(s.reg);
-    for (const auto type : dom.state.enumerate_types(s.reg)) {
+    // An access of no bytes stands for a comparison: what matters is the address alone.
+    const bool is_comparison = s.width == Value{Imm{0}};
+    const LinearExpression width = std::holds_alternative<Imm>(s.width)
+                                       ? LinearExpression{std::get<Imm>(s.width).v}
+                                       : LinearExpression{reg_pack(std::get<Reg>(s.width)).svalue};
+    for (const TypeEncoding type : dom.state.iterate_types(s.reg)) {
+        if (const auto region = region_extent(context, s.reg, type)) {
+            const LinearExpression lb = region->position + s.offset;
+            const LinearExpression ub = lb + width;
+            if (type == T_CTX) {
+                require_ctx_access(s, *region, lb, ub, is_comparison);
+                continue;
+            }
+            require_within(*region, lb, ub, is_comparison);
+            require_access_right(s.reg, type, s.access_type);
+            if (type == T_STACK && s.access_type == AccessType::read && !dom.holds_numbers(s.reg, s.offset, width)) {
+                throw_fail("Stack content is not numeric");
+            }
+            if (type == T_SOCKET && !is_comparison) {
+                require_field_access(*context.platform().sock_common_layout, s, lb, "socket");
+            }
+            continue;
+        }
+        // There is no memory of a known extent there.
+        if (type == T_UNINIT) {
+            throw_fail("Invalid type");
+        }
+        if (type == T_SOCKET) {
+            throw_fail("Socket layout is unavailable");
+        }
+        if (is_comparison) {
+            continue;
+        }
         switch (type) {
-        case T_STACK: {
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.stack_offset);
-            require_lower_bound(lb, reg_pack(R10_STACK_POINTER).stack_offset - context.runtime().subprogram_stack_size,
-                                "Lower bound must be at least r10.stack_offset - subprogram_stack_size");
-            require_upper_bound(ub, LinearExpression{context.runtime().total_stack_size()},
-                                "Upper bound must be at most total_stack_size");
-            // Stack reads must hit known-numeric bytes.
-            if (s.access_type == AccessType::read &&
-                !dom.stack->all_num_lb_ub(dom.state.values.eval_interval(lb), dom.state.values.eval_interval(ub))) {
-                if (s.offset < 0) {
-                    throw_fail("Stack content is not numeric");
-                } else {
-                    LinearExpression w = std::holds_alternative<Imm>(s.width)
-                                             ? LinearExpression{std::get<Imm>(s.width).v}
-                                             : reg_pack(std::get<Reg>(s.width)).svalue;
-                    require_value(dom.state, w <= reg.stack_numeric_size - s.offset, "Stack content is not numeric");
-                }
-            }
-            break;
-        }
-        case T_CTX: {
-            if (!is_comparison_check && rewrites_ctx_access(context.program_info())) {
-                // Linux rewrites a context access according to its instruction
-                // offset alone. A shifted base would select a different runtime
-                // field than the total offset used by our abstract transformer.
-                require_value(dom.state, reg.ctx_offset == 0, "Nonzero context offset");
-                // The rewrite also needs the base to be the context in every state in which
-                // the instruction runs. One state cannot show that: see
-                // ebpf_domain_check_instruction().
-            }
-            const auto* desc = context.program_info().type.ctx_descriptor;
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.ctx_offset);
-            if (s.access_type == AccessType::write && desc->end >= 0) {
-                const int field_width = desc->end - desc->data;
-                if (field_width <= 0) {
-                    throw_fail("Cannot write to context with unexpected pointer-field layout");
-                }
-                const std::array packet_pointer_fields{
-                    EbpfStructFieldDescriptor{.offset = desc->data,
-                                              .span = field_width,
-                                              .permission = EbpfStructFieldPermission::read_only,
-                                              .max_access_width = field_width},
-                    EbpfStructFieldDescriptor{.offset = desc->end,
-                                              .span = field_width,
-                                              .permission = EbpfStructFieldPermission::read_only,
-                                              .max_access_width = field_width},
-                    EbpfStructFieldDescriptor{.offset = desc->meta,
-                                              .span = field_width,
-                                              .permission = EbpfStructFieldPermission::read_only,
-                                              .max_access_width = field_width},
-                };
-                if (write_may_touch_readonly_field(dom.state.values, lb, ub, packet_pointer_fields)) {
-                    throw_fail("Cannot write to context pointer field");
-                }
-            }
-            const auto ctx_size = desc->size;
-            require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
-            require_upper_bound(ub, LinearExpression{ctx_size},
-                                "Upper bound must be at most " + std::to_string(ctx_size));
-            // Being in bounds does not make a store safe when the context is live kernel
-            // state (the pt_regs of a probed function, the saved arguments of a traced one).
-            if (s.access_type == AccessType::write && !context.program_info().type.ctx_writable) {
-                throw_fail("Context is read-only");
-            }
-            // Where the runtime rewrites a context access by the field it names, being in bounds is not
-            // enough: what executes is an access to whatever backs that field, of the width the runtime
-            // chooses. So the access must be one that a field of the layout admits, which takes a known
-            // offset and width.
-            if (const auto* layout = context.program_info().type.ctx_layout; layout && !is_comparison_check) {
-                if (!std::holds_alternative<Imm>(s.width)) {
-                    throw_fail("Context access size must be constant");
-                }
-                const auto exact_offset = dom.state.values.eval_interval(lb).singleton();
-                if (!exact_offset || !exact_offset->fits_cast_to<int32_t>()) {
-                    throw_fail("Context access offset must be precise");
-                }
-                const auto width = static_cast<int>(std::get<Imm>(s.width).v);
-                if (!is_valid_struct_access(*layout, exact_offset->cast_to<int32_t>(), width, s.access_type,
-                                            s.sign_extending)) {
-                    throw_fail("Invalid context access");
-                }
-            } else if (!layout && !is_comparison_check && rewrites_ctx_access(context.program_info())) {
-                // Such a runtime does not run the access as written, and without a layout nothing says what
-                // it runs instead: the bounds above describe memory that the context is not.
-                throw_fail("Context layout is unavailable");
-            }
-            // T_CTX: no null test. The context may be null (see may_be_address_zero() in
-            // ebpf_transformer.cpp), but the access is still sound under the runtime contract:
-            // a program is started without a context only if it accesses none of it (Linux
-            // refuses the run unless ctx_size_in >= max_ctx_offset), so an access here
-            // never executes with a null base.
-            break;
-        }
-        case T_PACKET: {
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.packet_offset);
-            require_lower_bound(lb, variable_registry.meta_offset(), "Lower bound must be at least meta_offset");
-            // Pointer-comparison checks (width == 0) may legitimately reach
-            // past the runtime packet_size, as `data + 14 > data_end` does.
-            // Such an operand must stay within max_packet_size of data so
-            // that its address cannot wrap around. An operand provably
-            // inside the packet (data_end itself, or a pointer already
-            // checked against it) is a real address in the packet buffer
-            // and cannot wrap, whatever the packet's length, which
-            // max_packet_size does not bound (see do_load_ctx).
-            // Real dereferences must be bounded by the runtime packet_size.
-            if (is_comparison_check) {
-                if (!dom.state.values.entail(ub <= variable_registry.packet_size())) {
-                    const auto max = context.runtime().max_packet_size;
-                    require_upper_bound(ub, LinearExpression{max},
-                                        "Upper bound must be at most " + std::to_string(max));
-                }
-            } else {
-                require_upper_bound(ub, variable_registry.packet_size(), "Upper bound must be at most packet_size");
-            }
-            if (s.access_type == AccessType::write && !context.program_info().type.packet_writable) {
-                throw_fail("Packet is read-only");
-            }
-            break;
-        }
-        case T_SHARED: {
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.shared_offset);
-            require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
-            require_upper_bound(ub, reg.shared_region_size,
-                                "Upper bound must be at most " + variable_registry.name(reg.shared_region_size));
-            require_shared_access(reg, s.access_type);
-            break;
-        }
-        case T_SOCKET: {
-            const ebpf_platform_t* platform = context.program_info().platform;
-            if (!platform || !platform->sock_common_layout) {
-                throw_fail("Socket layout is unavailable");
-            }
-            const EbpfStructDescriptor& socket_layout = *platform->sock_common_layout;
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.socket_offset);
-            require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
-            require_upper_bound(ub, LinearExpression{socket_layout.size},
-                                "Upper bound must be at most " + std::to_string(socket_layout.size));
-            if (!is_comparison_check) {
-                if (s.access_type == AccessType::write) {
-                    throw_fail("Socket memory is read-only");
-                }
-                if (!std::holds_alternative<Imm>(s.width)) {
-                    throw_fail("Socket access size must be constant");
-                }
-                const Interval offset = dom.state.values.eval_interval(lb);
-                const auto exact_offset = offset.singleton();
-                if (!exact_offset || !exact_offset->fits_cast_to<int32_t>()) {
-                    throw_fail("Socket access offset must be precise");
-                }
-                const auto width = static_cast<int>(std::get<Imm>(s.width).v);
-                if (!is_valid_struct_access(socket_layout, exact_offset->cast_to<int32_t>(), width, s.access_type,
-                                            s.sign_extending)) {
-                    throw_fail("Invalid socket access");
-                }
-            }
-            break;
-        }
-        case T_ALLOC_MEM: {
-            const auto [lb, ub] = lb_ub_access_pair(s, reg.alloc_mem_offset);
-            require_lower_bound(lb, LinearExpression{0}, "Lower bound must be at least 0");
-            require_upper_bound(ub, reg.alloc_mem_size,
-                                "Upper bound must be at most " + variable_registry.name(reg.alloc_mem_size));
-            break;
-        }
         case T_NUM:
             // This includes the null alternative of a pointer that may be null.
-            if (!is_comparison_check) {
-                if (s.or_null) {
-                    require_value(dom.state, reg.svalue == 0, "Non-null number");
-                    require_zero_width(s.width);
-                } else {
-                    throw_fail("Only pointers can be dereferenced");
-                }
+            if (!s.or_null) {
+                throw_fail("Only pointers can be dereferenced");
             }
+            require(reg_pack(s.reg).svalue == 0, "Non-null number");
+            require(width == 0, "Non-zero access size with null pointer");
             break;
-        case T_MAP: [[fallthrough]];
-        case T_MAP_PROGRAMS:
-            if (!is_comparison_check) {
-                throw_fail("FDs cannot be dereferenced directly");
-            }
-            break;
-        case T_BTF_ID:
-            // TODO: implement proper access checks for these pointer types.
-            if (!is_comparison_check) {
-                throw_fail("Unsupported pointer type for memory access");
-            }
-            break;
-        case T_FUNC:
-            if (!is_comparison_check) {
-                throw_fail("Function pointers cannot be dereferenced");
-            }
-            break;
-        default: throw_fail("Invalid type");
+        case T_MAP:
+        case T_MAP_PROGRAMS: throw_fail("FDs cannot be dereferenced directly");
+        case T_FUNC: throw_fail("Function pointers cannot be dereferenced");
+        // TODO: implement proper access checks for T_BTF_ID.
+        default: throw_fail("Unsupported pointer type for memory access");
         }
     }
 }
@@ -788,18 +656,18 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
 void EbpfChecker::operator()(const ZeroCtxOffset& s) const {
     using namespace dsl_syntax;
     const auto reg = reg_pack(s.reg);
-    // A kind variable is only meaningful on the paths where the register has that type:
+    // A field is only meaningful on the paths where the register has that type:
     // after a join of ctx and number, ctx_offset says nothing about the number paths and
     // svalue nothing about the ctx paths. So, as in ValidAccess, every possible type is
     // checked against its own variable rather than relying on ctx_offset alone.
-    for (const auto type : dom.state.enumerate_types(s.reg)) {
+    for (const auto type : dom.state.iterate_types(s.reg)) {
         switch (type) {
-        case T_CTX: require_value(dom.state, reg.ctx_offset == 0, "Nonzero context offset"); break;
+        case T_CTX: require(reg.ctx_offset == 0, "Nonzero context offset"); break;
         case T_NUM:
             if (!s.or_null) {
                 throw_fail("Invalid type");
             }
-            require_value(dom.state, reg.svalue == 0, "Non-null number");
+            require(reg.svalue == 0, "Non-null number");
             break;
         default: throw_fail("Invalid type");
         }

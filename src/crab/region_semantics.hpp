@@ -3,37 +3,40 @@
 #pragma once
 
 #include <optional>
+#include <string>
 
+#include "analysis_context.hpp"
+#include "arith/linear_expression.hpp"
 #include "arith/variable.hpp"
+#include "crab/location.hpp"
 #include "crab/type_encoding.hpp"
-#include "ir/syntax.hpp"
 
 namespace prevail {
 
-/// True for pointer types whose in-region accesses are bounds-checked. Other
-/// pointer types (T_BTF_ID, T_MAP, T_MAP_PROGRAMS, T_FUNC) are not directly
-/// dereferenceable in this verifier.
-constexpr bool is_region_access_type(const TypeEncoding type) {
-    switch (type) {
-    case T_STACK:
-    case T_CTX:
-    case T_PACKET:
-    case T_SHARED:
-    case T_SOCKET:
-    case T_ALLOC_MEM: return true;
-    default: return false;
-    }
-}
+/// The variable that tells where in its region the value at `location` points to when it is a `type`, or which map it
+/// is. A number has no position.
+Variable position_of(const Location& location, TypeEncoding type);
 
-/// The first kind variable (in the sense of `type_to_kinds`) that represents
-/// `reg`'s value under interpretation `type`. For region pointer types this
-/// is the in-region offset; for T_MAP / T_MAP_PROGRAMS it is the file
-/// descriptor; for T_NUM it is svalue. Returns nullopt for T_FUNC and T_UNINIT.
-///
-/// "Primary" because some region types own additional kind variables -- e.g.,
-/// T_SHARED also owns shared_region_size, T_STACK owns stack_numeric_size,
-/// T_ALLOC_MEM owns alloc_mem_size, T_NUM owns uvalue. Those are accessed via RegPack directly,
-/// not through this function.
-std::optional<Variable> primary_kind_variable_for_type(const Reg& reg, TypeEncoding type);
+/// A bound on the position of a pointer.
+struct PositionBound {
+    LinearExpression value;
+    /// What to call it in error messages, if not by its value.
+    const char* name{};
+};
+std::string to_string(const PositionBound& bound);
+
+/// The memory that a pointer points into: the bytes from `floor` up to, and not including, `ceiling`, in terms of the
+/// pointer's own position.
+struct RegionExtent {
+    Variable position;
+    PositionBound floor;
+    PositionBound ceiling;
+    /// How far up an address may lie that is compared and not accessed, if this is further than the region goes.
+    std::optional<PositionBound> comparison_ceiling;
+};
+
+/// The region of the pointer at `location` when it is a `type`, or nothing if a value of that type has no region of
+/// known extent.
+std::optional<RegionExtent> region_extent(const AnalysisContext& context, const Location& location, TypeEncoding type);
 
 } // namespace prevail

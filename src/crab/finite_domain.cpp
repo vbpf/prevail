@@ -18,7 +18,7 @@ using NumAbsDomain = ZoneDomain;
 
 Interval FiniteDomain::eval_interval(const Variable v, const int finite_width) const {
     const Interval span = dom.eval_interval(v);
-    return variable_registry.is_unsigned(v) ? span.zero_extend(finite_width) : span.sign_extend(finite_width);
+    return is_unsigned(v) ? span.zero_extend(finite_width) : span.sign_extend(finite_width);
 }
 
 static std::vector<LinearConstraint> assume_bit_cst_interval(const Condition::Op op, const bool is64,
@@ -926,11 +926,6 @@ void FiniteDomain::apply_unsigned(const BinOp& op, const Variable xs, const Vari
     }
 }
 
-void FiniteDomain::add(const Variable lhs, const Variable op2) { apply_signed(ArithBinOp::ADD, lhs, lhs, lhs, op2, 0); }
-void FiniteDomain::add(const Variable lhs, const Number& op2) { apply_signed(ArithBinOp::ADD, lhs, lhs, lhs, op2, 0); }
-void FiniteDomain::sub(const Variable lhs, const Variable op2) { apply_signed(ArithBinOp::SUB, lhs, lhs, lhs, op2, 0); }
-void FiniteDomain::sub(const Variable lhs, const Number& op2) { apply_signed(ArithBinOp::SUB, lhs, lhs, lhs, op2, 0); }
-
 // Add/subtract with overflow are both signed and unsigned. We can use either one of the two to compute the
 // result before adjusting for overflow, though if one is top we want to use the other to retain precision.
 void FiniteDomain::add_overflow(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
@@ -940,7 +935,9 @@ void FiniteDomain::add_overflow(const Variable lhss, const Variable lhsu, const 
     apply_signed(ArithBinOp::ADD, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);
 }
 void FiniteDomain::sub_overflow(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_signed(ArithBinOp::SUB, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);
+    using namespace dsl_syntax;
+    // Ask for the difference: it may be known of two values that are not, such as copies of one register.
+    apply_signed(ArithBinOp::SUB, lhss, lhsu, !eval_interval(lhss - op2).is_top() ? lhss : lhsu, op2, finite_width);
 }
 void FiniteDomain::sub_overflow(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
     apply_signed(ArithBinOp::SUB, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);

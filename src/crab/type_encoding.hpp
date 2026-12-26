@@ -11,9 +11,9 @@
 
 namespace prevail {
 
-// DataKind is eBPF-specific.
+// The fields that describe a value, beside its type. Which of them have a meaning depends on the type: see
+// type_to_kinds.
 enum class DataKind {
-    types,
     svalues,
     uvalues,
     ctx_offsets,
@@ -31,13 +31,12 @@ enum class DataKind {
     alloc_mem_sizes,
     func_offsets,
 };
-constexpr auto KIND_MIN = DataKind::types;
-constexpr auto KIND_VALUE_MIN = DataKind::svalues;
+constexpr auto KIND_MIN = DataKind::svalues;
 constexpr auto KIND_MAX = DataKind::func_offsets;
 
 std::string name_of(DataKind kind);
 DataKind regkind(const std::string& s);
-std::vector<DataKind> iterate_kinds(DataKind lb = KIND_VALUE_MIN, DataKind ub = KIND_MAX);
+std::vector<DataKind> iterate_kinds(DataKind lb = KIND_MIN, DataKind ub = KIND_MAX);
 std::ostream& operator<<(std::ostream& o, const DataKind& s);
 
 enum class TypeEncoding {
@@ -61,7 +60,6 @@ std::string typeset_to_string(const std::vector<TypeEncoding>& items);
 
 std::ostream& operator<<(std::ostream& os, TypeEncoding s);
 TypeEncoding string_to_type_encoding(const std::string& s);
-std::optional<TypeEncoding> int_to_type_encoding(int v);
 
 // ============================================================================
 // TypeSet — compact u8 bitset over TypeEncoding values

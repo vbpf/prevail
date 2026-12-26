@@ -128,7 +128,7 @@ Weak Topological Ordering - a hierarchical ordering of CFG nodes that identifies
 
 ### ArrayDomain
 
-Abstract domain modeling stack memory as an array of typed cells.
+The layout of the stack: which bytes hold numbers, and which cells are tracked. The value of a cell is in TypeToNumDomain, like that of a register.
 
 ### DBM
 
@@ -142,6 +142,14 @@ The top-level composite domain combining type, numeric, and memory tracking.
 
 A numeric domain wrapping ZoneDomain with finite-width arithmetic operations (overflow, bitwise ops, signed/unsigned conversions).
 
+### Guard
+
+The condition under which a numeric constraint says something: that each location in it has the type that the field belongs to. It is implied by the variables, and not written. See [abstract domains](abstract-domains.md#what-a-constraint-says).
+
+### Location
+
+A place that holds one value: a register, a cell of the stack, or a register that a call has saved for its caller.
+
 ### NumAbsDomain
 
 Numeric abstract domain tracking intervals and relational constraints.
@@ -149,6 +157,10 @@ Numeric abstract domain tracking intervals and relational constraints.
 ### Reduced Cardinal Power
 
 A domain construction where type information guides which numeric variables to track precisely.
+
+### TypeToNumDomain
+
+What is known of the value at each location: its possible types, and the fields of each type.
 
 ### ZoneDomain
 
@@ -186,9 +198,9 @@ The program's private stack, accessed via R10 and negative offsets.
 
 ## Types (Prevail-specific)
 
-### Kind Variable
+### Field
 
-A numeric variable of a register that means something only for one type, such as `packet_offset` for `T_PACKET`. See [Type System](type-system.md#kind-variables).
+A numeric variable of a register or stack cell that means something only for one type, such as `packet_offset` for `T_PACKET`. See [Type System](type-system.md#fields).
 
 ### T_ALLOC_MEM
 

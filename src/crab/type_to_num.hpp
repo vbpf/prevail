@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <map>
+#include <utility>
+#include <vector>
+
+#include "arith/linear_constraint.hpp"
 #include "arith/variable.hpp"
 #include "crab/add_bottom.hpp"
 #include "crab/interval.hpp"
+#include "crab/location.hpp"
 #include "crab/type_domain.hpp"
 #include "crab/var_registry.hpp"
 
 namespace prevail {
 
-// Free-function shorthand for the global registry's reg_pack.
-inline RegPack reg_pack(const int i) { return variable_registry.reg_pack(i); }
-inline RegPack reg_pack(const Reg r) { return variable_registry.reg_pack(r.v); }
-
+/// The fields that describe a value of each type. The first field of a pointer or a map is its position: the offset
+/// in its region, or the descriptor of the map.
 inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_CTX, {DataKind::ctx_offsets}},
     {T_MAP, {DataKind::map_fds}},
@@ -26,256 +30,269 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_BTF_ID, {DataKind::btf_id_offsets}},
     {T_ALLOC_MEM, {DataKind::alloc_mem_offsets, DataKind::alloc_mem_sizes}},
     {T_FUNC, {DataKind::func_offsets}},
+    {T_UNINIT, {}},
 };
 
-/** TypeToNumDomain is a Reduced Product of TypeDomain x NumAbsDomain.
- *
- * Type information guides the precision of the numeric domain. For example, if a register is known to be of type
- * stack, the numeric domain tracks its stack offset; if a register is a number, the numeric domain tracks its signed
- * integer value, etc. Each type has associated "kind" variables (see type_to_kinds); a kind variable is meaningful
- * only when its type is in the register's TypeSet, and is conceptually bottom otherwise.
- *
- * The reduction is one-directional (Type -> Num) and interval-level only. It is RCP-like in that
- * kind variables in the numeric domain are reinterpreted based on which types are present:
- * - At join time, intervals_of_types_absent_here() preserves per-type interval constraints from
- *   whichever side has a type the other doesn't, preventing the zone join from losing them.
- *   This is what an RCP join does: each "slot" (type) has its own numeric sub-state, and
- *   constraints from a slot that exists on only one side are carried across unchanged.
- *   Widening does the same for a slot that the new iterate is the first to have.
- * - At subsumption time, type-irrelevant kind variables are havocked to top in the wider domain
- *   so that the numeric check correctly treats "absent type = bottom" on the narrower side.
- * - At meet time, kind variables of types absent from the resulting TypeSet are havocked in both
- *   operands first, so that a value held for a ruled-out alternative cannot refute the remaining ones.
- *   Kind variables of a type that remains one of several alternatives keep only the intersection of
- *   their intervals: in a state of another alternative each operand may hold them at a different
- *   value, so conjoining the relations they take part in could refute a state that both operands
- *   contain.
- *
- * There is no Num-to-Type reduction: the numeric domain does not narrow the type set. The old
- * zone-based TypeDomain had an implicit Num-to-Type reduction via zone closure over integer-encoded
- * types, but that was encoding-dependent and gave spurious precision that depended on the contiguous
- * ordering of type values.
- *
- * Note: join_over_types() performs a cardinal-power-style operation (partition by type, transform,
- * rejoin), but the domain itself is a flat product -- it does not maintain separate numeric states
- * per type.
- *
- * Toward a full Reduced Cardinal Power (RCP):
- * A true RCP would maintain a separate numeric sub-state for each type combination. Since type
- * combinations are per-register and the numeric domain is binary-relational (DBM tracks pairwise
- * differences), the partitioning key would be pairs of register types. For k type encodings and
- * n registers, this gives up to k^2 numeric sub-states per register pair which is largely wasteful:
- * most type combinations never co-occur, and most sub-states would be identical. The current design
- * approximates this by keeping a single shared numeric domain and reinterpreting kind variables at
- * domain boundaries (join, subsumption). join_over_types() goes further by transiently splitting
- * the numeric state for type-dependent transitions (e.g., loads/stores that behave differently per
- * pointer kind), but these per-type states are rejoined immediately and not persisted. A full RCP
- * would persist the partition and only merge sub-states lazily or on demand. */
-struct TypeToNumDomain {
-    TypeDomain types{TypeDomain::top()};
-    NumAbsDomain values{NumAbsDomain::top()};
+/// The type whose values a field describes: the inverse of type_to_kinds.
+TypeEncoding type_of(DataKind kind);
 
-    TypeToNumDomain() = default;
-    TypeToNumDomain(TypeDomain t, NumAbsDomain n) : types(std::move(t)), values(std::move(n)) {}
+/** What is known of the values at the locations of a program: the type of each, and what its type gives a meaning to.
+ *
+ * ## What a state says
+ *
+ * A value is a tagged union: its type is the tag, and the fields that type_to_kinds lists for the type are the payload.
+ * The state holds, for each location, the set of types its value may have (its alternatives, in a TypeDomain), and one
+ * numeric variable for each field of each type, all of them in one numeric domain. A field has a meaning only in the
+ * alternative that it belongs to. So a numeric constraint is a conditional statement, whose condition need not be
+ * written, since its variables imply it:
+ *
+ *      r1.packet_offset + 4 <= packet_size    reads    r1 is a packet pointer  ->  r1.packet_offset + 4 <= packet_size
+ *      r1.svalue <= r2.svalue                 reads    r1 and r2 are numbers   ->  r1.svalue <= r2.svalue
+ *
+ * We call the condition the guard of the constraint. Precisely, the state contains a program state if there are values
+ * for the fields of the alternatives that the program state is not in, with which all constraints hold.
+ *
+ * ## Two rules follow, and the operations below keep them
+ *
+ * 1. Replacement: whatever gives a location another value (assign and its kin) forgets every field of the old one. The
+ *    new value may have a type that the old one had, and then a leftover would be a false statement about it.
+ *    Whatever only rules out a type (restrict_to, meet and narrowing) forgets the fields of that type too. This is not
+ *    a matter of soundness, since a constraint whose guard is false says nothing. But it would still take part in the
+ *    numeric operations. So a field of a type that its location cannot have is always unconstrained (normal form).
+ *
+ * 2. Guards: a constraint may be added only to the states in which its guard holds. In the others its variables stand
+ *    for nothing, and through them it could relate variables that do have a meaning. For a guard that is not certain,
+ *    assume() splits the state and joins the parts. No such care is needed to prove a constraint: if the state entails
+ *    it, it holds wherever its guard does. So a check never splits.
+ *
+ * ## Lattice operations
+ *
+ * This is a reduced product of TypeDomain and NumAbsDomain, reduced from types to numbers alone.
+ * - Join and widening keep the interval of a field whose type only one side has, where the numeric join would take the
+ *   unconstrained field of the other side for "any value". Relations of such a field to other variables are lost.
+ * - Inclusion ignores, for the same reason, what the wider state says of a type that the narrower one lacks.
+ * - Meet and narrowing forget the fields of the types that they rule out, before they can contradict each other. Of a
+ *   field in one of several remaining alternatives, meet keeps the intersection of the intervals only: the operands may
+ *   hold it at different values in the states of the other alternatives, so conjoining its relations to variables that
+ *   are always meaningful could refute a state that both operands contain.
+ *
+ * The numeric domain does not narrow the type set.
+ *
+ * There is one numeric state, not one per type of each location (a reduced cardinal power). Those would be k^n states
+ * for k types and n locations, nearly all of them equal. split_by_type() makes the ones that one operation needs, for
+ * as long as it needs them.
+ */
+class TypeToNumDomain final {
+    TypeDomain types_{TypeDomain::top()};
+    NumAbsDomain values_{NumAbsDomain::top()};
 
-    TypeToNumDomain(const TypeToNumDomain& other) = default;
-    TypeToNumDomain(TypeToNumDomain&& other) noexcept = default;
-    TypeToNumDomain& operator=(const TypeToNumDomain& other) = default;
+    TypeToNumDomain(TypeDomain types, NumAbsDomain values) : types_(std::move(types)), values_(std::move(values)) {}
 
-    static TypeToNumDomain bottom() { return TypeToNumDomain{TypeDomain::top(), NumAbsDomain::bottom()}; }
-    static TypeToNumDomain top() { return TypeToNumDomain{TypeDomain::top(), NumAbsDomain::top()}; }
-
+    /// Whether `x` has a meaning in every state in which `y` has one.
     [[nodiscard]]
-    bool is_bottom() const {
-        return values.is_bottom();
-    }
+    bool is_defined_where(Variable x, Variable y) const;
+
+    /// Forget every field of `location` that belongs to one of `types`.
+    void forget_fields(const Location& location, TypeSet types);
+
+    /// The fields of the types that their location cannot have.
     [[nodiscard]]
-    bool is_top() const {
-        return values.is_top();
-    }
+    std::vector<Variable> undefined_fields() const;
 
-    void set_to_top() {
-        types.set_to_top();
-        values.set_to_top();
-    }
-    void set_to_bottom() { values.set_to_bottom(); }
-
-    /**
-     * @brief Determines if this abstract state is subsumed by another (*this <= other).
-     *
-     * @details This is a type-aware subsumption check that correctly handles type-specific
-     * "kind" variables (e.g., `packet_offset`). A standard numerical comparison is
-     * insufficient due to the special role these variables play: a kind variable associated
-     * with a type that is not active in `this` domain is conceptually Bottom.
-     * To ensure a correct comparison, this function first identifies these "Bottom" variables.
-     * It then `havoc`s them in a temporary copy of the `other` domain, which sets them to
-     * Top. The final numerical check `values <= tmp.values` is then sound, as it
-     * evaluates `x <= Top` for all irrelevant variables on the left-hand side.
-     */
-    bool operator<=(const TypeToNumDomain& other) const;
-
-    void join_selective(const TypeToNumDomain& right);
-
-    void operator|=(const TypeToNumDomain& other);
-    void operator|=(TypeToNumDomain&& other);
-
-    TypeToNumDomain operator&(const TypeToNumDomain& other) const;
-    TypeToNumDomain operator&(TypeToNumDomain&& other) const;
-
-    /**
-     * @brief Identifies type-specific ("kind") variables that are meaningless for the given domain.
-     *
-     * @details This function is a helper for the type-aware subsumption check (`operator<=`).
-     * The Core Principle: In EbpfDomain, a "kind" variable (e.g., `r1.packet_offset`) is
-     * only meaningful if the register might have the corresponding type (`T_PACKET`). If the
-     * type is absent, the kind variable is conceptually Bottom.
-     *
-     * Role in Subsumption: A standard numerical check would incorrectly treat these Bottom
-     * variables as Top, failing correct checks like
-     *      `{r1.type=T_NUM} <= {r1.type in {T_PACKET,T_NUM}, r1.packet_offset=5}`
-     * Effectively meaning:
-     *      `{r1.type=T_NUM, r1.packet_offset=BOT} <= {r1.type in {T_PACKET,T_NUM}, r1.packet_offset=5}`
-     * Which is obviously true, since Bottom <= 5.
-     * This function finds these variables so the `operator<=` can handle them correctly,
-     * ensuring the subsumption check is sound.
-     *
-     * @return A vector of all kind variables that are meaningless (effectively Bottom) in `dom`.
-     */
-    [[nodiscard]]
-    std::vector<Variable> get_nonexistent_kind_variables() const;
-
-    /**
-     * @brief The intervals that `other` has for the kind variables of types that a location may have there, but
-     * not here.
-     *
-     * @details This function is a helper for the type-aware join and widening.
-     *
-     * The Core Principle: In EbpfDomain, a "kind" variable (e.g., `r1.packet_offset`) is
-     * only meaningful if the register might have the corresponding type (`T_PACKET`). If the
-     * type is absent, the kind variable is conceptually Bottom.
-     *
-     * So where a type is absent here, the join of its kind variables with those of `other` is what `other`
-     * says of them. The numeric domain holds such a variable as unconstrained, not as Bottom, and would lose it.
-     */
+    /// The intervals that `other` has for the fields of types that a location may have there, but not here.
+    ///
+    /// In a join, what `other` says of such a field is all there is to say. The numeric domain holds the field as
+    /// unconstrained here, not as Bottom, and would lose it.
     [[nodiscard]]
     std::vector<std::pair<Variable, Interval>> intervals_of_types_absent_here(const TypeToNumDomain& other) const;
 
-    /**
-     * @brief Applies a transition function for each possible type of a given register.
-     *
-     * @details This function is useful for operations that depend on the type of a register.
-     * It evaluates the possible types of the register and applies the provided `transition`
-     * function for each type, accumulating the results into a single abstract state.
-     *
-     * The `transition` function should modify a `TypeToNumDomain` instance based on the
-     * specific type being processed. This allows for type-specific handling of operations,
-     * such as loads or stores, where the behavior may vary significantly depending on
-     * whether the register is a pointer to stack, packet, map, etc.
-     *
-     * @param[in] reg The register whose types are to be evaluated.
-     * @param[in] transition A function that takes a `TypeToNumDomain` reference and a `TypeEncoding`.
-     *                       It modifies the domain based on the provided type.
-     * @return A new `TypeToNumDomain` representing the join of all transitions applied
-     *         for each possible type of the register.
-     */
-    TypeToNumDomain join_over_types(const Reg& reg,
-                                    const std::function<void(TypeToNumDomain&, TypeEncoding)>& transition) const;
+    void join_values(const TypeToNumDomain& right);
+
+  public:
+    TypeToNumDomain() = default;
+
+    static TypeToNumDomain bottom() { return TypeToNumDomain{TypeDomain::top(), NumAbsDomain::bottom()}; }
+    static TypeToNumDomain top() { return TypeToNumDomain{}; }
 
     [[nodiscard]]
-    std::vector<TypeEncoding> enumerate_types(const Reg& reg) const;
+    bool is_bottom() const {
+        return values_.is_bottom();
+    }
+    [[nodiscard]]
+    bool is_top() const {
+        return types_ <= TypeDomain::top() && TypeDomain::top() <= types_ && values_.is_top();
+    }
+    void set_to_bottom() { values_.set_to_bottom(); }
 
+    // ------------------------------------------------------------------------
+    // Lattice
+    // ------------------------------------------------------------------------
+
+    bool operator<=(const TypeToNumDomain& other) const;
+    void operator|=(const TypeToNumDomain& other);
+    TypeToNumDomain operator&(TypeToNumDomain other) const;
+    [[nodiscard]]
+    TypeToNumDomain widen(const TypeToNumDomain& other) const;
+    [[nodiscard]]
+    TypeToNumDomain narrow(const TypeToNumDomain& other) const;
+
+    // ------------------------------------------------------------------------
+    // What is known
+    // ------------------------------------------------------------------------
+
+    /// The types alone, for questions that relate those of several locations.
+    [[nodiscard]]
+    const TypeDomain& types() const {
+        return types_;
+    }
+
+    /// The types that the value at `location` may have.
+    [[nodiscard]]
+    TypeSet types_of(const Location& location) const {
+        return types_.types_of(location);
+    }
+    /// The type of the value at `location`, if it is known.
+    [[nodiscard]]
+    std::optional<TypeEncoding> get_type(const Location& location) const {
+        return types_.get_type(location);
+    }
+    /// Whether the value at `location` certainly has one of `types`.
+    [[nodiscard]]
+    bool is_in_group(const Location& location, const TypeSet types) const {
+        return types_.is_in_group(location, types);
+    }
+    [[nodiscard]]
+    bool may_have_type(const Location& location, const TypeEncoding type) const {
+        return types_.may_have_type(location, type);
+    }
+    [[nodiscard]]
+    bool is_initialized(const Location& location) const {
+        return types_.is_initialized(location);
+    }
+    [[nodiscard]]
+    bool same_type(const Location& a, const Location& b) const {
+        return types_.same_type(a, b);
+    }
+    /// The alternatives of the value at `location`. If it may be uninitialized then nothing is known of it, and
+    /// T_UNINIT stands for that.
+    [[nodiscard]]
+    std::vector<TypeEncoding> iterate_types(const Location& location) const {
+        return types_.iterate_types(location);
+    }
+
+    /// Whether `location` may hold null, and holds a pointer if it does not.
+    [[nodiscard]]
+    bool is_nullable_pointer(const Location& location) const;
+
+    /// The values of `e` in the states in which its variables have a meaning.
+    [[nodiscard]]
+    Interval eval_interval(const LinearExpression& e) const {
+        return values_.eval_interval(e);
+    }
+    /// Whether `cst` holds wherever its variables have a meaning.
+    [[nodiscard]]
+    bool entail(const LinearConstraint& cst) const {
+        return values_.entail(cst);
+    }
+    /// Whether `cst` may hold somewhere where its variables have a meaning.
+    [[nodiscard]]
+    bool intersect(const LinearConstraint& cst) const {
+        return values_.intersect(cst);
+    }
+
+    // ------------------------------------------------------------------------
+    // Assumptions: keep the states in which something holds
+    // ------------------------------------------------------------------------
+
+    /// Keep the states in which the value at `location` has one of `types`. This decides the type of every copy too.
+    void restrict_to(const Location& location, TypeSet types);
+
+    /// Keep the states in which the two values have the same type.
+    void assume_eq_types(const Location& a, const Location& b);
+
+    /// Keep the states in which `cst` holds, and those in which not all of its variables have a meaning.
+    void assume(const LinearConstraint& cst);
+
+    /// Assert `cst` of its variables whether or not they have a meaning. This is for describing a state from outside,
+    /// where the caller answers for the guards, and for a guess that is checked later.
+    void add_unguarded(const LinearConstraint& cst) { values_.add_constraint(cst); }
+
+    // ------------------------------------------------------------------------
+    // Values: replace what a location holds
+    // ------------------------------------------------------------------------
+
+    /// `location` holds anything.
+    void havoc(const Location& location);
+
+    /// Every location that may hold a value of type `type` holds anything.
     void havoc_all_locations_having_type(TypeEncoding type);
 
-    /// Forget every kind variable of a location. `type_variable` must identify a DataKind::types location.
-    void forget_kind_variables(Variable type_variable);
+    /// `lhs` holds a copy of the value at `rhs`: in each alternative it has the same fields, and learning the type of
+    /// one tells that of the other. Nothing is known of a copy of an uninitialized value.
+    void assign(const Location& lhs, const Location& rhs);
 
-    void assign(const Reg& lhs, const Reg& rhs);
+    /// `location` holds a number, of which nothing else is known.
+    void assign_number(const Location& location);
 
-    /// Make `reg` a pointer of type `type`, of which nothing else is known, or, if `maybe_null`, that or null.
+    /// `location` holds a pointer of type `type`, of which nothing else is known, or, if `maybe_null`, that or null.
     ///
     /// Null is the number 0, so a pointer that may be null has two types: {number, type}, where the number is 0.
     /// The numeric domain holds no address of a pointer: what a program may do with one depends on its type and
     /// offset alone. A null check is then a comparison of the number, which rules out one type or the other, in
     /// every copy of the pointer; and arithmetic on null gives a number, which no access accepts.
-    void assign_pointer(const Reg& reg, TypeEncoding type, bool maybe_null = false);
+    void assign_pointer(const Location& location, TypeEncoding type, bool maybe_null = false);
 
-    /// Whether `reg` may be null, and is a pointer if it is not.
-    [[nodiscard]]
-    bool is_nullable_pointer(const Reg& reg) const;
+    /// Replace `from` by `to` in each pair. Nothing may be known of `to`.
+    void rename(const std::vector<std::pair<Location, Location>>& renaming);
 
-    void assign_type(auto&&... args) { types.assign_type(std::forward<decltype(args)>(args)...); }
+    // ------------------------------------------------------------------------
+    // Fields: change one variable of a value, whose type stays
+    // ------------------------------------------------------------------------
 
-    // Convenience forwarding to TypeDomain.
-    [[nodiscard]]
-    bool is_in_group(const Reg& r, const TypeSet ts) const {
-        return types.is_in_group(r, ts);
-    }
-    [[nodiscard]]
-    bool may_have_type(const Reg& r, const TypeEncoding te) const {
-        return types.may_have_type(r, te);
-    }
-    [[nodiscard]]
-    bool may_have_type(const Variable v, const TypeEncoding te) const {
-        return types.may_have_type(v, te);
-    }
-    [[nodiscard]]
-    bool is_initialized(const Reg& r) const {
-        return types.is_initialized(r);
-    }
-    [[nodiscard]]
-    bool is_initialized(const Variable v) const {
-        return types.is_initialized(v);
-    }
-    [[nodiscard]]
-    bool same_type(const Reg& a, const Reg& b) const {
-        return types.same_type(a, b);
-    }
-    [[nodiscard]]
-    bool entail_type(const Variable v, const TypeEncoding te) const {
-        return types.entail_type(v, te);
-    }
-    [[nodiscard]]
-    bool implies_superset(const Reg& premise_reg, const TypeSet premise_set, const Reg& conclusion_reg,
-                          const TypeSet conclusion_set) const {
-        return types.implies_superset(premise_reg, premise_set, conclusion_reg, conclusion_set);
-    }
-    [[nodiscard]]
-    bool implies_not_type(const Reg& premise_reg, const TypeEncoding excluded_type, const Reg& conclusion_reg,
-                          const TypeSet conclusion_set) const {
-        return types.implies_not_type(premise_reg, excluded_type, conclusion_reg, conclusion_set);
-    }
-    [[nodiscard]]
-    std::optional<TypeEncoding> get_type(const Reg& r) const {
-        return types.get_type(r);
-    }
-    [[nodiscard]]
-    std::vector<TypeEncoding> iterate_types(const Reg& reg) const {
-        return types.iterate_types(reg);
-    }
-    void havoc_type(const Reg& r) { types.havoc_type(r); }
-    void havoc_type(const Variable& v) { types.havoc_type(v); }
-    void assume_eq_types(const Variable v1, const Variable v2) { types.assume_eq(v1, v2); }
-    void remove_type(const Variable v, const TypeEncoding te) { types.remove_type(v, te); }
+    /// Let `field` be the value of `e`. This is of use only if the variables of `e` have a meaning wherever `field`
+    /// does, and forgets `field` otherwise.
+    void assign(Variable field, const LinearExpression& e);
 
-    void havoc_offsets(const Reg& reg);
+    /// Let `field` be anything in `interval`.
+    void set(Variable field, const Interval& interval);
 
-    void havoc_register_except_type(const Reg& reg);
+    /// Let `field` be anything.
+    void havoc(const Variable field) { values_.havoc(field); }
 
-    void havoc_register(const Reg& reg);
+    /// Add `n` to the position of the pointer at `location`, in the states in which it is a `type`.
+    void move_pointer(const Location& location, TypeEncoding type, const LinearExpression& n);
 
-    void rename(const std::vector<std::pair<Variable, Variable>>& renaming) {
-        types.rename(renaming);
-        values.rename(renaming);
-    }
-
-    [[nodiscard]]
-    TypeToNumDomain widen(const TypeToNumDomain& other) const;
-
-    [[nodiscard]]
-    TypeToNumDomain narrow(const TypeToNumDomain& other) const;
+    /// The arithmetic of the numeric domain, for an operation that writes the number at `result`, from its old value
+    /// and those at `operands`. Each of them must be a number wherever `result` is one, as for a constraint.
+    FiniteDomain& numbers(const Location& result, std::initializer_list<Location> operands = {});
 
     [[nodiscard]]
     StringInvariant to_set() const;
     friend std::ostream& operator<<(std::ostream& o, const TypeToNumDomain& dom);
 };
+
+/// Transform the states of `state` separately for each type that the value at `location` may have, and join the
+/// results. `transition(part, type)` gets the states in which the value is a `type`; it is not a type at all, T_UNINIT,
+/// if the value may be uninitialized.
+///
+/// `State` is TypeToNumDomain, or a domain that contains one and more that `transition` changes. The parts are joined
+/// into one numeric state, which loses the relations of fields that only some parts have. A value with one alternative
+/// costs nothing: `transition` then works on `state` itself.
+template <typename State, typename Transition>
+void split_by_type(State& state, const Location& location, const Transition& transition) {
+    const std::vector<TypeEncoding> alternatives = state.iterate_types(location);
+    if (alternatives.size() == 1) {
+        transition(state, alternatives.front());
+        return;
+    }
+    State joined = State::bottom();
+    for (const TypeEncoding type : alternatives) {
+        State part = state;
+        part.restrict_to(location, TypeSet{type});
+        transition(part, type);
+        joined |= part;
+    }
+    state = std::move(joined);
+}
+
 } // namespace prevail

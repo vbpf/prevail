@@ -121,10 +121,6 @@ class FiniteDomain {
     void apply_unsigned(const BinOp& op, Variable xs, Variable xu, Variable y, const Number& z, int finite_width);
     void apply_unsigned(const BinOp& op, Variable xs, Variable xu, Variable y, Variable z, int finite_width);
 
-    void add(Variable lhs, Variable op2);
-    void add(Variable lhs, const Number& op2);
-    void sub(Variable lhs, Variable op2);
-    void sub(Variable lhs, const Number& op2);
     void add_overflow(Variable lhss, Variable lhsu, Variable op2, int finite_width);
     void add_overflow(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
     void sub_overflow(Variable lhss, Variable lhsu, Variable op2, int finite_width);

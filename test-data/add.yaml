@@ -143,8 +143,6 @@ post:
   - r7.packet_offset=[3, 5]
   - r2.type=packet
   - r2.packet_offset=0
-  - r2.packet_offset-r7.packet_offset<=-3
-  - r7.packet_offset-r2.packet_offset<=5
 
 ---
 test-case: add INT_MIN immediate, 64-bit
