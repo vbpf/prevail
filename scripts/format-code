@@ -55,6 +55,7 @@ do
     -s | --staged)
         # Split into array. Use a read loop rather than 'mapfile', which is
         # unavailable on stock macOS bash 3.2.
+        filesGiven=1
         userFiles=()
         while IFS= read -r line; do
             [ -n "$line" ] && userFiles+=("$line")
@@ -70,6 +71,7 @@ do
         ;;
 
     --files=*)
+        filesGiven=1
         read -ra userFiles <<< "${opt#*=}"
         ;;
     *)
@@ -98,11 +100,14 @@ OPTIONS:
     -h, --help              Print this help message.
     -q, --quiet             Display only clang-format output and errors.
     -s, --staged            Only format files which are staged to be committed.
+                            If there are none, nothing is formatted.
     -v, --verbose           Display verbose output.
     -w, --whatif            Run the script without actually modifying the files
                             and display the diff of expected changes, if any.
     --exclude-dirs          Subdirectories to exclude. If unspecified, then
-                            ./external, ./packages and ./x64 are excluded.
+                            ./external, ./packages, ./x64, ./ebpf-samples and
+                            the build directories (./build, ./build-*,
+                            ./cmake-build-*) are excluded.
                             All subdirectories are relative to the current path.
     --include-exts          File extensions to include for formatting. If
                             unspecified, then *.h, *.hpp, *.c, *.cpp, *idl, and
@@ -196,7 +201,7 @@ findargs='find .'
 
 get_find_args()
 {
-    local defaultExcludeDirs='./.git ./external ./packages ./x64'
+    local defaultExcludeDirs='./.git ./external ./packages ./x64 ./ebpf-samples ./build ./build-* ./cmake-build-*'
     local defaultIncludeExts='h hpp c cpp idl acf'
 
     if [[ -z ${userExcludeDirs} ]]; then
@@ -252,7 +257,9 @@ fi
 
 get_file_list()
 {
-    if [[ -z "${userFiles[*]}" ]]; then
+    # Search only if no list was given. An empty list, such as that of --staged
+    # when nothing is staged, means no files and not all of them.
+    if [[ ${filesGiven} -ne 1 ]]; then
         # Use a read loop rather than 'mapfile', which is unavailable on
         # stock macOS bash 3.2.
         file_list=()
@@ -275,6 +282,9 @@ get_file_list()
                 fi
             done
         done
+        if [[ ${#file_list[@]} -eq 0 && ${quiet} -ne 1 ]]; then
+            echo "None of the given files is to be formatted."
+        fi
     fi
 }
 
