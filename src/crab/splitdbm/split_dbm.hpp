@@ -80,6 +80,10 @@ class SplitDBM {
     VertId new_vertex();
     void forget(VertId v);
 
+    // Whether v has an edge to or from a vertex other than 0.
+    [[nodiscard]]
+    bool has_relations(VertId v) const;
+
     // ==========================================================================
     // Graph access for SplitDBM's read-only operations (e.g. to_set)
     // ==========================================================================
@@ -159,7 +163,11 @@ class SplitDBM {
     // Static lattice operations on permuted vertices
     // =========================================================================
 
-    static SplitDBM join(const AlignedPair& aligned);
+    // The join relates two vertices also where neither operand does: when the bounds of both vertices differ between
+    // the operands in the same direction, their difference has a bound in each operand that the joined bounds do not
+    // imply. That is an edge for every pair of such vertices. The join does not add them for the vertices in
+    // `bounds_only`, which are vertices of the aligned pair.
+    static SplitDBM join(const AlignedPair& aligned, const VertSet& bounds_only);
     static SplitDBM widen(const AlignedPair& aligned);
     static std::optional<SplitDBM> meet(AlignedPair& aligned);
     static bool is_subsumed_by(const SplitDBM& left, const SplitDBM& right, const std::vector<VertId>& perm);

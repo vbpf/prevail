@@ -11,6 +11,11 @@ using namespace splitdbm;
 
 namespace prevail {
 
+static bool is_cell(const Variable v) {
+    const auto location = Location::of(v);
+    return location && location->cell_range();
+}
+
 ZoneDomain::ZoneDomain() : core_(std::make_unique<SplitDBM>()) { rev_map_.emplace_back(std::nullopt); }
 
 ZoneDomain::~ZoneDomain() = default;
@@ -282,6 +287,7 @@ bool ZoneDomain::add_linear_leq(const LinearExpression& exp) {
 
     core_->close_after_bound_updates();
     normalize();
+    limit_related_cells();
     return true;
 }
 
@@ -436,8 +442,20 @@ ZoneDomain do_join(const ZoneDomain& left, const ZoneDomain& right) {
     // 1. Build alignment (intersection of variables)
     auto [aligned_pair, aligned_vars] = ZoneDomain::make_intersection_alignment(left, right);
 
-    // 2. Execute graph join
-    SplitDBM joined = SplitDBM::join(aligned_pair);
+    // 2. Execute graph join. A cell can become related to others just because its bounds differ between the operands.
+    // Allow that for no more cells than can keep the relations, rather than build them all and drop them afterwards.
+    VertSet bounds_only;
+    if (aligned_vars.size() > ZoneDomain::MAX_RELATED_CELL_VARIABLES) {
+        size_t differing_cells = 0;
+        for (size_t i = 1; i < aligned_vars.size(); ++i) {
+            const Variable v = *aligned_vars[i];
+            if (is_cell(v) && left.get_interval(v) != right.get_interval(v) &&
+                ++differing_cells > ZoneDomain::MAX_RELATED_CELL_VARIABLES) {
+                bounds_only.insert(gsl::narrow<VertId>(i));
+            }
+        }
+    }
+    SplitDBM joined = SplitDBM::join(aligned_pair, bounds_only);
 
     // 3. Build result mappings and garbage collect
     auto [out_vmap, out_revmap] = result_mappings(std::move(aligned_vars));
@@ -449,7 +467,9 @@ ZoneDomain do_join(const ZoneDomain& left, const ZoneDomain& right) {
         }
     }
 
-    return ZoneDomain(std::move(out_vmap), std::move(out_revmap), std::make_unique<SplitDBM>(std::move(joined)));
+    ZoneDomain result(std::move(out_vmap), std::move(out_revmap), std::make_unique<SplitDBM>(std::move(joined)));
+    result.limit_related_cells();
+    return result;
 }
 
 void ZoneDomain::operator|=(const ZoneDomain& right) { *this = do_join(*this, right); }
@@ -489,7 +509,9 @@ std::optional<ZoneDomain> ZoneDomain::meet(const ZoneDomain& o) const {
     // 3. Build result mappings
     auto [out_vmap, out_revmap] = result_mappings(std::move(aligned_vars));
 
-    return ZoneDomain(std::move(out_vmap), std::move(out_revmap), std::make_unique<SplitDBM>(std::move(*meet_result)));
+    ZoneDomain result(std::move(out_vmap), std::move(out_revmap), std::make_unique<SplitDBM>(std::move(*meet_result)));
+    result.limit_related_cells();
+    return result;
 }
 
 void ZoneDomain::havoc(const Variable v) {
@@ -610,6 +632,7 @@ void ZoneDomain::assign(Variable lhs, const LinearExpression& e) {
     vert_map_.emplace(lhs, vert);
 
     normalize();
+    limit_related_cells();
 }
 
 ZoneDomain ZoneDomain::narrow(const ZoneDomain& o) const {
@@ -624,6 +647,22 @@ ZoneDomain ZoneDomain::narrow(const ZoneDomain& o) const {
 void ZoneDomain::clear_thread_local_state() { SplitDBM::clear_thread_local_state(); }
 
 void ZoneDomain::normalize() { core_->normalize(); }
+
+void ZoneDomain::limit_related_cells() {
+    if (vert_map_.size() <= MAX_RELATED_CELL_VARIABLES) {
+        return;
+    }
+    size_t related_cells = 0;
+    std::vector<Variable> excess;
+    for (const auto& [v, vert] : vert_map_) {
+        if (is_cell(v) && core_->has_relations(vert) && ++related_cells > MAX_RELATED_CELL_VARIABLES) {
+            excess.push_back(v);
+        }
+    }
+    for (const Variable v : excess) {
+        set(v, get_interval(v));
+    }
+}
 
 void ZoneDomain::set(const Variable x, const Interval& intv) {
     assert(!intv.is_bottom());

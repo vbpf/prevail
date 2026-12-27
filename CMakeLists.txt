@@ -314,6 +314,7 @@ if (prevail_ENABLE_TESTS)
     src/test/test_marshal.cpp
     src/test/test_platform_tables.cpp
     src/test/test_print.cpp
+    src/test/test_related_cells.cpp
     src/test/test_runtime_config.cpp
     src/test/test_sign_extension.cpp
     src/test/test_strict_array_index.cpp

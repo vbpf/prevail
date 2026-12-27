@@ -40,6 +40,19 @@ class ZoneDomain final {
     friend ZoneDomain do_join(const ZoneDomain&, const ZoneDomain&);
 
   public:
+    /// A state holds relations of at most this many variables that describe stack cells. The other ones have only
+    /// their bounds.
+    ///
+    /// The relations are kept closed: if many variables are equal to one, each of them is related to every other, and
+    /// the number of relations is the square of the number of variables. A program has few registers, but as many cells
+    /// as its stack has bytes, and storing one unknown value into all of them would relate them all.
+    ///
+    /// Leaving out a relation is sound: the state then describes more runs, not fewer. Registers do not count, and no
+    /// relation between two of them is left out, however many cells the program has filled.
+    ///
+    /// The limit is large enough for a signed and an unsigned value in each 8-byte slot of a 512-byte frame.
+    static constexpr size_t MAX_RELATED_CELL_VARIABLES = 128;
+
     using Graph = splitdbm::AdaptGraph;
     using VertMap = boost::container::flat_map<Variable, splitdbm::VertId>;
 
@@ -111,6 +124,11 @@ class ZoneDomain final {
     bool add_univar_disequation(Variable x, const Number& n);
 
     void normalize();
+
+    /// Restore the limit of MAX_RELATED_CELL_VARIABLES after an operation that may have added relations. Keep the
+    /// relations of the first cells in the order of the variables, which starts with the innermost stack frame, and
+    /// only the bounds of the others. The choice depends on the state alone, not on how the program came to it.
+    void limit_related_cells();
 
     std::optional<splitdbm::VertId> get_vertid(Variable x) const;
     Bound get_lb(const std::optional<splitdbm::VertId>& v) const;
