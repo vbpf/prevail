@@ -84,8 +84,8 @@ struct RuntimeConfig {
     int max_widening_iterations = 32;
 
     // The most passes over a loop that the descending (narrowing) sequence may make to refine its invariant.
-    // Every state of that sequence is an invariant, so stopping it early costs precision only. The loops of
-    // the sample programs need at most 2.
+    // Stopping it early costs precision only: a loop is not accepted without a pass that proves the state at
+    // its head to be an invariant. The loops of the sample programs need at most 2.
     int max_narrowing_iterations = 32;
 
     // The largest offset from the packet's start at which a packet pointer that is not

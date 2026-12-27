@@ -1,5 +1,6 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: MIT
+#include <set>
 #include <sstream>
 
 #include <catch2/catch_all.hpp>
@@ -31,6 +32,21 @@ TEST_CASE("wto figure 1", "[wto]") {
     std::ostringstream os;
     os << wto;
     REQUIRE(os.str() == "entry 1 2 ( 3 4 ( 5 6 ) 7 ) 8 exit \n");
+}
+
+TEST_CASE("for_each_label visits each member of a component once", "[wto]") {
+    const Wto wto = make_figure1_wto();
+    size_t count = 0;
+    for (const CycleOrLabel& component : wto) {
+        std::set<Label> visited;
+        for_each_label(component, [&](const Label& label) {
+            CHECK(visited.insert(label).second);
+            CHECK(is_component_member(label, component));
+        });
+        count += visited.size();
+    }
+    // The labels 1 to 8, the entry and the exit. Those of the inner cycle (5 6) are members of the outer one.
+    CHECK(count == 10);
 }
 
 TEST_CASE("wto figure 2a", "[wto]") {

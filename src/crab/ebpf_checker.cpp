@@ -27,7 +27,11 @@ namespace {
 // assertion check. Caught only inside ebpf_domain_check, where it is
 // converted into a VerificationError value. Not part of the public API.
 struct VerificationFailureSignal final : std::runtime_error {
-    using std::runtime_error::runtime_error;
+    /// The constraint that the state does not entail, if that is what the assertion lacks.
+    std::optional<LinearConstraint> missing;
+
+    explicit VerificationFailureSignal(const std::string& what, std::optional<LinearConstraint> missing = {})
+        : std::runtime_error(what), missing(std::move(missing)) {}
 };
 
 bool is_power_of_two(const int size) { return size > 0 && (size & (size - 1)) == 0; }
@@ -127,13 +131,13 @@ class EbpfChecker final {
     /// `cst` must hold wherever its variables have a meaning.
     void require(const LinearConstraint& cst, const std::string& msg) const {
         if (!dom.state.entail(cst)) {
-            throw_fail(msg);
+            throw_fail(msg, cst);
         }
     }
 
     [[noreturn]]
-    void throw_fail(const std::string& msg) const {
-        throw VerificationFailureSignal(msg + " (" + to_string(assertion) + ")");
+    void throw_fail(const std::string& msg, std::optional<LinearConstraint> missing = {}) const {
+        throw VerificationFailureSignal(msg + " (" + to_string(assertion) + ")", std::move(missing));
     }
 
     /// The bytes [lb, ub) that a pointer refers to must lie in the memory it points into.
@@ -225,6 +229,31 @@ std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const 
         return {std::move(error)};
     }
     return {};
+}
+
+bool ebpf_domain_assume(EbpfDomain& dom, const Assertion& assertion, const AnalysisContext& context) {
+    // Each round makes the state entail one more of the constraints that the assertion requires. No round loses one
+    // that the state has entailed before, and an assertion requires finitely many, so this ends.
+    while (!dom.is_bottom()) {
+        try {
+            EbpfChecker{dom, assertion, context}.visit();
+            return true;
+        } catch (const VerificationFailureSignal& signal) {
+            if (!signal.missing) {
+                return false;
+            }
+            // If a register may have several types, assume() splits the state and joins the parts again, and may lose a
+            // relation. The result is of use only if it is within the state before: otherwise a check that has passed,
+            // of this assertion or of an earlier one, might not pass in it.
+            TypeToNumDomain next = dom.state;
+            next.assume(*signal.missing);
+            if (!next.entail(*signal.missing) || !(next <= dom.state)) {
+                return false;
+            }
+            dom.state = std::move(next);
+        }
+    }
+    return false;
 }
 
 void EbpfChecker::operator()(const Comparable& s) const {

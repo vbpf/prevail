@@ -1,0 +1,239 @@
+# Copyright (c) Prevail Verifier contributors.
+# SPDX-License-Identifier: MIT
+
+# Errors in loops. The states of the first passes over a loop are wider than those that remain in the end, so an
+# instruction may fail in them although it is safe. Only an error in the last pass counts, and the last pass must start
+# from an invariant (InterleavedFwdFixpointIterator::solve). Most of these programs come in pairs: a safe one, and one
+# that makes the same mistake for real.
+---
+test-case: do-while loop over an array on the stack
+
+# After widening, r6 has no upper bound, and the store may be anywhere above the array. If it is not, then r6 is at most
+# 15, and the condition of the loop lets the next pass start from [0, 9].
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r1 = r10
+    r1 += r6
+    *(u8 *)(r1 - 16) = 0
+    r6 += 1
+    if r6 < 10 goto <loop>
+  <out>: |
+    r1 = 0
+    r0 = 0
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r1.type=number
+  - r1.svalue=0
+  - r1.uvalue=0
+  - r6.type=number
+  - r6.svalue=10
+  - r6.uvalue=r6.svalue
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
+---
+test-case: do-while loop that leaves its array by one byte
+
+# The runs in which every store is within the stack never leave the loop.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r1 = r10
+    r1 += r6
+    *(u8 *)(r1 - 16) = 0
+    r6 += 1
+    if r6 < 17 goto <loop>
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["_|_"]
+
+messages:
+  - "3: Upper bound must be at most total_stack_size (valid_access(r1.offset-16, width=1) for write)"
+  - "5:6: Code becomes unreachable (assume r6 >= 17)"
+---
+test-case: code that only the first passes over a loop reach
+
+# r6 is at most 10, but while it has no upper bound, the load at <bad> seems reachable.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r6 += 1
+    if r6 > 100 goto <bad>
+  <next>: |
+    if r6 < 10 goto <loop>
+  <out>: |
+    r0 = 0
+    exit
+  <bad>: |
+    r0 = *(u64 *)(r5 + 0)
+    goto <next>
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r6.type=number
+  - r6.svalue=10
+  - r6.uvalue=r6.svalue
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
+
+messages:
+  - "2:6: Code becomes unreachable (assume r6 > 100)"
+---
+test-case: code that a later iteration of a loop reaches
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r6 += 1
+    if r6 > 5 goto <bad>
+  <next>: |
+    if r6 < 10 goto <loop>
+  <out>: |
+    r0 = 0
+    exit
+  <bad>: |
+    r0 = *(u64 *)(r5 + 0)
+    goto <next>
+
+post: ["_|_"]
+
+messages:
+  - "6: Invalid type (r5.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+  - "3:4: Code becomes unreachable (assume r6 >= 10)"
+---
+test-case: a loop that no pass without an error proves safe
+
+# Only 8 bytes of the stack are numbers, and the loop reads 12. After widening, the load may be anywhere above r10-16.
+# The domain can go on with the runs in which it is within the stack, but not with those in which it reads numbers. So
+# the analysis does not go on, and it seems as if the loop did not repeat. The next pass starts from r6=0 alone and has
+# no error, but r6=0 is not an invariant. So the error of the pass before it stands.
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096", "s[4080...4087].type=number"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r1 = r10
+    r1 += r6
+    r2 = *(u8 *)(r1 - 16)
+    r6 += 1
+    if r6 < 12 goto <loop>
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["_|_"]
+
+messages:
+  - "3: Upper bound must be at most total_stack_size (valid_access(r1.offset-16, width=1) for read)"
+---
+test-case: nested do-while loops over a matrix on the stack
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <row>: |
+    r7 = 0
+  <column>: |
+    r1 = r10
+    r1 += r6
+    r1 += r7
+    *(u8 *)(r1 - 16) = 0
+    r7 += 1
+    if r7 < 4 goto <column>
+  <next>: |
+    r6 += 4
+    if r6 < 13 goto <row>
+  <out>: |
+    r1 = 0
+    r0 = 0
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r1.type=number
+  - r1.svalue=0
+  - r1.uvalue=0
+  - r6.type=number
+  - r6.svalue=[13, 16]
+  - r6.uvalue=r6.svalue
+  - r7.type=number
+  - r7.svalue=4
+  - r7.uvalue=r7.svalue
+  - r10.type=stack
+  - r10.stack_offset=4096
+  - r10.stack_frame_top=4096
+---
+test-case: nested do-while loops that leave their matrix
+
+pre: ["r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+
+code:
+  <start>: |
+    r6 = 0
+  <row>: |
+    r7 = 0
+  <column>: |
+    r1 = r10
+    r1 += r6
+    r1 += r7
+    *(u8 *)(r1 - 16) = 0
+    r7 += 1
+    if r7 < 5 goto <column>
+  <next>: |
+    r6 += 4
+    if r6 < 13 goto <row>
+  <out>: |
+    r1 = 0
+    r0 = 0
+    exit
+
+post:
+  - r0.svalue=0
+  - r0.type=number
+  - r0.uvalue=0
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r10.stack_frame_top=4096
+  - r10.stack_offset=4096
+  - r10.type=stack
+  - r6.svalue=[13, 16]
+  - r6.type=number
+  - r6.uvalue=r6.svalue
+  - r7.svalue=5
+  - r7.type=number
+  - r7.uvalue=r7.svalue
+
+messages:
+  - "5: Upper bound must be at most total_stack_size (valid_access(r1.offset-16, width=1) for write)"

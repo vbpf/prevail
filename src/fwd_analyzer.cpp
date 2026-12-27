@@ -33,7 +33,7 @@ namespace {
 /// not invariants and prove nothing, so nothing more may be derived from them: the exception unwinds the
 /// nested fixpoint computations, and InterleavedFwdFixpointIterator::run() catches it and rejects the program.
 struct AnalysisGivenUp final : std::exception {
-    /// Where to keep the error: a label with a reachable state, or find_first_error() would not find it.
+    /// Where to keep the error: a label with a reachable state, since only these are printed.
     Label label;
     VerificationError error;
 
@@ -77,9 +77,8 @@ class InterleavedFwdFixpointIterator final {
         std::optional<VerificationError> error;
         std::optional<InstructionDeps> deps;
 
-        /// Of the last pre-state: whether it is not bottom, the types for ebpf_domain_check_instruction(), and why a
-        /// loop counter that is incremented here exceeds its bound, if it does.
-        bool reachable = false;
+        /// Of the last pre-state: the types for ebpf_domain_check_instruction(), and why a loop counter that is
+        /// incremented here exceeds its bound, if it does.
         TypeSet memory_base_types;
         std::optional<VerificationError> loop_bound_error;
         /// Of the last post-state: the upper bound of the sum of all loop counters.
@@ -101,6 +100,15 @@ class InterleavedFwdFixpointIterator final {
     /// state the program builds.
     size_t _evaluations_left;
 
+    /// This takes no longer than a pass over `component`, which evaluates each of its labels. So if it is called once
+    /// for each pass, the limit on evaluations bounds this work too.
+    [[nodiscard]]
+    bool has_failed(const CycleOrLabel& component) const {
+        bool result = false;
+        for_each_label(component, [&](const Label& label) { result |= _nodes.at(label).error.has_value(); });
+        return result;
+    }
+
     /// Replace what `place`, a pre-state or a post-state of a node, holds.
     void hold(std::optional<EbpfDomain>& place, std::optional<EbpfDomain> state) {
         const auto count = [&]() -> size_t { return place && !place->is_bottom(); };
@@ -113,7 +121,6 @@ class InterleavedFwdFixpointIterator final {
     /// Note that the last state before `label` is `pre`.
     void set_pre(const Label& label, const EbpfDomain& pre) {
         Node& node = _nodes.at(label);
-        node.reachable = !pre.is_bottom();
         node.memory_base_types = ebpf_domain_memory_base_types(pre, _prog.instruction_at(label));
         if (context.runtime().check_for_termination) {
             node.loop_bound_error = check_loop_bound(label, pre);
@@ -161,21 +168,27 @@ class InterleavedFwdFixpointIterator final {
             node.deps = extract_instruction_deps(ins, pre, context.runtime().total_stack_size());
         }
 
+        // Only the last evaluation counts: the states of the earlier ones are not in the result.
+        node.error.reset();
         if (!std::holds_alternative<IncrementLoopCounter>(ins)) {
-            if (!node.error) {
-                for (const auto& assertion : _prog.assertions_at(label)) {
-                    if ((node.error = ebpf_domain_check(pre, assertion, label, context))) {
-                        break;
+            for (const auto& assertion : _prog.assertions_at(label)) {
+                if (auto error = ebpf_domain_check(pre, assertion, label, context)) {
+                    if (!node.error) {
+                        node.error = std::move(error);
+                    }
+                    // Go on with the runs in which the assertion holds.
+                    if (!ebpf_domain_assume(pre, assertion, context)) {
+                        // There are none, or the domain cannot tell them apart. Nothing is passed on then, no matter
+                        // whether an earlier evaluation passed: the state after that one may have been released.
+                        hold(node.post, EbpfDomain::bottom());
+                        return;
                     }
                 }
             }
-            if (node.error) {
-                // The program is rejected, whatever follows. What follows decides only which other errors are found.
-                // An instruction that fails passes nothing on, no matter whether an earlier evaluation passed: the
-                // state after that one may have been released.
-                hold(node.post, EbpfDomain::bottom());
-                return;
-            }
+            // What was checked before an assumption still holds after it.
+            assert(!node.error || std::ranges::none_of(_prog.assertions_at(label), [&](const Assertion& assertion) {
+                return ebpf_domain_check(pre, assertion, label, context).has_value();
+            }));
         }
         ebpf_domain_transform(pre, ins, context);
 
@@ -221,10 +234,11 @@ class InterleavedFwdFixpointIterator final {
                                    [](const Node& node) { return node.error.has_value(); });
     }
 
+    /// An instruction does not fail in a state that is bottom, so every error is one of a label that is reachable.
     [[nodiscard]]
     std::optional<VerificationError> first_error() const {
         for (const Node& node : _nodes | std::views::values) {
-            if (node.reachable && node.error) {
+            if (node.error) {
                 return node.error;
             }
         }
@@ -292,6 +306,30 @@ class InterleavedFwdFixpointIterator final {
         }
         return max_call_depth;
     }
+
+    /// Evaluate the body of a loop once, from the state `invariant` at its head. The loops inside it are solved.
+    /// Returns the state that reaches the head: from outside of the loop, or from the body.
+    EbpfDomain evaluate_body(const WtoCycle& cycle, const EbpfDomain& invariant);
+
+    /// Find the states of a loop that is entered with the state `entry` at its head.
+    ///
+    /// Afterwards, either no instruction of the loop has failed, and then the states that were found contain all states
+    /// of the loop; or some have, and then the program is rejected.
+    ///
+    /// The second case needs no argument. In the first case, instructions may still have failed in earlier passes over
+    /// the body, whose states are too wide. What such a pass leads to proves nothing: where an instruction fails, some
+    /// runs are left out, and if the domain cannot express the assertion, all of them are. The loop is safe because of
+    /// the passes that follow:
+    /// - Every pass evaluates each instruction of the body, and finds anew whether it fails. So in the last pass, none
+    ///   has failed.
+    /// - A pass in which nothing fails leaves out no run. If it also leads back to a state within the one that it
+    ///   started from, then that state is an invariant, however it was found, and the assertions hold wherever it
+    ///   leads.
+    /// - The last pass either is of that kind, or it follows one that is, with nothing but passes without a failure in
+    ///   between. Then it started from a refinement of an invariant, which is an invariant too (see
+    ///   Extrapolator::compute_fixpoint). This is what `last_failing` keeps track of.
+    /// - The loops inside this one are solved in each pass, and the same holds of them.
+    void solve(const std::shared_ptr<WtoCycle>& cycle, EbpfDomain entry);
 
   public:
     InterleavedFwdFixpointIterator(const AnalysisContext& context, EbpfDomain entry_state, const States states)
@@ -394,20 +432,41 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
         return inv;
     };
 
-    const Extrapolator::Step propagate = [this, &head, &cycle](const EbpfDomain& invariant) {
-        set_pre(head, invariant);
-        transform_to_post(head, invariant);
-        for (const auto& component : *cycle) {
-            const auto plabel = std::get_if<Label>(&component);
-            if (!plabel || *plabel != head) {
-                // Recurses on cycle-nesting depth, which Wto bounds by max_loop_nesting_depth.
-                visit(component);
-            }
+    solve(cycle, initial_head_state());
+}
+
+EbpfDomain InterleavedFwdFixpointIterator::evaluate_body(const WtoCycle& cycle, const EbpfDomain& invariant) {
+    const Label head = cycle.head();
+    set_pre(head, invariant);
+    transform_to_post(head, invariant);
+    for (const auto& component : cycle) {
+        const auto plabel = std::get_if<Label>(&component);
+        if (!plabel || *plabel != head) {
+            // Recurses on cycle-nesting depth, which Wto bounds by max_loop_nesting_depth.
+            visit(component);
         }
-        return join_all_prevs(head);
+    }
+    return join_all_prevs(head);
+}
+
+void InterleavedFwdFixpointIterator::solve(const std::shared_ptr<WtoCycle>& cycle, EbpfDomain entry) {
+    const Label head = cycle->head();
+
+    // The state at the head from which an instruction failed last, if no pass since then has proved its own starting
+    // state to be an invariant.
+    std::optional<EbpfDomain> last_failing;
+
+    const Extrapolator::Step step = [&](const EbpfDomain& invariant) {
+        EbpfDomain next = evaluate_body(*cycle, invariant);
+        if (has_failed(cycle)) {
+            last_failing = invariant;
+        } else if (last_failing && next <= invariant) {
+            last_failing.reset();
+        }
+        return next;
     };
 
-    std::optional<EbpfDomain> invariant = _extrapolator.compute_fixpoint(initial_head_state(), propagate);
+    std::optional<EbpfDomain> invariant = _extrapolator.compute_fixpoint(std::move(entry), step);
     if (!invariant) {
         // The state at the head was still growing when the extrapolator gave up. It had grown before, so it is
         // not bottom, and the head is reachable.
@@ -417,19 +476,32 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
         error.where = head;
         throw AnalysisGivenUp{head, std::move(error)};
     }
+    if (last_failing && !has_failed(cycle)) {
+        // The last pass has no error, but it started from a state that is not known to be an invariant. Go back to
+        // where an instruction failed last, and let that be the error.
+        invariant = std::move(last_failing);
+        static_cast<void>(evaluate_body(*cycle, *invariant));
+        if (!has_failed(cycle)) {
+            // A pass depends on nothing but the state that it starts from, so it fails again. If it did not, the loop
+            // would be accepted without a proof.
+            CRAB_ERROR("A pass over a loop has failed, but not when it was repeated");
+        }
+    }
     set_pre(head, *invariant);
 }
 
 AnalysisSummary InterleavedFwdFixpointIterator::run() {
-    try {
-        for (const CycleOrLabel& component : _wto) {
+    for (const CycleOrLabel& component : _wto) {
+        try {
             visit(component);
-        }
-    } catch (AnalysisGivenUp& given_up) {
-        // An error that an assertion has already raised stands, since the whole iteration would have raised it
-        // too and errors are never withdrawn. Otherwise the limit is the error.
-        if (!first_error()) {
-            _nodes.at(given_up.label).error = std::move(given_up.error);
+        } catch (AnalysisGivenUp& given_up) {
+            // An error in a component that was finished before this one stands. In this one, nothing is known yet: an
+            // instruction that has failed so far might not fail in the end.
+            for_each_label(component, [&](const Label& label) { _nodes.at(label).error.reset(); });
+            if (!failed()) {
+                _nodes.at(given_up.label).error = std::move(given_up.error);
+            }
+            break;
         }
     }
     AnalysisSummary summary;

@@ -56,8 +56,8 @@ std::optional<EbpfDomain> Extrapolator::compute_fixpoint(EbpfDomain invariant, c
         if (invariant <= new_pre) {
             break;
         }
-        // Every state of this sequence is an invariant of the loop, and the step has just left the states of
-        // the body that follow from this one. Stopping here is sound; it gives up further precision.
+        // Every state of this sequence is an invariant of the loop, unless a step has left out runs, and the step has
+        // just left the states of the body that follow from this one. Stopping here gives up further precision only.
         if (++iteration > max_narrowing_iterations_) {
             break;
         }

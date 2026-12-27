@@ -388,7 +388,17 @@ code:
     r0 = *(u8 *)(r8 + 0)
 
 post:
-  - "_|_"
+  - r0.type=number
+  - r10.stack_frame_top=4096
+  - r10.stack_offset=4096
+  - r10.type=stack
+  - r8.shared_offset=56
+  - r8.shared_region_size=57
+  - r8.stack_frame_top=4096
+  - r8.stack_numeric_size=104
+  - r8.stack_offset=3992
+  - r8.type in {stack, shared}
+  - s[3936...4095].type=number
 
 messages:
   - "1: Upper bound must be at most r8.shared_region_size (valid_access(r8.offset, width=1) for read)"

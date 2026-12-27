@@ -37,6 +37,11 @@ class Extrapolator final {
     /// to the next changes one more cell per step, for as many cells as the program cares to write, so
     /// without this bound the number of steps would be the program's choice.
     ///
+    /// If the step leaves out runs, as a pass over the loop does in which an assertion fails, neither sequence proves
+    /// anything: the result is then a candidate, and the caller has to confirm it by a step that leaves out none (see
+    /// InterleavedFwdFixpointIterator::solve). What follows, and the comments in the implementation, are about steps
+    /// that leave out none.
+    ///
     /// The descending sequence stops after max_narrowing_iterations refinements. Each of its states is an
     /// invariant, so ending it early costs precision only. The first refinement is a meet; after it the
     /// numeric part no longer improves (ZoneDomain::narrow keeps its left operand), but the types and the set

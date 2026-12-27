@@ -143,9 +143,8 @@ struct FailureSlice {
 /// What the analysis concludes about a program, without the invariants that show it.
 struct AnalysisSummary {
     bool failed = false;
-    /// The error at the first label, in the order of labels, that has one and is reachable. A program can fail without
-    /// one: a loop is first analyzed with a state that is too large, an error in that state counts, and the final state
-    /// may show that the code is unreachable.
+    /// The error at the first label, in the order of labels, that has one. There is one if and only if the program has
+    /// failed.
     std::optional<VerificationError> first_error;
     /// Upper bound on the loop iterations of a whole run, all loops taken together.
     int max_loop_count{};

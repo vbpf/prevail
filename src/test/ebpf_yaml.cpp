@@ -555,8 +555,13 @@ std::optional<Failure> run_yaml_test_case(TestCase test_case, bool debug) {
         const AnalysisResult result = analyze(entry, context);
         const StringInvariant actual_last_invariant = result.invariant_at(Label::exit);
         std::set<string> actual_messages;
-        if (auto error = result.find_first_error()) {
-            actual_messages.insert(to_string(*error));
+        const auto first_error = result.find_first_error();
+        if (first_error) {
+            actual_messages.insert(to_string(*first_error));
+        }
+        if (result.failed != first_error.has_value()) {
+            // A case states its verdict by the error that it expects, or by expecting none.
+            actual_messages.insert(result.failed ? "rejected without an error" : "accepted with an error");
         }
         for (const auto& [label, msgs] : result.find_unreachable(context.program)) {
             for (const auto& msg : msgs) {

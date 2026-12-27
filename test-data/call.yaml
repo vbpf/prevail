@@ -314,7 +314,11 @@ code:
     call 1; bpf_map_lookup_elem
 
 post:
-  - "_|_"
+  - r0.shared_offset=0
+  - r0.shared_region_size=4
+  - r0.svalue=0
+  - r0.type in {number, shared}
+  - r0.uvalue=0
 
 messages:
   - "0: Upper bound must be at most r2.shared_region_size (within(r2:key_size(r1)))"
@@ -440,7 +444,11 @@ code:
     call 2; bpf_map_update_elem
 
 post:
-  - "_|_"
+  - r0.type=number
+  - r10.stack_frame_top=512
+  - r10.stack_offset=512
+  - r10.type=stack
+  - s[496...511].type=number
 
 messages:
   - "0: Upper bound must be at most r3.shared_region_size (within(r3:value_size(r1)))"
@@ -1193,7 +1201,7 @@ code:
     call 94; bpf_spin_unlock
 
 post:
-  - "_|_"
+  - r0.type=number
 
 messages:
   - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=4) for write)"
@@ -1247,7 +1255,7 @@ code:
     call 172; bpf_timer_cancel
 
 post:
-  - "_|_"
+  - r0.type=number
 
 messages:
   - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=16) for write)"

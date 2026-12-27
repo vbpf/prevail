@@ -193,3 +193,36 @@ TEST_CASE("an error found before the budget runs out is the one reported", "[fix
     CHECK(result.failed);
     CHECK_THAT(first_error(result), Catch::Matchers::StartsWith("2: Invalid type"));
 }
+
+TEST_CASE("an error in a loop that is not solved is not reported", "[fixpoint][budget]") {
+    // The first of the loops stores to the stack. In the pass after widening its counter has no upper bound, and the
+    // store fails. The budget ends the analysis before it is known that this is not so in the end.
+    ProgramBuilder program;
+    program.set(1, 0);
+    const int head = program.next();
+    program.add(Bin{.op = Bin::Op::MOV, .dst = Reg{2}, .v = Reg{10}, .is64 = true});
+    program.add(Bin{.op = Bin::Op::ADD, .dst = Reg{2}, .v = Reg{1}, .is64 = true});
+    program.add(Mem{.access = Deref{.width = 1, .basereg = Reg{2}, .offset = -100}, .value = Imm{0}, .is_load = false});
+    program.increment(1);
+    const int inner = program.next();
+    program.set(3, 0);
+    program.increment(3);
+    program.jump_if_below(3, 100, inner + 1);
+    program.jump_if_below(1, 100, head);
+    program.return_zero();
+
+    const AnalysisResult solved = analyze_with_budget(program.sequence, 10000);
+    CHECK(first_error(solved) == "");
+    CHECK_FALSE(solved.failed);
+
+    // Whatever the budget is, the store is never the reason.
+    int given_up = 0;
+    for (int budget = 1; budget <= 200; budget++) {
+        const AnalysisResult result = analyze_with_budget(program.sequence, budget);
+        if (result.failed) {
+            given_up++;
+            CHECK_THAT(first_error(result), Catch::Matchers::StartsWith("Program is too complex to analyze"));
+        }
+    }
+    CHECK(given_up > 0);
+}

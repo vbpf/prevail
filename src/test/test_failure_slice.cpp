@@ -49,7 +49,10 @@ static std::vector<FailureSlice> get_failure_slices(const std::string& filename,
     const AnalysisContext context{std::move(prog), options};
     auto result = analyze(context);
 
-    return result.compute_failure_slices(context);
+    // So a test that expects no slices expects the program to be accepted.
+    auto slices = result.compute_failure_slices(context);
+    REQUIRE(result.failed == !slices.empty());
+    return slices;
 }
 
 // Test that extract_instruction_deps correctly identifies register reads/writes
@@ -339,41 +342,56 @@ TEST_CASE("empty seed assertion still includes failing label", "[failure_slice][
     }
 }
 
-// loop.o contains two unrelated out-of-bounds stack accesses, one per loop. Its context is a struct of its own.
-TEST_CASE("compute_failure_slices reports all independent failures for loop.o", "[failure_slice][integration]") {
+// The two loops of loop.o fill and sum an array of 40 bytes on the stack. After widening, the index has no upper bound,
+// so in that pass both accesses fail. Neither does in the end. Its context is a struct of its own.
+TEST_CASE("the loops over an array in loop.o have no failure", "[failure_slice][integration]") {
     const std::string sample = "ebpf-samples/build/loop.o";
     if (!sample_exists(sample)) {
         SKIP("Sample file not found: " << sample);
     }
-    const auto slices = get_failure_slices(sample, "test_md", true);
+    REQUIRE(get_failure_slices(sample, "test_md", true).empty());
+}
+
+/// Stores below the stack in one branch, and above it in the other.
+static AnalysisContext two_independent_failures(const VerifierOptions& options) {
+    const auto store_at = [](const int offset) {
+        return Mem{.access = Deref{.width = 1, .basereg = Reg{1}, .offset = offset}, .value = Imm{0}, .is_load = false};
+    };
+    const InstructionSeq sequence{
+        {Label{0}, Call{.func = 7}, std::nullopt}, // bpf_get_prandom_u32
+        {Label{1}, Bin{.op = Bin::Op::MOV, .dst = Reg{1}, .v = Reg{10}, .is64 = true}, std::nullopt},
+        {Label{2},
+         Jmp{.cond = Condition{.op = Condition::Op::EQ, .left = Reg{0}, .right = Imm{0}, .is64 = true},
+             .target = Label{5}},
+         std::nullopt},
+        {Label{3}, store_at(-8000), std::nullopt},
+        {Label{4}, Exit{}, std::nullopt},
+        {Label{5}, store_at(0), std::nullopt},
+        {Label{6}, Exit{}, std::nullopt},
+    };
+    const ProgramInfo info{.platform = &g_ebpf_platform_linux,
+                           .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
+    return AnalysisContext{Program::from_sequence(sequence, info, options), options};
+}
+
+TEST_CASE("compute_failure_slices reports all independent failures", "[failure_slice]") {
+    VerifierOptions options{};
+    options.verbosity_opts.collect_instruction_deps = true;
+    const AnalysisContext context = two_independent_failures(options);
+    const auto slices = analyze(context).compute_failure_slices(context);
 
     REQUIRE(slices.size() == 2);
-    REQUIRE(slices[0].failing_label != slices[1].failing_label);
+    CHECK(slices[0].failing_label == Label{3});
+    CHECK(slices[1].failing_label == Label{5});
 }
 
 // Verify print_failure_slices renders a distinct section per slice, not just the first.
 TEST_CASE("print_failure_slices renders a section per independent failure", "[failure_slice][print]") {
-    const std::string sample = "ebpf-samples/build/loop.o";
-    if (!sample_exists(sample)) {
-        SKIP("Sample file not found: " << sample);
-    }
     VerifierOptions options{};
     options.verbosity_opts.collect_instruction_deps = true;
-
-    ElfObject elf{sample, options, &g_ebpf_platform_linux};
-    const auto& raw_progs = elf.get_programs("test_md");
-    REQUIRE(raw_progs.size() == 1);
-
-    RawProgram raw_prog = raw_progs.back();
-    treat_context_as_memory(raw_prog);
-    auto prog_or_error = unmarshal(raw_prog, options);
-    auto inst_seq = std::get_if<InstructionSeq>(&prog_or_error);
-    REQUIRE(inst_seq != nullptr);
-
-    Program prog = Program::from_sequence(*inst_seq, raw_prog.info, options);
-    const AnalysisContext context{std::move(prog), options};
-    auto result = analyze(context);
-    auto slices = result.compute_failure_slices(context);
+    const AnalysisContext context = two_independent_failures(options);
+    const auto result = analyze(context);
+    const auto slices = result.compute_failure_slices(context);
     REQUIRE(slices.size() == 2);
 
     std::stringstream output;

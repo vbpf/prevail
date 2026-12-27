@@ -622,7 +622,7 @@ std::vector<FailureSlice> AnalysisResult::compute_failure_slices(const SlicePara
         }
 
         // Seed relevant registers from the actual failing assertion.
-        // Forward analysis stops at the first failing assertion, which may not be
+        // The error is that of the first assertion that fails, which may not be
         // assertions[0]. Replay the checks against the pre-state to identify
         // the actual failing assertion and seed relevance from it.
         RelevantState initial_relevance(context);

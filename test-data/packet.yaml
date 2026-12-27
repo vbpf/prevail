@@ -60,7 +60,16 @@ code:
     *(u64 *)(r1 + 0) = r4
 
 post:
-  - "_|_"
+  - meta_offset=0
+  - packet_size=8
+  - r1.packet_offset-packet_size<=-8
+  - r1.packet_offset=0
+  - r1.type=packet
+  - r2.packet_offset=packet_size
+  - r2.type=packet
+  - r4.svalue=0
+  - r4.type=number
+  - r4.uvalue=0
 messages:
   - "1: Upper bound must be at most packet_size (valid_access(r1.offset, width=8) for write)"
 
@@ -76,7 +85,14 @@ code:
     r4 = *(u64 *)(r1 + 0)
 
 post:
-  - "_|_"
+  - meta_offset=0
+  - packet_size=8
+  - r1.packet_offset-packet_size<=-8
+  - r1.packet_offset=0
+  - r1.type=packet
+  - r2.packet_offset=packet_size
+  - r2.type=packet
+  - r4.type=number
 messages:
   - "0: Upper bound must be at most packet_size (valid_access(r1.offset, width=8) for read)"
 
@@ -98,7 +114,6 @@ code:
     r5=r5
 
 post:
-  - packet_size-r3.packet_offset<=-1
   - packet_size=0
   - meta_offset=0
   - r1.packet_offset=0
@@ -107,6 +122,10 @@ post:
   - r2.type=packet
   - r3.packet_offset=4
   - r3.type=packet
+  - packet_size-r3.packet_offset<=65530
+  - r1.packet_offset-packet_size<=0
+  - r1.packet_offset-r3.packet_offset<=65522
+  - r3.packet_offset-packet_size<=4
 
 messages:
   - "4: Upper bound must be at most packet_size (valid_access(r1.offset, width=8) for write)"
@@ -294,7 +313,12 @@ code:
     r2 = *(u64 *)(r1 + 8)
 
 post:
-  - "_|_"
+  - meta_offset=-8
+  - packet_size=8
+  - r1.packet_offset-packet_size<=-16
+  - r1.packet_offset=-8
+  - r1.type=packet
+  - r2.type=number
 
 messages:
   - "0: Upper bound must be at most packet_size (valid_access(r1.offset+8, width=8) for read)"
@@ -328,6 +352,20 @@ code:
     r0 = *(u8 *)(r2 + 100);
 
 post:
-  - "_|_"
+  - meta_offset-packet_size<=-101
+  - meta_offset=[-4098, 0]
+  - packet_size=-3997
+  - r0.svalue=[0, 255]
+  - r0.type=number
+  - r0.uvalue=[0, 255]
+  - r1.svalue=[101, 4098]
+  - r1.type=number
+  - r1.uvalue=r1.svalue
+  - r2.packet_offset=meta_offset
+  - r2.type=packet
+  - r3.svalue-r1.svalue<=0
+  - r3.svalue=101
+  - r3.type=number
+  - r3.uvalue=101
 messages:
   - "3: Upper bound must be at most packet_size (valid_access(r2.offset+100, width=1) for read)"
