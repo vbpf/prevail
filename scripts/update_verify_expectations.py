@@ -82,7 +82,7 @@ def classify_diagnostic(diagnostic: str) -> tuple[str, str, str] | None:
     if "Stack content is not numeric" in diagnostic:
         kind = "VerifierStackInitialization"
         return "expected_failure", kind, explain(kind, diagnostic)
-    if "Illegal map update with a non-numerical value" in diagnostic:
+    if "Illegal map update with a non-numerical value" in diagnostic or " is not singleton" in diagnostic:
         kind = "VerifierMapTyping"
         return "expected_failure", kind, explain(kind, diagnostic)
     if "Invalid size (" in diagnostic or "Upper bound must be at most" in diagnostic or "Lower bound must be at least" in diagnostic:

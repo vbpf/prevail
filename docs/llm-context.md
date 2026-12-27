@@ -388,6 +388,8 @@ if (divisor != 0) {
 
 **Cause**: The verifier's abstract domain (difference-bound matrices) cannot track implications through intermediate computations. If code computes `r3 = (ptr + N) - data_end`, then `r3 <= 0` *implies* the access is safe—but this implication is not propagated back to narrow the pointer's offset range.
 
+If the intermediate variable is a constant on each path, such as an error code (`r4 = 0` or `r4 = -22`), and is later compared with a constant, the verifier keeps the paths apart until then. This does not help if the variable is set before a loop and tested inside it, if it is compared with another register, or if there are more than 16 combinations (`--max-split-states`).
+
 **Diagnosis**: This is a **verifier limitation**, not necessarily a code bug. The code may be correct, but the verifier cannot prove it.
 
 **Fixes** (workarounds to help the verifier):
@@ -631,14 +633,14 @@ result = dividend / divisor;
 
 ## Appendix B: Extended Context for Advanced Diagnosis
 
-### Path-Insensitive Semantics
+### Mostly Path-Insensitive Semantics
 
-Prevail uses a single abstract state per program point. All control-flow paths merge into this state.
+Prevail uses a single abstract state per program point, into which all control-flow paths merge. Only if this is not enough to accept the program does it keep a few states apart, and only as long as they differ in a register or stack slot that is still to be compared with a constant (its number, if known, or its type).
 
 **Key Properties:**
-- No path-sensitive refinement
-- Correlated conditions are not preserved
-- Pointer and numeric constraints collapse at joins
+- Paths are told apart by constants and types that are tested later, and by nothing else
+- Other correlated conditions are not preserved
+- Pointer and numeric constraints collapse at the other joins, and at loop heads
 - Loop bodies merge with their own entry state
 
 **Example: Correlated Branch Collapse**
@@ -747,11 +749,11 @@ Prevail is intentionally more conservative.
 
 | Feature | Linux Verifier | Prevail |
 |--------|----------------|---------|
-| Path sensitivity | Yes | No |
+| Path sensitivity | Yes | Only for values that are compared with a constant later |
 | Relational constraints | Some | Yes (DBM), but lost at joins/widening |
 | Loop unrolling | Aggressive | None |
 | Pointer tracking | Fine-grained | Region-based |
-| Stack modeling | Per-path | Merged |
+| Stack modeling | Per-path | Merged where paths are merged |
 
 LLMs must not assume Linux-accepted code will pass Prevail.
 

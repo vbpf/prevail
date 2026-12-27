@@ -183,6 +183,51 @@ in `src/fwd_analyzer.cpp`):
    so the state that it started from is an invariant, whatever led to it. After that pass, the loop may be refined
    further as usual, as long as there is no error. If there is no such pass, the last error stands.
 
+## Keeping States Apart
+
+The state before an instruction is the join of the states of all paths to it. This loses how two values belong together.
+Compilers produce code that depends on it, because they note a decision as a number and test the number later:
+
+```c
+    if r1 > r2 goto bad        // r1 is a position in the packet, r2 is the end of it
+    r4 = 0
+    goto join
+bad:
+    r4 = 1
+join:                          // joined: r4 is in [0, 1], and r1 may be past the end
+    if r4 != 0 goto out
+    r0 = *(u64 *)(r1 - 8)      // safe, but the joined state cannot tell
+```
+
+If such a program is rejected, the analysis runs once more, with several states for each instruction (`SplitState` in
+`src/crab/split_state.hpp`). Here it keeps two states at `join`, one in which `r4` is 0 and `r1` is within the packet, and
+one in which `r4` is 1. Each of them takes the branch that its value of `r4` leads to, so only the first one gets to the
+access.
+
+**Which states are kept apart.** Two states before an instruction are kept apart if they differ in what they know of a
+*tested value*: a register or a stack slot that the program may still compare with a constant. What counts is the number
+that it is, if that is known, and its set of types, since a comparison with 0 tells a pointer from null. All other states
+are joined. `find_tested_values` (`src/ir/tested_values.hpp`) finds the tested values by going backwards from the
+comparisons, through copies, spills, and arithmetic with constants. In the example, `r4` is one between its assignment
+and the comparison. After it, there is nothing left to tell the states by, and they are joined where they meet.
+
+**Why this is sound.** Each run that reaches an instruction is in at least one of its states. The assertions are checked,
+and the instruction is applied, in each of them. Joining two states covers the runs of both, so it does not matter which
+of them are joined. In particular, a mistake in the choice of the tested values can make the analysis less precise or
+slower, and nothing else. Both analyses cover all runs, so it is enough if one of them finds no error.
+
+**Loops.** The states that reach the head of a loop are always joined. The invariant of a loop is one state, and widening
+and the rules in [Errors in Loops](#errors-in-loops) apply to it as they are. Within the body states are kept apart as
+elsewhere. So a value that is set before a loop and tested in it does not help.
+
+**Cost.** A program that is accepted at first is not analyzed again. In the second analysis there are at most 16 states
+before each instruction (`--max-split-states`); further ones are joined into the last. Each evaluation counts for the
+limit on the work spent on loops. If the second analysis reaches that limit, the result of the first one stands.
+Otherwise the errors and the states are those of the second analysis. The states that `-v` prints are the joins of those
+that were kept apart, so the state that it prints before an error may contain runs in which there is none.
+
+With `--max-split-states 1`, there is no second analysis.
+
 ## Domain Operations
 
 ### Lattice Structure

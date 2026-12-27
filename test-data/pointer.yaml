@@ -867,9 +867,9 @@ messages:
   - "3: Invalid type (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
 
 ---
-# r2 is 1 only where r0 is not null, but nothing relates a number to the type of another register. The access is
-# safe at run time and refused all the same.
-test-case: null check through a flag is not understood
+# r2 is 1 only where r0 is not null. Nothing in a state relates a number to the type of another register, but the
+# states of the two paths are kept apart until r2 is tested.
+test-case: null check through a flag
 
 pre: ["r0.type in {number, shared}", "r0.svalue=0", "r0.uvalue=0", "r0.shared_offset=0", "r0.shared_region_size=4"]
 
@@ -892,11 +892,10 @@ post:
   - r0.svalue=0
   - r0.uvalue=0
   - r2.type=number
-  - r2.svalue=0
-  - "r2.uvalue=0"
+  - "r2.svalue=[0, 1]"
+  - "r2.uvalue=r2.svalue"
 
-messages:
-  - "4: Possible null access (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+messages: []
 
 ---
 # On the null branch the register is the number 0, which is no address and may leave the program.

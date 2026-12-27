@@ -117,6 +117,7 @@ set(prevail_LIB_SRC
   src/crab/finite_domain.cpp
   src/crab/interval.cpp
   src/crab/region_semantics.cpp
+  src/crab/split_state.cpp
   src/crab/splitdbm/split_dbm.cpp
   src/crab/type_domain.cpp
   src/crab/type_to_num.cpp
@@ -133,6 +134,7 @@ set(prevail_LIB_SRC
   src/ir/assertions.cpp
   src/ir/call_resolver.cpp
   src/ir/cfg_builder.cpp
+  src/ir/tested_values.cpp
   src/ir/unmarshal.cpp
   src/linux/gpl/spec_prototypes.cpp
   src/linux/kfunc.cpp
@@ -322,6 +324,7 @@ if (prevail_ENABLE_TESTS)
     src/test/test_string_constraints.cpp
     src/test/test_subsumption.cpp
     src/test/test_type_domain.cpp
+    src/test/test_tested_values.cpp
     src/test/test_type_to_num.cpp
     src/test/test_var_registry.cpp
     # Full-program verification of the sample corpus is data-driven from

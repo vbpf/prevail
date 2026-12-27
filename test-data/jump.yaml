@@ -465,7 +465,7 @@ post:
 messages:
   - "7:9: Code becomes unreachable (assume r1 == r2)"
 ---
-test-case: lost implications in correlated branches
+test-case: correlated branches
 
 pre: ["meta_offset=0", "packet_size=[36, 65534]",
       "r1.type=packet", "r1.packet_offset=54",
@@ -482,7 +482,7 @@ code:
     goto <join>
   <join>: |
     if r4 == 1 goto <end> ; skip to end if r1 is past end of packet
-    r0 = *(u64 *)(r1 - 8) ; this should be safe to dereference but the verifier fails it
+    r0 = *(u64 *)(r1 - 8) ; safe: r1 is within packet
   <end>: |
     exit
 
@@ -500,8 +500,7 @@ post:
   - r4.uvalue=r4.svalue
   - r4.svalue=[0, 1]
 
-messages:
-  - "7: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+messages: []
 ---
 test-case: 32-bit compare
 

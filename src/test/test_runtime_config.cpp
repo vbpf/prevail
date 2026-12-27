@@ -170,6 +170,7 @@ TEST_CASE("RuntimeConfig loop and map limit defaults", "[config][runtime]") {
     CHECK(cfg.max_loop_nesting_depth == 32);
     CHECK(cfg.max_loop_iterations == 100000);
     CHECK(cfg.max_map_fd_range == 32);
+    CHECK(cfg.max_split_states == 16);
 }
 
 TEST_CASE("RuntimeConfig::validate rejects out-of-range max_loop_nesting_depth", "[config][runtime]") {
@@ -226,6 +227,22 @@ TEST_CASE("RuntimeConfig::validate rejects out-of-range max_map_fd_range", "[con
     CHECK_NOTHROW(cfg.validate());
 
     cfg.max_map_fd_range = 1;
+    CHECK_NOTHROW(cfg.validate());
+}
+
+TEST_CASE("RuntimeConfig::validate rejects out-of-range max_split_states", "[config][runtime]") {
+    RuntimeConfig cfg{};
+
+    cfg.max_split_states = 0;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_split_states = RuntimeConfig::MAX_SPLIT_STATES_LIMIT + 1;
+    CHECK_THROWS_AS(cfg.validate(), std::invalid_argument);
+
+    cfg.max_split_states = RuntimeConfig::MAX_SPLIT_STATES_LIMIT;
+    CHECK_NOTHROW(cfg.validate());
+
+    cfg.max_split_states = 1;
     CHECK_NOTHROW(cfg.validate());
 }
 

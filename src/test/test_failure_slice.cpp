@@ -30,9 +30,11 @@ static void treat_context_as_memory(RawProgram& raw_prog) {
 
 // Helper to load a program, run analysis with deps collection, and compute slices
 static std::vector<FailureSlice> get_failure_slices(const std::string& filename, const std::string& section,
-                                                    const bool context_is_memory = false) {
+                                                    const bool context_is_memory = false,
+                                                    const int max_split_states = RuntimeConfig{}.max_split_states) {
     VerifierOptions options{};
     options.verbosity_opts.collect_instruction_deps = true;
+    options.runtime.max_split_states = max_split_states;
 
     ElfObject elf{filename, options, &g_ebpf_platform_linux};
     const auto& raw_progs = elf.get_programs(section);
@@ -294,7 +296,9 @@ TEST_CASE("assume guard registers become relevant in slice", "[failure_slice][in
     if (!sample_exists(sample)) {
         SKIP("Sample file not found: " << sample);
     }
-    auto slices = get_failure_slices(sample, "xdp");
+    // The access is safe because of a flag that is tested first. It fails only if the states are joined before that.
+    CHECK(get_failure_slices(sample, "xdp").empty());
+    auto slices = get_failure_slices(sample, "xdp", false, 1);
 
     REQUIRE(!slices.empty());
     const auto& slice = slices[0];

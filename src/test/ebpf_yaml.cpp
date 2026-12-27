@@ -436,6 +436,7 @@ static VerifierOptions raw_options_to_options(const std::set<string>& raw_option
                 {"max_loop_nesting_depth", &RuntimeConfig::max_loop_nesting_depth},
                 {"max_loop_iterations", &RuntimeConfig::max_loop_iterations},
                 {"max_map_fd_range", &RuntimeConfig::max_map_fd_range},
+                {"max_split_states", &RuntimeConfig::max_split_states},
             };
             const auto field = int_options.find(name.substr(0, eq));
             if (field == int_options.end()) {

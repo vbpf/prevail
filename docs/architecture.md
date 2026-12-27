@@ -51,6 +51,8 @@ The core verification uses forward abstract interpretation:
 3. **Transform**: Apply instruction semantics via `EbpfTransformer`
 4. **Check**: Verify assertions via `EbpfChecker`
 5. **Converge**: Apply widening/narrowing until fixpoint
+6. **Split**: If the program fails, analyze it again with several states for each instruction (see
+   [Keeping States Apart](abstract-interpretation.md#keeping-states-apart))
 
 ### Stage 4: Result Generation
 

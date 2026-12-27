@@ -28,6 +28,10 @@ A pair of functions (abstraction α and concretization γ) relating concrete and
 
 An operation combining two abstract values into one that includes all behaviors of both. Used at merge points in the CFG.
 
+### Tested Value
+
+A register or stack slot that the program may still compare with a constant. States that differ in one can be kept apart instead of being joined. See [Keeping States Apart](abstract-interpretation.md#keeping-states-apart).
+
 ### Lattice
 
 A partially ordered set where every pair of elements has a least upper bound (join) and greatest lower bound (meet).
