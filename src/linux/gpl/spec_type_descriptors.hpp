@@ -17,11 +17,22 @@ constexpr int ALL_TYPES = NMAPS + NONMAPS;
 // x86_64 layout; that is merely conservative for targets with a larger
 // pt_regs (e.g. arm64), and a platform targeting a smaller one must supply
 // its own descriptors.
+//
+// Two sizes are only the most that Linux allows for any attach target, since
+// the section name does not tell the size of the object: tracing_regions and
+// tracepoint_regions. A program that reads up to them is accepted here and may
+// read past the end of its context. Linux knows the target, and refuses such a
+// program when it is loaded or attached.
 constexpr int perf_max_trace_size = 2048;
 constexpr int ptregs_size = 21 * 8;         // sizeof(pt_regs) on x86_64: r15 through ss
 constexpr int cgroup_dev_regions = 12;      // sizeof(bpf_cgroup_dev_ctx): 3 × u32
 constexpr int kprobe_regions = ptregs_size; // sizeof(pt_regs)
 constexpr int tracepoint_regions = perf_max_trace_size;
+// sizeof(syscall_tp_t), the local variable that perf_call_bpf_enter() and perf_call_bpf_exit() pass as the
+// context: the word that every trace record starts with, the number of the system call, and then its six
+// arguments or its result.
+constexpr int sys_enter_regions = 8 * 8;
+constexpr int sys_exit_regions = 3 * 8;
 constexpr int perf_event_regions = ptregs_size + 2 * 8; // sizeof(bpf_perf_event_data): regs, sample_period, addr
 constexpr int sk_skb_regions = 192;                     // sizeof(__sk_buff): 48 fields through hwtstamp
 constexpr int xdp_regions = 24;                         // sizeof(xdp_md): 6 × u32, incl. egress_ifindex
@@ -461,6 +472,10 @@ inline constexpr EbpfStructDescriptor pt_regs_ctx_layout = struct_layout(kprobe_
 // there for itself, and that the program may not load.
 inline constexpr std::array tracepoint_ctx_fields{memory_field(8, tracepoint_regions - 8, 8)};
 inline constexpr EbpfStructDescriptor tracepoint_ctx_layout = struct_layout(tracepoint_regions, tracepoint_ctx_fields);
+inline constexpr std::array sys_enter_ctx_fields{memory_field(8, sys_enter_regions - 8, 8)};
+inline constexpr EbpfStructDescriptor sys_enter_ctx_layout = struct_layout(sys_enter_regions, sys_enter_ctx_fields);
+inline constexpr std::array sys_exit_ctx_fields{memory_field(8, sys_exit_regions - 8, 8)};
+inline constexpr EbpfStructDescriptor sys_exit_ctx_layout = struct_layout(sys_exit_regions, sys_exit_ctx_fields);
 
 // bpf_tracing_ctx_access(), for raw_tracepoint: the arguments of the tracepoint, an array of u64.
 inline constexpr std::array raw_tracepoint_ctx_fields{memory_field(0, tracing_regions, 8)};
@@ -485,6 +500,13 @@ inline constexpr EbpfStructDescriptor raw_tracepoint_writable_ctx_layout =
 // load is admitted for every word. It runs as written, and a pointer loads as a number whatever the width.
 inline constexpr std::array btf_args_ctx_fields{array_of(narrow_at_start_field(0, 8), tracing_regions / 8)};
 inline constexpr EbpfStructDescriptor btf_args_ctx_layout = struct_layout(tracing_regions, btf_args_ctx_fields);
+
+// The same for an iter program, whose context is a struct bpf_iter__<target> of `words` words: the prototype has
+// one argument for each of its members.
+template <int words>
+inline constexpr std::array iter_ctx_fields{array_of(narrow_at_start_field(0, 8), words)};
+template <int words>
+inline constexpr EbpfStructDescriptor iter_ctx_layout = struct_layout(words * 8, iter_ctx_fields<words>);
 
 // syscall_prog_is_valid_access(): a buffer of the caller's, which the program may also store to.
 inline constexpr std::array syscall_ctx_fields{
@@ -639,7 +661,7 @@ constexpr ebpf_ctx_descriptor_t xdp_md = {xdp_regions, 0, 4, 8}; // data/data_en
 // data/data_end
 constexpr ebpf_ctx_descriptor_t sk_msg_md = {sk_msg_regions, 0, 8, -1};
 constexpr ebpf_ctx_descriptor_t unspec_descr = {0, -1, -1, -1};
-// Four kinds of context are arrays of u64 of this one size. They differ in what lies around the array, and so in
+// Three kinds of context are arrays of u64 of one size. They differ in what lies around the array, and so in
 // the helpers that may be handed the context. A helper names the context it works on by the address of the
 // descriptor (is_helper_usable_linux()), so each kind has a descriptor object of its own.
 //
@@ -652,17 +674,22 @@ constexpr ebpf_ctx_descriptor_t tracing_descr = {tracing_regions, -1, -1, -1};
 // raw_tracepoint, raw_tracepoint_writable or tp_btf program. No count precedes that array and no result follows
 // it: the words around it are whatever else the frame holds.
 constexpr ebpf_ctx_descriptor_t raw_tracepoint_descr = {tracing_regions, -1, -1, -1};
-// struct bpf_iter__<target>: a pointer to the metadata of the iteration, then pointers to the object visited.
-constexpr ebpf_ctx_descriptor_t iter_descr = {tracing_regions, -1, -1, -1};
 // The arguments of the kernel callback that a struct_ops program implements. The program is the callback: no
 // function is traced, and no result of one lies behind the array.
 constexpr ebpf_ctx_descriptor_t struct_ops_descr = {tracing_regions, -1, -1, -1};
+// struct bpf_iter__<target>: a pointer to the metadata of the iteration and a pointer to the object visited. Some
+// targets have a third member, or a third and a fourth (see iter_targets in linux_platform.cpp).
+constexpr ebpf_ctx_descriptor_t iter_descr = {2 * 8, -1, -1, -1};
+constexpr ebpf_ctx_descriptor_t iter3_descr = {3 * 8, -1, -1, -1};
+constexpr ebpf_ctx_descriptor_t iter4_descr = {4 * 8, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t lirc_mode2_descr = {lirc_mode2_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t netfilter_descr = {netfilter_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t syscall_descr = {syscall_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t cgroup_dev_descr = {cgroup_dev_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t kprobe_descr = {kprobe_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t tracepoint_descr = {tracepoint_regions, -1, -1, -1};
+constexpr ebpf_ctx_descriptor_t sys_enter_descr = {sys_enter_regions, -1, -1, -1};
+constexpr ebpf_ctx_descriptor_t sys_exit_descr = {sys_exit_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t perf_event_descr = {perf_event_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t cgroup_sock_descr = {cgroup_sock_regions, -1, -1, -1};
 constexpr ebpf_ctx_descriptor_t sock_ops_descr = {sock_ops_regions, -1, -1, -1};
@@ -682,6 +709,8 @@ extern const ebpf_ctx_descriptor_t g_unspec_descr;
 extern const ebpf_ctx_descriptor_t g_tracing_descr;
 extern const ebpf_ctx_descriptor_t g_raw_tracepoint_descr;
 extern const ebpf_ctx_descriptor_t g_iter_descr;
+extern const ebpf_ctx_descriptor_t g_iter3_descr;
+extern const ebpf_ctx_descriptor_t g_iter4_descr;
 extern const ebpf_ctx_descriptor_t g_struct_ops_descr;
 extern const ebpf_ctx_descriptor_t g_lirc_mode2_descr;
 extern const ebpf_ctx_descriptor_t g_netfilter_descr;
@@ -689,6 +718,8 @@ extern const ebpf_ctx_descriptor_t g_syscall_descr;
 extern const ebpf_ctx_descriptor_t g_cgroup_dev_descr;
 extern const ebpf_ctx_descriptor_t g_kprobe_descr;
 extern const ebpf_ctx_descriptor_t g_tracepoint_descr;
+extern const ebpf_ctx_descriptor_t g_sys_enter_descr;
+extern const ebpf_ctx_descriptor_t g_sys_exit_descr;
 extern const ebpf_ctx_descriptor_t g_perf_event_descr;
 extern const ebpf_ctx_descriptor_t g_cgroup_sock_descr;
 extern const ebpf_ctx_descriptor_t g_sock_ops_descr;

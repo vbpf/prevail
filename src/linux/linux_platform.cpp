@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 #if __linux__
 #include <linux/bpf.h>
 
@@ -279,6 +280,12 @@ const std::vector<EbpfProgramType> linux_program_types = {
     returning(with_ctx_layout(PTYPE_WRITABLE_CTX("sock_ops", &g_sock_ops_descr, BPF_PROG_TYPE_SOCK_OPS, {"sockops"}),
                               bpf_sock_ops_layout),
               0, 1),
+    // The event of a system call has a context of its own, not a trace record.
+    with_ctx_layout(
+        PTYPE("tracepoint", &g_sys_enter_descr, BPF_PROG_TYPE_TRACEPOINT, {"tracepoint/syscalls/sys_enter_"}),
+        sys_enter_ctx_layout),
+    with_ctx_layout(PTYPE("tracepoint", &g_sys_exit_descr, BPF_PROG_TYPE_TRACEPOINT, {"tracepoint/syscalls/sys_exit_"}),
+                    sys_exit_ctx_layout),
     with_ctx_layout(PTYPE("tracepoint", &g_tracepoint_descr, BPF_PROG_TYPE_TRACEPOINT, {"tracepoint/"}),
                     tracepoint_ctx_layout),
     // The two hooks differ in the fields they may store to, and only getsockopt has a result to see.
@@ -348,8 +355,9 @@ const std::vector<EbpfProgramType> linux_program_types = {
     // result is ignored.
     with_ctx_layout(PTYPE("tracing", &g_raw_tracepoint_descr, BPF_PROG_TYPE_TRACING, {"tp_btf/" COMMA "tp_btf.s/"}),
                     btf_args_ctx_layout),
+    // Every target has the two members that this row admits. For those with more, see iter_targets.
     returning(with_ctx_layout(PTYPE("tracing", &g_iter_descr, BPF_PROG_TYPE_TRACING, {"iter/" COMMA "iter.s/"}),
-                              btf_args_ctx_layout),
+                              iter_ctx_layout<2>),
               0, 1),
     // What a struct_ops or lsm program may return depends on the prototype of the member or hook it implements
     // (nothing, any number, an errno, a pointer), which is not known here: any number is accepted. See
@@ -369,6 +377,25 @@ const std::vector<EbpfProgramType> linux_program_types = {
     returning(with_ctx_layout(PTYPE("netfilter", &g_netfilter_descr, BPF_PROG_TYPE_NETFILTER, {"netfilter/"}),
                               bpf_nf_ctx_layout),
               0, 1),
+};
+
+// The targets of an iter program whose struct bpf_iter__<target> has more than two members, as of Linux 6.18.
+// A target is matched by its whole name: one that only starts like one of these is not known, and is held to the
+// two members that every target has.
+struct IterTarget {
+    std::string_view name;
+    const ebpf_ctx_descriptor_t* ctx_descriptor;
+    const EbpfStructDescriptor* ctx_layout;
+};
+static const IterTarget iter_targets[] = {
+    {"task_vma", &g_iter3_descr, &iter_ctx_layout<3>},           // task, vma
+    {"tcp", &g_iter3_descr, &iter_ctx_layout<3>},                // sk_common, uid
+    {"unix", &g_iter3_descr, &iter_ctx_layout<3>},               // unix_sk, uid
+    {"bpf_map_elem", &g_iter4_descr, &iter_ctx_layout<4>},       // map, key, value
+    {"bpf_sk_storage_map", &g_iter4_descr, &iter_ctx_layout<4>}, // map, sk, value
+    {"sockmap", &g_iter4_descr, &iter_ctx_layout<4>},            // map, key, sk
+    {"task_file", &g_iter4_descr, &iter_ctx_layout<4>},          // task, fd, file
+    {"udp", &g_iter4_descr, &iter_ctx_layout<4>},                // udp_sk, uid, bucket
 };
 
 static EbpfProgramType get_program_type_linux(const std::string& section, const std::string& path) {
@@ -392,6 +419,14 @@ static EbpfProgramType get_program_type_linux(const std::string& section, const 
             if (section.find(prefix) == 0) {
                 EbpfProgramType result = t;
                 result.is_sleepable = prefix.find(".s/") != std::string::npos || result.name == "syscall";
+                if (result.ctx_descriptor == &g_iter_descr) {
+                    const std::string_view target = std::string_view{section}.substr(prefix.size());
+                    if (const auto it = std::ranges::find(iter_targets, target, &IterTarget::name);
+                        it != std::ranges::end(iter_targets)) {
+                        result.ctx_descriptor = it->ctx_descriptor;
+                        result.ctx_layout = it->ctx_layout;
+                    }
+                }
                 return result;
             }
         }

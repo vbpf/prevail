@@ -800,12 +800,20 @@ TEST_CASE("Linux contexts that are memory admit aligned loads", "[context][platf
         }
     }
     SECTION("tracepoint: the record, without its first word") {
-        const std::string section = "tracepoint/syscalls/sys_enter_open";
+        const std::string section = "tracepoint/sched/sched_switch";
         CHECK(admitted_loads(section, 64) == aligned_loads(8, 72));
         CHECK(accepts_load(section, 8, 2040));
         CHECK_FALSE(accepts_load(section, 8, 2044));
         CHECK_FALSE(accepts_load(section, 8, 2048));
         CHECK(admits_no_store(section, 64));
+    }
+    SECTION("tracepoint of a system call: its number, and its six arguments or its result") {
+        CHECK(admitted_loads("tracepoint/syscalls/sys_enter_open", 64) == aligned_loads(8, 64));
+        CHECK(admits_no_store("tracepoint/syscalls/sys_enter_open", 64));
+        CHECK(admitted_loads("tracepoint/syscalls/sys_exit_open", 64) == aligned_loads(8, 24));
+        CHECK(admits_no_store("tracepoint/syscalls/sys_exit_open", 24));
+        // The events that all system calls share have an ordinary trace record.
+        CHECK(accepts_load("tracepoint/raw_syscalls/sys_exit", 8, 24));
     }
     SECTION("raw_tracepoint: twelve arguments") {
         CHECK(admitted_loads("raw_tp/r", 96) == aligned_loads(0, 96));
@@ -839,8 +847,8 @@ TEST_CASE("Linux contexts of BTF-typed arguments admit loads at the start of a w
     CHECK(admits_no_store("fentry/f", size));
     // Every other kind of program whose context is such an array.
     for (const std::string section :
-         {"fentry.s/f", "fexit/f", "fexit.s/f", "fmod_ret/f", "fmod_ret.s/f", "tp_btf/t", "iter/task", "iter.s/task",
-          "lsm/file_open", "lsm.s/bprm_committed_creds", "struct_ops/s", "struct_ops.s/s"}) {
+         {"fentry.s/f", "fexit/f", "fexit.s/f", "fmod_ret/f", "fmod_ret.s/f", "tp_btf/t", "lsm/file_open",
+          "lsm.s/bprm_committed_creds", "struct_ops/s", "struct_ops.s/s"}) {
         CAPTURE(section);
         CHECK(accepts_load(section, 8, 0));
         CHECK(accepts_load(section, 8, 88));
@@ -852,6 +860,36 @@ TEST_CASE("Linux contexts of BTF-typed arguments admit loads at the start of a w
         CHECK_FALSE(accepts_load(section, 8, 96));
         CHECK_FALSE(accepts_store(section, 8, 0));
         CHECK_FALSE(accepts_store(section, 4, 8));
+    }
+}
+
+// The context of an iter program is a struct bpf_iter__<target>, one member to a word, accessed in the same way.
+TEST_CASE("Linux iterator contexts have the size of their target", "[context][platform]") {
+    const auto check_words = [](const std::string& target, const int words) {
+        for (const std::string section : {"iter/" + target, "iter.s/" + target}) {
+            CAPTURE(section, words);
+            for (int offset = 0; offset < 96; offset += 8) {
+                CAPTURE(offset);
+                CHECK(accepts_load(section, 8, offset) == (offset < words * 8));
+                CHECK(accepts_load(section, 4, offset) == (offset < words * 8));
+            }
+            CHECK_FALSE(accepts_load(section, 4, 4));
+            CHECK_FALSE(accepts_store(section, 8, 0));
+        }
+    };
+    for (const std::string target : {"task", "bpf_map", "bpf_prog", "bpf_link", "cgroup", "ipv6_route", "netlink",
+                                     "ksym", "kmem_cache", "dmabuf"}) {
+        check_words(target, 2);
+    }
+    for (const std::string target : {"task_vma", "tcp", "unix"}) {
+        check_words(target, 3);
+    }
+    for (const std::string target : {"bpf_map_elem", "bpf_sk_storage_map", "sockmap", "task_file", "udp"}) {
+        check_words(target, 4);
+    }
+    // Targets that are not known, although their names start like those of others.
+    for (const std::string target : {"", "tcp6", "udp_other", "task_file_other", "tcp/x"}) {
+        check_words(target, 2);
     }
 }
 
