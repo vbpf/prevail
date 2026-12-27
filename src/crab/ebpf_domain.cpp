@@ -167,39 +167,19 @@ EbpfDomain EbpfDomain::operator&(const EbpfDomain& other) const {
     return EbpfDomain{std::move(res_state), *stack & *other.stack};
 }
 
-EbpfDomain EbpfDomain::calculate_constant_limits(const AnalysisContext& context,
-                                                 const std::span<const Variable> loop_counters) {
-    EbpfDomain inv = top(context);
-    using namespace dsl_syntax;
-    for (const int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}) {
-        const auto r = reg_pack(i);
-        inv.add_unguarded(r.svalue <= std::numeric_limits<int32_t>::max());
-        inv.add_unguarded(r.svalue >= std::numeric_limits<int32_t>::min());
-        inv.add_unguarded(r.uvalue <= std::numeric_limits<uint32_t>::max());
-        inv.add_unguarded(r.uvalue >= 0);
-        inv.add_unguarded(r.stack_offset <= context.runtime().total_stack_size());
-        inv.add_unguarded(r.stack_offset >= 0);
-        inv.add_unguarded(r.shared_offset <= r.shared_region_size);
-        inv.add_unguarded(r.shared_offset >= 0);
-        inv.add_unguarded(r.packet_offset <= variable_registry.packet_size());
-        inv.add_unguarded(r.packet_offset >= 0);
-        for (const Variable counter : loop_counters) {
-            inv.add_unguarded(counter <= std::numeric_limits<int32_t>::max());
-            inv.add_unguarded(counter >= 0);
-            inv.add_unguarded(counter <= r.svalue);
-        }
-    }
-    return inv;
+EbpfDomain EbpfDomain::widen(const EbpfDomain& other, std::optional<WideningBasis>& basis,
+                             const std::vector<LinearConstraint>& limits) const {
+    return EbpfDomain{state.widen(other.state, basis, limits), stack->widen(*other.stack)};
 }
 
-EbpfDomain EbpfDomain::widen(const EbpfDomain& other) const {
+bool EbpfDomain::is_covered_by(const EbpfDomain& reached, const std::optional<WideningBasis>& basis) const {
     if (is_bottom()) {
-        return other;
+        return true;
     }
-    if (other.is_bottom()) {
-        return *this;
+    if (reached.is_bottom()) {
+        return false;
     }
-    return EbpfDomain{this->state.widen(other.state), stack->widen(*other.stack)};
+    return *stack <= *reached.stack && state.is_covered_by(reached.state, basis);
 }
 
 EbpfDomain EbpfDomain::narrow(const EbpfDomain& other) const {

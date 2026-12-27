@@ -36,6 +36,12 @@ class FiniteDomain {
     FiniteDomain& operator=(const FiniteDomain& o) = default;
     FiniteDomain& operator=(FiniteDomain&& o) = default;
 
+    /// The constraints between the numbers.
+    [[nodiscard]]
+    const ZoneDomain& zones() const {
+        return dom;
+    }
+
     void set_to_top() { dom.set_to_top(); }
 
     static FiniteDomain top() { return FiniteDomain(); }
@@ -68,16 +74,6 @@ class FiniteDomain {
     FiniteDomain operator|(const FiniteDomain& o) && { return FiniteDomain{std::move(dom) | o.dom}; }
 
     FiniteDomain operator|(FiniteDomain&& o) const& { return FiniteDomain{dom | std::move(o.dom)}; }
-
-    [[nodiscard]]
-    FiniteDomain widen(const FiniteDomain& o) const {
-        return FiniteDomain{dom.widen(o.dom)};
-    }
-
-    [[nodiscard]]
-    FiniteDomain widen(FiniteDomain&& o) const {
-        return FiniteDomain{dom.widen(std::move(o.dom))};
-    }
 
     std::optional<FiniteDomain> meet(const FiniteDomain& o) const {
         const auto res = dom.meet(o.dom);

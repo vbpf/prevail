@@ -328,19 +328,9 @@ void iterate() {
 
 ### Widening at Loop Heads
 
-Widening is applied only at loop heads:
-
-```cpp
-void apply_widening(Label node, EbpfDomain& pre, int iteration) {
-    if (is_loop_head(node) && iteration >= WIDENING_THRESHOLD) {
-        pre = old_pre.widen(pre);
-    }
-}
-
-bool is_loop_head(Label node) {
-    return wto.get_nesting(node).head() == node;
-}
-```
+Widening is applied only at loop heads. The analyzer solves each loop as a whole: it passes the loop body, as a function
+from a state at the head to the next one, to `Extrapolator::compute_fixpoint`, which joins and widens the states at the
+head until they are stable. See [Iteration Strategy](abstract-interpretation.md#iteration-strategy).
 
 ## Loop Termination
 

@@ -424,6 +424,12 @@ TEST_CASE("close_after_widen recovers transitive edge through unstable vertex", 
     };
 
     SplitDBM result = SplitDBM::widen(aligned);
+    // Widening keeps the edges that both operands have. What follows from them is derived by normalize() alone.
+    CHECK(result.graph().elem(1, 2));
+    CHECK(result.graph().elem(2, 3));
+    CHECK_FALSE(result.graph().elem(1, 3));
+
+    result.normalize();
     const Graph& rg = result.graph();
 
     REQUIRE(rg.elem(1, 2));
@@ -435,6 +441,68 @@ TEST_CASE("close_after_widen recovers transitive edge through unstable vertex", 
     // The transitive edge 1->3 should be recovered via path 1->2->3 = 5+5 = 10.
     REQUIRE(rg.elem(1, 3));
     CHECK(rg.edge_val(1, 3) == Weight(10));
+}
+
+// 22a) The left operand of a widening may be the result of another one, which is not closed. The vertices that are left
+// to close have other numbers in the result when the alignment drops a vertex.
+TEST_CASE("widening renumbers the vertices that an earlier widening left to close", "[join][splitdbm]") {
+    using namespace splitdbm;
+    // 2->3->4 with weights 1 and 1, and 2->4 with the given weight. Vertex 1 has no edges.
+    const auto make_dbm = [](const Weight& w24) {
+        Graph g;
+        g.growTo(5);
+        g.add_edge(2, Weight(1), 3);
+        g.add_edge(3, Weight(1), 4);
+        g.add_edge(2, w24, 4);
+        return SplitDBM(std::move(g), std::vector<Weight>(5, Weight(0)), VertSet{});
+    };
+    const SplitDBM left = make_dbm(Weight(0));
+    const SplitDBM right = make_dbm(Weight(1));
+
+    // 2->4 is dropped, so vertex 2 is left to close.
+    const SplitDBM first = SplitDBM::widen(AlignedPair{
+        .left = left,
+        .right = right,
+        .left_perm = {0, 1, 2, 3, 4},
+        .right_perm = {0, 1, 2, 3, 4},
+        .initial_potentials = {},
+    });
+    REQUIRE_FALSE(first.graph().elem(2, 4));
+
+    // The next alignment drops vertex 1, so that the old vertices 2, 3 and 4 become 1, 2 and 3.
+    SplitDBM second = SplitDBM::widen(AlignedPair{
+        .left = first,
+        .right = right,
+        .left_perm = {0, 2, 3, 4},
+        .right_perm = {0, 2, 3, 4},
+        .initial_potentials = {},
+    });
+    CHECK_FALSE(second.graph().elem(1, 3));
+    second.normalize();
+    REQUIRE(second.graph().elem(1, 3));
+    CHECK(second.graph().edge_val(1, 3) == Weight(2));
+}
+
+// 22b) close_over_edge must not store a cycle as an edge from a vertex to itself.
+TEST_CASE("close_over_edge adds no edge from a vertex to itself", "[join][splitdbm]") {
+    using namespace splitdbm;
+    // Closing over the new edge 1->2 finds 3->1->2 and 1->2->3. Together they are the cycle 3->1->2->3, which says
+    // nothing: as an edge it would be `x - x <= 14`.
+    Graph g;
+    g.growTo(4);
+    g.add_edge(1, Weight(5), 2);
+    g.add_edge(2, Weight(7), 3);
+    g.add_edge(3, Weight(2), 1);
+
+    close_over_edge(g, 1, 2);
+
+    for (VertId v = 0; v < 4; v++) {
+        CHECK_FALSE(g.elem(v, v));
+    }
+    REQUIRE(g.elem(3, 2));
+    CHECK(g.edge_val(3, 2) == Weight(7));
+    REQUIRE(g.elem(1, 3));
+    CHECK(g.edge_val(1, 3) == Weight(12));
 }
 
 // 23) SplitDBM meet must not spuriously report bottom (issue #1201)

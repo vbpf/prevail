@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "crab/location.hpp"
 #include "crab/type_domain.hpp"
 #include "crab/var_registry.hpp"
+#include "crab/widening_basis.hpp"
 
 namespace prevail {
 
@@ -131,8 +133,21 @@ class TypeToNumDomain final {
     bool operator<=(const TypeToNumDomain& other) const;
     void operator|=(const TypeToNumDomain& other);
     TypeToNumDomain operator&(TypeToNumDomain other) const;
+    /// One step of a sequence of widenings: a state that covers this one and `other`. Neither may be Bottom.
+    ///
+    /// `basis` is what the numeric domain has to keep between the steps of the sequence. It is empty before the first
+    /// one. `limits` are further constraints for the result. Each must hold in the join of the two states, and only
+    /// finitely many steps of a sequence may have any.
     [[nodiscard]]
-    TypeToNumDomain widen(const TypeToNumDomain& other) const;
+    TypeToNumDomain widen(const TypeToNumDomain& other, std::optional<WideningBasis>& basis,
+                          std::vector<LinearConstraint> limits = {}) const;
+    /// Whether this is included in `reached`, the state that a sequence of widenings with `basis` has come to.
+    ///
+    /// Ordinary inclusion in `reached` would do, but for convergence. It compares with constraints that closure
+    /// derives, and may miss that they follow from those of this state. If the last widening by this state dropped
+    /// nothing, then this state satisfies what the basis holds, constraint by constraint, and the sequence ends.
+    [[nodiscard]]
+    bool is_covered_by(const TypeToNumDomain& reached, const std::optional<WideningBasis>& basis) const;
     [[nodiscard]]
     TypeToNumDomain narrow(const TypeToNumDomain& other) const;
 

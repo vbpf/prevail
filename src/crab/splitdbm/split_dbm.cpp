@@ -383,11 +383,21 @@ SplitDBM SplitDBM::widen(const AlignedPair& aligned) {
     const GraphPerm gx(aligned.left_perm, aligned.left.g_);
     const GraphPerm gy(aligned.right_perm, aligned.right.g_);
 
-    // Perform the widening
-    VertSet result_unstable(aligned.left.unstable_);
-    Graph result_g(graph_widen(gx, gy, result_unstable));
+    // The left operand may be the result of a widening too. Its unstable vertices remain so, under their numbers in
+    // the result.
+    VertSet result_unstable;
+    for (size_t i = 0; i < sz; ++i) {
+        if (aligned.left.unstable_.contains(aligned.left_perm[i])) {
+            result_unstable.insert(static_cast<VertId>(i));
+        }
+    }
 
-    return {std::move(result_g), std::move(result_pot), std::move(result_unstable)};
+    // Not through the constructor, which would close the graph.
+    SplitDBM res;
+    res.g_ = graph_widen(gx, gy, result_unstable);
+    res.potential_ = std::move(result_pot);
+    res.unstable_ = std::move(result_unstable);
+    return res;
 }
 
 std::optional<SplitDBM> SplitDBM::meet(AlignedPair& aligned) {

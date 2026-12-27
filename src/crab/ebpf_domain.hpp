@@ -72,17 +72,19 @@ class EbpfDomain final {
     EbpfDomain operator|(const EbpfDomain& other) const&;
     EbpfDomain operator|(const EbpfDomain& other) &&;
     EbpfDomain operator&(const EbpfDomain& other) const;
-    EbpfDomain widen(const EbpfDomain& other) const;
+    /// One step of a sequence of widenings, and the test for its end: see TypeToNumDomain, and AscendingSequence, which
+    /// is what to use for a whole sequence. Neither state may be Bottom in a step.
+    [[nodiscard]]
+    EbpfDomain widen(const EbpfDomain& other, std::optional<WideningBasis>& basis,
+                     const std::vector<LinearConstraint>& limits) const;
+    [[nodiscard]]
+    bool is_covered_by(const EbpfDomain& reached, const std::optional<WideningBasis>& basis) const;
     EbpfDomain narrow(const EbpfDomain& other) const;
 
-    /// Per-register clamping domain: bounds signed/unsigned values to int32
-    /// range, stack offsets to total_stack_size, and loop counters to register
-    /// values. Inexpensive to compute (~100 constraints); not cached.
-    static EbpfDomain calculate_constant_limits(const AnalysisContext& context,
-                                                std::span<const Variable> loop_counters);
     /// Upper bound on the sum of the given loop counter variables in this
     /// domain. The caller supplies the counter set (per-program loop heads),
-    /// not the registry — see calculate_constant_limits for the rationale.
+    /// not the registry: the registry is global and also has the counters of
+    /// earlier analyses, of which this domain knows nothing.
     ExtendedNumber get_loop_count_upper_bound(std::span<const Variable> loop_counters) const;
     Interval get_r0() const;
 

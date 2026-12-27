@@ -1,6 +1,7 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: Apache-2.0
 #include <cassert>
+#include <tuple>
 #include <utility>
 
 #include "crab/var_registry.hpp"
@@ -456,17 +457,18 @@ void ZoneDomain::operator|=(const ZoneDomain& right) { *this = do_join(*this, ri
 
 ZoneDomain ZoneDomain::operator|(const ZoneDomain& right) const { return do_join(*this, right); }
 
-ZoneDomain ZoneDomain::widen(const ZoneDomain& o) const {
+ZoneDomain ZoneDomain::widen_unclosed(const ZoneDomain& o) const {
     // 1. Build alignment (intersection of variables)
     auto [aligned_pair, aligned_vars] = make_intersection_alignment(*this, o);
 
     // 2. Execute graph widen
     auto result_core = std::make_unique<SplitDBM>(SplitDBM::widen(aligned_pair));
 
-    // 3. Build result mappings
-    auto [out_vmap, out_revmap] = result_mappings(std::move(aligned_vars));
-
-    return ZoneDomain(std::move(out_vmap), std::move(out_revmap), std::move(result_core));
+    // 3. Build result mappings. The private constructor would close the graph.
+    ZoneDomain res;
+    res.core_ = std::move(result_core);
+    std::tie(res.vert_map_, res.rev_map_) = result_mappings(std::move(aligned_vars));
+    return res;
 }
 
 std::optional<ZoneDomain> ZoneDomain::meet(const ZoneDomain& o) const {

@@ -120,6 +120,7 @@ set(prevail_LIB_SRC
   src/crab/type_domain.cpp
   src/crab/type_to_num.cpp
   src/crab/var_registry.cpp
+  src/crab/widening_basis.cpp
   src/crab/zone_domain.cpp
   src/crab_utils/debug.cpp
   src/crab/extrapolator.cpp
@@ -324,6 +325,7 @@ if (prevail_ENABLE_TESTS)
     # test-data/elf_inventory.json (see src/test/test_verify_samples.cpp).
     src/test/test_verify_samples.cpp
     src/test/test_verify_multithreading.cpp
+    src/test/test_widening_basis.cpp
     src/test/test_wto.cpp
     src/test/test_yaml.cpp
     src/test/test_zone_domain.cpp

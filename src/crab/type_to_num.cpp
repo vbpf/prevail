@@ -187,7 +187,10 @@ TypeToNumDomain TypeToNumDomain::operator&(TypeToNumDomain other) const {
     return res;
 }
 
-TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other) const {
+TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other, std::optional<WideningBasis>& basis,
+                                       std::vector<LinearConstraint> limits) const {
+    using namespace dsl_syntax;
+    assert(!is_bottom() && !other.is_bottom());
     // A type that a location may have in `other` but not here is new, and nothing is known here that its fields could
     // be widened from: the widening of Bottom by a value is that value. In particular, a pointer that becomes null on
     // a later iteration is null, not an arbitrary number.
@@ -196,12 +199,26 @@ TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other) const {
     // each location is new at most once, and after finitely many steps this is the plain widening. The reverse
     // direction, a type that is absent from `other`, has no such bound: re-adding its constraints here made
     // the sequence diverge (#960).
-    const auto of_new_types = intervals_of_types_absent_here(other);
-    TypeToNumDomain res{types_.widen(other.types_), values_.widen(other.values_)};
-    for (const auto& [variable, interval] : of_new_types) {
-        res.values_.set(variable, interval);
+    for (const auto& [field, interval] : intervals_of_types_absent_here(other)) {
+        if (const auto lb = interval.lb().number()) {
+            limits.push_back(field >= *lb);
+        }
+        if (const auto ub = interval.ub().number()) {
+            limits.push_back(field <= *ub);
+        }
     }
-    return res;
+    if (!basis) {
+        basis.emplace(values_->zones());
+    }
+    basis->widen(other.values_->zones(), limits);
+    return TypeToNumDomain{types_.widen(other.types_), NumAbsDomain{FiniteDomain{basis->closed()}}};
+}
+
+bool TypeToNumDomain::is_covered_by(const TypeToNumDomain& reached, const std::optional<WideningBasis>& basis) const {
+    if (*this <= reached) {
+        return true;
+    }
+    return basis && !reached.is_bottom() && types_ <= reached.types_ && basis->covers(values_->zones());
 }
 
 TypeToNumDomain TypeToNumDomain::narrow(const TypeToNumDomain& other) const {

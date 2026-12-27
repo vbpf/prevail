@@ -142,14 +142,8 @@ class SplitDBM {
     // Difference: also propagates tighter bound transitively to neighbor bounds.
     bool strengthen_bound(VertId v, Side side, const Weight& bound_value);
 
-    // WARNING: Known bug — eager normalization defeats widening convergence.
-    // normalize() runs close_after_widen + close_after_assign and clears unstable_.
-    // In the original CRAB, normalization was lazy — triggered only at query points
-    // (operator<=, get_interval), not after every mutation. Widened results stayed
-    // non-normalized until needed.
-    //
-    // A proper fix requires lazy normalization (e.g., mutable on SplitDBM internals
-    // or a normalized_ flag checked by const methods). This is non-trivial.
+    // Close the graph after a widening: derive again what still follows from the edges that were kept.
+    // The next widening of a sequence must not start from the result (see WideningBasis).
     void normalize();
 
     // Clear the thread-local scratch space used by graph algorithms.
@@ -160,6 +154,8 @@ class SplitDBM {
     // =========================================================================
 
     static SplitDBM join(const AlignedPair& aligned);
+    // The edges of `left` that `right` satisfies. The result is not closed until normalize() is called on it, but
+    // it remembers for which vertices there may be something to derive.
     static SplitDBM widen(const AlignedPair& aligned);
     static std::optional<SplitDBM> meet(AlignedPair& aligned);
     static bool is_subsumed_by(const SplitDBM& left, const SplitDBM& right, const std::vector<VertId>& perm);

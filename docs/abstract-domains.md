@@ -278,6 +278,8 @@ A zone abstract domain backed by a Split DBM. Provides a Variable-level interfac
 - Translates linear expressions into difference constraints
 - Delegates graph operations (closure, join, widen, meet) to `splitdbm::SplitDBM`
 
+It has no widening operation of its own. A sequence of widenings has to keep more than its last state, so it is an object, `WideningBasis` (see [Widening Example](#widening-example)).
+
 ## splitdbm::SplitDBM (Split Difference Bound Matrix)
 
 **File**: `src/crab/splitdbm/split_dbm.hpp`
@@ -327,7 +329,7 @@ bool add_difference_constraint(VertId src, VertId dest, const Weight& k);
 
 // Static lattice operations on aligned pairs
 static SplitDBM join(const AlignedPair& aligned);
-static SplitDBM widen(const AlignedPair& aligned);
+static SplitDBM widen(const AlignedPair& aligned); // the result is not closed until normalize()
 static optional<SplitDBM> meet(AlignedPair& aligned);
 ```
 
@@ -406,21 +408,25 @@ EbpfDomain join(EbpfDomain a, EbpfDomain b) {
 At loop heads, prevent infinite ascending chains:
 
 ```cpp
-ZoneDomain widen(ZoneDomain old, ZoneDomain new) {
-    ZoneDomain result;
-    
-    for each constraint (x - y <= k) in new:
-        if (old has x - y <= k' where k' < k) {
-            // Constraint got weaker - jump to infinity
-            // (don't add constraint)
-        } else {
+Constraints widen(Constraints old, ZoneDomain new) {
+    Constraints result;
+
+    for each constraint (x - y <= k) in old:
+        if (new has x - y <= k' where k' <= k) {
             // Constraint stable - keep it
             result.add(x - y <= k);
+        } else {
+            // Constraint got weaker - jump to infinity
+            // (don't add constraint)
         }
-    
+
     return result;
 }
 ```
+
+The result is a set of constraints, not a `ZoneDomain`: it is not closed, and the next widening must start from it as it
+is. `WideningBasis` (`src/crab/widening_basis.hpp`) holds such a set and says why. Its `closed()` is the state that the
+analysis goes on with.
 
 ## Performance Considerations
 

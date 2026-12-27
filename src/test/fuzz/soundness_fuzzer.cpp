@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "crab/ebpf_domain.hpp"
+#include "crab/extrapolator.hpp"
 #include "ir/call_resolver.hpp"
 #include "ir/program.hpp"
 #include "platform.hpp"
@@ -299,6 +300,7 @@ class Scenario final {
     static constexpr size_t MAX_RUNS = 8;
 
     const AnalysisContext& context;
+    const WideningLimits limits{context, {}};
     Statistics& statistics;
     const bool verbose;
     Random random;
@@ -421,7 +423,9 @@ void Scenario::combine(Branch& branch, Branch& other) {
         statistics.widenings++;
         const bool with_join = random.one_in(2);
         append_history(res.history, other.history, with_join ? "widen with the join" : "widen");
-        res.state = branch.state.widen(with_join ? branch.state | other.state : other.state);
+        AscendingSequence sequence{branch.state};
+        sequence.widen(with_join ? branch.state | other.state : other.state, limits);
+        res.state = sequence.state();
         add_runs_of_other();
         break;
     }

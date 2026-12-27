@@ -5,17 +5,79 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
+#include "arith/linear_constraint.hpp"
 #include "arith/variable.hpp"
 #include "crab/ebpf_domain.hpp"
+#include "crab/widening_basis.hpp"
 
 namespace prevail {
 
 struct AnalysisContext;
 
+/// Constraints that are worth keeping when the state at a loop head is widened, if they hold: the bounds of 32-bit
+/// values and of offsets, and that a loop counter does not exceed a register.
+///
+/// Widening drops a bound that has moved, although the loop may respect a wider one. Adding a limit that holds in the
+/// states seen so far leaves the result an upper bound of them. A limit that does not hold must not be added: it would
+/// exclude states that have been seen. The next pass would bring them back, and the widening that follows would drop
+/// the limit, and leave the variable with no bound at all.
+class WideningLimits final {
+    std::vector<LinearConstraint> limits_;
+    std::vector<std::pair<Variable, Variable>> counters_and_registers_;
+
+  public:
+    WideningLimits(const AnalysisContext& context, std::span<const Variable> loop_counters);
+
+    /// Those that hold in `state`.
+    ///
+    /// That a counter does not exceed a register is left out if every value of the one is below every value of the
+    /// other. Then the counter may just not have reached the value of an unrelated register yet, and will exceed it.
+    /// If the register does bound the loop, nothing is lost: the condition of the loop relates it to the variable of
+    /// the loop, which stays related to the counter.
+    [[nodiscard]]
+    std::vector<LinearConstraint> holding_in(const EbpfDomain& state) const;
+};
+
+/// A state that is extended step by step to cover further states: the ascending part of solving a loop.
+class AscendingSequence final {
+    EbpfDomain state_;
+    /// What the steps after a widening have to go on from, instead of `state_`. Empty before the first widening.
+    std::optional<WideningBasis> basis_;
+
+  public:
+    explicit AscendingSequence(EbpfDomain first) : state_(std::move(first)) {}
+
+    /// What the sequence has come to. It covers all the states that it was extended by.
+    [[nodiscard]]
+    const EbpfDomain& state() const {
+        return state_;
+    }
+
+    /// Whether there is no need to extend the sequence by `next`.
+    [[nodiscard]]
+    bool covers(const EbpfDomain& next) const {
+        return next.is_covered_by(state_, basis_);
+    }
+
+    /// Extend the state by as little as possible. A sequence of joins alone may never end.
+    void join(const EbpfDomain& next);
+
+    /// Extend the state by dropping what `next` does not satisfy. The first widening adds the limits that hold.
+    ///
+    /// If only widenings follow, then after finitely many of them covers() holds of the state that comes next, whatever
+    /// it is. The sets of types and of stack bytes can change only finitely often. The basis closes its constraints in
+    /// the first widening, when a type becomes possible for a location, and when a variable disappears. All of
+    /// these happen finitely often too: types are never withdrawn, and a variable that has disappeared comes back only
+    /// with a new type. From then on, each step only drops constraints, until one of them drops none.
+    void widen(const EbpfDomain& next, const WideningLimits& limits);
+};
+
 /// Fixpoint acceleration strategy for a single abstract domain.
 ///
-/// Constructed once per analysis with the constant limits and loop counter
+/// Constructed once per analysis with the widening limits and loop counter
 /// variables. Immutable after construction — all per-cycle state is local
 /// to compute_fixpoint.
 ///
@@ -51,7 +113,7 @@ class Extrapolator final {
     }
 
   private:
-    EbpfDomain constant_limits_;
+    WideningLimits limits_;
     std::vector<Variable> loop_counters_;
 
     static constexpr unsigned int widening_delay_ = 2;

@@ -99,17 +99,6 @@ class AddBottom final {
         return AddBottom(std::forward<LDOM>(*left.dom) | std::forward<RDOM>(*right.dom));
     }
 
-    [[nodiscard]]
-    AddBottom widen(const AddBottom& o) const {
-        if (!dom) {
-            return o;
-        }
-        if (!o.dom) {
-            return *this;
-        }
-        return AddBottom(dom->widen(*o.dom));
-    }
-
     AddBottom operator&(const AddBottom& o) const {
         if (!dom || !o.dom) {
             return bottom();

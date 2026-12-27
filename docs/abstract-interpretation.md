@@ -62,18 +62,36 @@ while (x < 1000000) {
 Prevail uses interleaved widening/narrowing:
 
 ```cpp
-// In fwd_analyzer.cpp
-if (iteration < 2) {
-    // Join without widening
-    new_pre = old_pre | computed_pre;
-} else if (iteration == 2) {
-    // Apply widening
-    new_pre = old_pre.widen(computed_pre);
-} else {
-    // Narrowing phase
-    new_pre = old_pre & computed_pre.widen(old_pre);
+// Extrapolator::compute_fixpoint, in outline. step() runs the loop body, and returns the new state at the head.
+AscendingSequence sequence{state_on_entry};
+while (!sequence.covers(new_pre = step(sequence.state()))) {
+    if (first_iteration) {
+        sequence.join(new_pre);
+    } else {
+        sequence.widen(new_pre, limits); // the first widening adds the limits that hold
+    }
 }
+// Narrowing: new_pre is an invariant, and running the loop body from it may give a better one
 ```
+
+**Limits.** Widening drops a bound that has moved, although the loop may respect a wider one. So the first widening adds
+bounds that are likely to be useful, such as the range of a 32-bit number, or that a loop counter does not exceed a
+register (`WideningLimits`). It adds only those that hold in the states seen so far:
+
+```asm
+    r6 = 5
+    r1 = 0
+loop:
+    r1 += 1
+    if r1 < 10 goto loop
+```
+
+The counter of this loop does not exceed `r6` while it is small. If `counter <= 5` were imposed when it has been 6
+already, the next pass would bring 6 back, the bound would be dropped, and no other would take its place.
+
+**Kept constraints.** What a sequence of widenings goes on from is not its last state, but the constraints that it has
+kept (`WideningBasis`). The state has in addition what follows from them, and that can bring back a constraint that was
+just dropped, with a slightly larger bound. See [Convergence Guarantees](#convergence-guarantees).
 
 ## Weak Topological Ordering (WTO)
 
@@ -279,7 +297,7 @@ bool NumAbsDomain::entails(Condition cond) {
 The analysis is guaranteed to terminate because:
 
 1. **Finite height or widening**: Abstract domains have finite ascending chains, or widening enforces termination for infinite-height domains
-2. **Widening**: Jumps to stable approximations after bounded iterations
+2. **Widening**: Each widening keeps only constraints that it had before, and drops at least one, or else the state is stable. This holds because the next widening starts from the constraints that were kept, not from what follows from them. A few steps may add constraints, but there are finitely many of these: the first widening, one for each type that becomes possible for a register or a stack cell, and one for each variable that disappears
 3. **Iteration limits**: The ascending and the descending sequence of a loop take at most 32 steps each by default (`--max-widening-iterations`, `--max-narrowing-iterations`). Widening bounds how often one constraint changes, not how many steps pass before the last constraint changes for the first time: a loop that hands a value from each stack cell to the next changes one more cell per step, for as many cells as the program has written. A loop whose invariant is still growing after 32 widening steps is rejected (`Loop is too complex to analyze`), because none of the states reached is an invariant. A descending sequence simply stops after 32 refinements: each of its states is an invariant, so stopping costs precision only. The loops of the sample programs need at most 5 and 2 steps
 
 ## Example Analysis

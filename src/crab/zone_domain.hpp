@@ -38,6 +38,7 @@ enum class ArithBinOp { ADD, SUB, MUL };
 
 class ZoneDomain final {
     friend ZoneDomain do_join(const ZoneDomain&, const ZoneDomain&);
+    friend class WideningBasis;
 
   public:
     using Graph = splitdbm::AdaptGraph;
@@ -133,6 +134,11 @@ class ZoneDomain final {
     static std::tuple<splitdbm::AlignedPair, RevMap> make_union_alignment(const ZoneDomain& left,
                                                                           const ZoneDomain& right);
 
+    // The constraints that `o` satisfies as well. The result is not closed, which every other operation expects:
+    // this is for WideningBasis alone.
+    [[nodiscard]]
+    ZoneDomain widen_unclosed(const ZoneDomain& o) const;
+
   public:
     explicit ZoneDomain();
     ~ZoneDomain();
@@ -154,9 +160,6 @@ class ZoneDomain final {
 
     void operator|=(const ZoneDomain& right);
     ZoneDomain operator|(const ZoneDomain& right) const;
-
-    [[nodiscard]]
-    ZoneDomain widen(const ZoneDomain& o) const;
 
     std::optional<ZoneDomain> meet(const ZoneDomain& o) const;
 

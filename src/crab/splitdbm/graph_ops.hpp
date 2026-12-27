@@ -211,6 +211,14 @@ inline void close_over_edge(Graph& g, const VertId ii, const VertId jj) {
     for (const auto& [se, p1] : src_dec) {
         Weight wt_sij = c + p1;
         for (const auto& [de, p2] : dest_dec) {
+            if (se == de) {
+                // se -> ii -> jj -> se is a cycle and says nothing of a difference. As an edge it would be the loop
+                // `x - x <= k`, which closure later tightens to 0: a state with it would not be included in its own
+                // closure. The cycle cannot be negative, which would mean that there is no solution: the caller has
+                // found a potential that satisfies ii -> jj together with the other edges.
+                assert(wt_sij + p2 >= 0);
+                continue;
+            }
             const auto wt_sijd = derived_weight(wt_sij + p2);
             if (!wt_sijd) {
                 continue;

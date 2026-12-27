@@ -3,6 +3,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -359,6 +360,12 @@ TEST_CASE("Nullable pointers share a null check only if one is a copy of the oth
     CHECK(dom.is_nullable_pointer(r1));
 }
 
+/// A widening that is not part of a longer sequence.
+static TypeToNumDomain widen(const TypeToNumDomain& first, const TypeToNumDomain& next) {
+    std::optional<WideningBasis> basis;
+    return first.widen(next, basis);
+}
+
 TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_num][null]") {
     TypeToNumDomain pointer;
     pointer.assign_pointer(r0, T_SHARED);
@@ -374,7 +381,7 @@ TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_n
     TypeToNumDomain joined_other_way = zero;
     joined_other_way |= pointer;
     // Widening by a type that is new to the register starts from its value, as from Bottom.
-    for (const TypeToNumDomain& res : {joined, joined_other_way, pointer.widen(joined), zero.widen(joined)}) {
+    for (const TypeToNumDomain& res : {joined, joined_other_way, widen(pointer, joined), widen(zero, joined)}) {
         CHECK(res.is_nullable_pointer(r0));
         CHECK(res.eval_interval(reg_pack(r0).shared_offset) == Interval{0});
         CHECK(pointer <= res);
@@ -385,7 +392,7 @@ TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_n
 
     // A type that the next iterate lacks is not treated so, which could keep the sequence from converging (#960).
     // The result is an upper bound all the same.
-    for (const TypeToNumDomain& res : {pointer.widen(zero), zero.widen(pointer)}) {
+    for (const TypeToNumDomain& res : {widen(pointer, zero), widen(zero, pointer)}) {
         CHECK(pointer <= res);
         CHECK(zero <= res);
     }
@@ -394,8 +401,9 @@ TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_n
     TypeToNumDomain one = zero;
     one.assign(reg_pack(r0).svalue, 1);
     one.assign(reg_pack(r0).uvalue, 1);
-    const TypeToNumDomain widened = pointer.widen(joined).widen(one);
+    std::optional<WideningBasis> basis;
+    const TypeToNumDomain widened = pointer.widen(joined, basis).widen(one, basis);
     CHECK_FALSE(widened.is_nullable_pointer(r0));
     CHECK(one <= widened);
-    CHECK(widened.widen(one) <= widened);
+    CHECK(widened.widen(one, basis) <= widened);
 }
