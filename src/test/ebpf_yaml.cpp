@@ -510,6 +510,17 @@ static Diff<T> make_diff(const T& actual, const T& expected) {
     };
 }
 
+std::string conclusions(const AnalysisSummary& summary) {
+    std::ostringstream os;
+    os << (summary.failed ? "failed" : "passed");
+    if (summary.first_error) {
+        os << ", " << to_string(*summary.first_error);
+    }
+    os << ", loop count " << summary.max_loop_count << ", call depth " << summary.max_call_depth << ", exit value "
+       << summary.exit_value;
+    return os.str();
+}
+
 std::optional<Failure> run_yaml_test_case(TestCase test_case, bool debug) {
     if (test_case.expected_exception.has_value()) {
         const std::set<string> expected_messages{"Exception: " + *test_case.expected_exception};
@@ -551,6 +562,12 @@ std::optional<Failure> run_yaml_test_case(TestCase test_case, bool debug) {
             for (const auto& msg : msgs) {
                 actual_messages.insert(msg);
             }
+        }
+
+        // summarize() forgets the states and must conclude the same.
+        const AnalysisSummary summary = summarize(entry, context);
+        if (conclusions(summary) != conclusions(result)) {
+            actual_messages.insert("summarize() concludes otherwise: " + conclusions(summary));
         }
 
         // Evaluate optional observation checks.

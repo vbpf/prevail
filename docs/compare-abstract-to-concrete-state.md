@@ -51,7 +51,8 @@ Consistency is the default because partial observations naturally omit facts (wh
 
 ## API
 
-Prevail exposes this functionality via `prevail::AnalysisResult`.
+Prevail exposes this functionality via `prevail::AnalysisResult`, which `analyze()` returns. The result of `summarize()`
+has no invariants to compare with.
 
 ```cpp
 namespace prevail {

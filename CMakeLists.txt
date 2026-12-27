@@ -107,6 +107,7 @@ add_subdirectory("${prevail_source_dir}/external/bpf_conformance/lib" "${CMAKE_C
 include(cmake/SetupBoostHeaders.cmake)
 
 set(prevail_LIB_SRC
+  src/cfg/release_schedule.cpp
   src/cfg/wto.cpp
   src/crab/array_domain.cpp
   src/crab/bitset_domain.cpp
@@ -325,6 +326,8 @@ if (prevail_ENABLE_TESTS)
     src/test/test_verify_samples.cpp
     src/test/test_verify_multithreading.cpp
     src/test/test_wto.cpp
+    src/test/test_release_schedule.cpp
+    src/test/test_summarize.cpp
     src/test/test_yaml.cpp
     src/test/test_zone_domain.cpp
   )

@@ -1,6 +1,7 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: MIT
 #include <iostream>
+#include <optional>
 #include <ranges>
 #include <vector>
 
@@ -299,49 +300,52 @@ int main(int argc, char** argv) {
         }
 
         const AnalysisContext context{std::move(prog), ebpf_verifier_options};
-        auto result = analyze(context);
+        // Only -v and --failure-slice show invariants, and keeping them can take much memory.
+        std::optional<AnalysisResult> result;
+        if (!quiet && (verbosity.print_invariants || failure_slice)) {
+            result = analyze(context);
+        }
+        const AnalysisSummary summary = result ? AnalysisSummary{*result} : summarize(context);
         if (!quiet) {
             if (verbosity.print_invariants) {
-                if (result.failed && !failure_slice) {
-                    auto slices = result.compute_failure_slices(context);
-                    print_failure_slices(std::cout, context.program, result, slices, verbosity);
+                if (summary.failed && !failure_slice) {
+                    auto slices = result->compute_failure_slices(context);
+                    print_failure_slices(std::cout, context.program, *result, slices, verbosity);
                 } else {
-                    print_invariants(std::cout, context.program, result, verbosity);
+                    print_invariants(std::cout, context.program, *result, verbosity);
                 }
             }
-            if (verbosity.print_failures) {
-                if (auto verification_error = result.find_first_error()) {
-                    print_error(std::cout, *verification_error, context.program, verbosity);
-                }
+            if (verbosity.print_failures && summary.first_error) {
+                print_error(std::cout, *summary.first_error, context.program, verbosity);
             }
-            if (failure_slice && result.failed) {
+            if (failure_slice && summary.failed) {
                 // Compute only the first failure slice by default for concise output
                 AnalysisResult::SliceParams slice_params;
                 slice_params.max_steps = failure_slice_depth;
                 slice_params.max_slices = 1;
-                auto slices = result.compute_failure_slices(slice_params, context);
-                print_failure_slices(std::cout, context.program, result, slices, verbosity);
-            } else if (failure_slice && !result.failed) {
+                auto slices = result->compute_failure_slices(slice_params, context);
+                print_failure_slices(std::cout, context.program, *result, slices, verbosity);
+            } else if (failure_slice && !summary.failed) {
                 std::cout << "Program passed verification; no failure slices to display.\n";
             }
         }
 
-        const bool pass = !result.failed;
+        const bool pass = !summary.failed;
         const auto label = program_label(raw_prog);
 
         if (!quiet) {
             if (pass) {
                 std::cout << "PASS: " << label;
                 if (ebpf_verifier_options.runtime.check_for_termination) {
-                    std::cout << " (terminates within " << result.max_loop_count << " loop iterations)";
+                    std::cout << " (terminates within " << summary.max_loop_count << " loop iterations)";
                 }
                 std::cout << "\n";
             } else {
                 std::cout << "FAIL: " << label << "\n";
                 // Print the first error if not already printed by -v or -f.
                 if (!verbosity.print_invariants && !verbosity.print_failures && !failure_slice) {
-                    if (auto verification_error = result.find_first_error()) {
-                        print_error(std::cout, *verification_error, context.program, verbosity);
+                    if (summary.first_error) {
+                        print_error(std::cout, *summary.first_error, context.program, verbosity);
                     }
                     std::cout << "Hint: run with --failure-slice for a causal trace, or -v for full invariants.\n";
                 }

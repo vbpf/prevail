@@ -33,6 +33,9 @@ struct TestCase {
     std::vector<Observation> observations;
 };
 
+/// All that `summary` says of the program, as text. What the analysis took to find out is left out.
+std::string conclusions(const AnalysisSummary& summary);
+
 // Read the test cases of one YAML suite; `path` names it in errors. Throws RuntimeInputError if the suite would
 // not test what it says: a key that nothing reads, a line that is no instruction, two cases of one name.
 std::vector<TestCase> read_yaml_suite(std::istream& input, const std::string& path);

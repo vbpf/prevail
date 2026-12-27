@@ -95,7 +95,7 @@ Prevail verifies that eBPF programs:
 ```text
 src/
 ├── main.cpp        # CLI entry point
-├── verifier.hpp    # Library entry point: analyze()
+├── verifier.hpp    # Library entry points: analyze(), summarize(), verify()
 ├── platform.hpp    # What a platform defines for the verifier
 ├── io/             # ELF loading: programs, maps, BTF, relocations
 ├── spec/           # Instruction encoding, prototypes and context descriptions
@@ -104,7 +104,8 @@ src/
 │   └── cfg_builder.cpp
 ├── cfg/            # Control flow graph
 │   ├── cfg.hpp     # Graph structure
-│   └── wto.hpp     # Weak topological ordering
+│   ├── wto.hpp     # Weak topological ordering
+│   └── release_schedule.hpp  # When the analysis may forget a state
 ├── crab/           # Abstract interpretation core
 │   ├── ebpf_domain.hpp      # Main composite domain
 │   ├── ebpf_transformer.cpp # Instruction semantics

@@ -36,11 +36,15 @@ std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const 
 ///
 /// ebpf_domain_check() judges one state. A rule that relates states is out of its reach: one instruction
 /// runs in the states of every path that reaches it, and, since a subprogram is analyzed once per call
-/// site, in those of every copy that inlining makes of it. `states` are the reachable pre-states of all
-/// the copies of `ins`.
+/// site, in those of every copy that inlining makes of it. `base_types` is all that the check needs to know of
+/// these states: the union of ebpf_domain_memory_base_types() over the pre-states of all the copies.
 [[nodiscard]]
-std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
-                                                               const Instruction& ins, const AnalysisContext& context);
+std::optional<VerificationError> ebpf_domain_check_instruction(TypeSet base_types, const AnalysisContext& context);
+
+/// The types that the base register of `ins` may have in `state`, if `ins` accesses memory through one. Empty if it
+/// does not, or if `state` is bottom.
+[[nodiscard]]
+TypeSet ebpf_domain_memory_base_types(const EbpfDomain& state, const Instruction& ins);
 
 // TODO: make this an explicit instruction
 void ebpf_domain_initialize_loop_counter(EbpfDomain& dom, const Label& label, const AnalysisContext& context);

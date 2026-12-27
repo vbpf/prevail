@@ -160,18 +160,6 @@ bool AnalysisResult::is_consistent_after(const Label& label, const EbpfDomain& o
 
 StringInvariant AnalysisResult::invariant_at(const Label& label) const { return invariants.at(label).post.to_set(); }
 
-std::optional<VerificationError> AnalysisResult::find_first_error() const {
-    for (const auto& inv_pair : invariants | std::views::values) {
-        if (inv_pair.pre.is_bottom()) {
-            continue;
-        }
-        if (inv_pair.error) {
-            return inv_pair.error;
-        }
-    }
-    return {};
-}
-
 std::map<Label, std::vector<std::string>> AnalysisResult::find_unreachable(const Program& prog) const {
     std::map<Label, std::vector<std::string>> unreachable;
     for (const auto& [label, inv_pair] : invariants) {

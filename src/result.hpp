@@ -140,13 +140,24 @@ struct FailureSlice {
     }
 };
 
-struct AnalysisResult {
-    std::map<Label, InvariantMapPair> invariants;
+/// What the analysis concludes about a program, without the invariants that show it.
+struct AnalysisSummary {
     bool failed = false;
+    /// The error at the first label, in the order of labels, that has one and is reachable. A program can fail without
+    /// one: a loop is first analyzed with a state that is too large, an error in that state counts, and the final state
+    /// may show that the code is unreachable.
+    std::optional<VerificationError> first_error;
     /// Upper bound on the loop iterations of a whole run, all loops taken together.
     int max_loop_count{};
     int max_call_depth{};
     Interval exit_value = Interval::top();
+    /// The largest number of states that the analysis held at a time, not counting those of unreachable points.
+    size_t peak_states_held{};
+};
+
+/// The conclusions, and the invariants before and after every instruction.
+struct AnalysisResult : AnalysisSummary {
+    std::map<Label, InvariantMapPair> invariants;
 
     [[nodiscard]]
     ObservationCheckResult check_observation_at_label(const Label& label, InvariantPoint point,
@@ -162,7 +173,9 @@ struct AnalysisResult {
     StringInvariant invariant_at(const Label& label) const;
 
     [[nodiscard]]
-    std::optional<VerificationError> find_first_error() const;
+    std::optional<VerificationError> find_first_error() const {
+        return first_error;
+    }
 
     [[nodiscard]]
     std::map<Label, std::vector<std::string>> find_unreachable(const Program& prog) const;
