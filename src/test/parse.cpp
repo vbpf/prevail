@@ -50,7 +50,9 @@ namespace prevail {
 
 #define SPECIAL_VAR R"_(\s*(packet_size|meta_offset)\s*)_"
 #define KIND \
-    R"_(\s*(svalue|uvalue|ctx_offset|map_fd|map_fd_programs|packet_offset|shared_offset|stack_offset|shared_region_size|shared_access|stack_numeric_size|stack_frame_top|func_offset)\s*)_"
+    R"_(\s*(svalue|uvalue|ctx_offset|packet_offset|shared_offset|stack_offset|shared_region_size|shared_access|stack_numeric_size|stack_frame_top)\s*)_"
+// What a value refers to is written by the name of its type: r1.map_fd=1, r1.map_fd in {1, 3}.
+#define REFERENCE R"_(\s*(map_fd|map_fd_programs|func)\s*)_"
 #define INTERVAL R"_(\s*\[([-+]?\d+),\s*([-+]?\d+)\]?\s*)_"
 #define ARRAY_RANGE R"_(\s*\[([-+]?\d+)\.\.\.\s*([-+]?\d+)\]?\s*)_"
 
@@ -368,6 +370,7 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
     std::vector<TypeEquality> type_equalities;
     std::vector<TypeSetRestriction> type_restrictions;
     std::vector<Interval> numeric_ranges;
+    std::vector<TargetRestriction> targets;
     for (const std::string& cst_text : constraints) {
         std::smatch m;
         if (regex_match(cst_text, m, regex(SPECIAL_VAR "=" IMM))) {
@@ -423,6 +426,18 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             }
 
             type_restrictions.push_back({d, ts});
+        } else if (regex_match(cst_text, m, regex(REG DOT REFERENCE "=" IMM))) {
+            targets.push_back({location(m[1]), string_to_type_encoding(m[2]), {signed_number(m[3]).narrow<int32_t>()}});
+        } else if (regex_match(cst_text, m, regex(REG DOT REFERENCE IN TYPE_SET))) {
+            TargetRestriction restriction{location(m[1]), string_to_type_encoding(m[2]), {}};
+            std::stringstream list{m[3].str()};
+            for (std::string target; std::getline(list, target, ',');) {
+                restriction.targets.push_back(signed_number(target).narrow<int32_t>());
+            }
+            if (restriction.targets.empty()) {
+                throw RuntimeInputError("Empty set of targets: " + cst_text);
+            }
+            targets.push_back(std::move(restriction));
         } else if (regex_match(cst_text, m, regex(REG DOT KIND "=" IMM))) {
             Variable d = location(m[1])[regkind(m[2])];
             Number value;
@@ -479,7 +494,8 @@ ParsedConstraints parse_linear_constraints(const std::set<std::string>& constrai
             throw RuntimeInputError(std::string("Unknown constraint: ") + cst_text);
         }
     }
-    return {std::move(type_equalities), std::move(type_restrictions), std::move(value_csts), std::move(numeric_ranges)};
+    return {std::move(type_equalities), std::move(type_restrictions), std::move(value_csts), std::move(numeric_ranges),
+            std::move(targets)};
 }
 
 } // namespace prevail

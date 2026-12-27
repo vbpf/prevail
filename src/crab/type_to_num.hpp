@@ -11,17 +11,18 @@
 #include "crab/add_bottom.hpp"
 #include "crab/interval.hpp"
 #include "crab/location.hpp"
+#include "crab/target_domain.hpp"
 #include "crab/type_domain.hpp"
 #include "crab/var_registry.hpp"
 
 namespace prevail {
 
-/// The fields that describe a value of each type. The first field of a pointer or a map is its position: the offset
-/// in its region, or the descriptor of the map.
+/// The numeric fields that describe a value of each type. The first field of a pointer into a region is its position:
+/// the offset in the region. A value of a type in TS_REFERENCE has no numeric field, but a target (see TargetDomain).
 inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_CTX, {DataKind::ctx_offsets}},
-    {T_MAP, {DataKind::map_fds}},
-    {T_MAP_PROGRAMS, {DataKind::map_fd_programs}},
+    {T_MAP, {}},
+    {T_MAP_PROGRAMS, {}},
     {T_PACKET, {DataKind::packet_offsets}},
     {T_SHARED, {DataKind::shared_offsets, DataKind::shared_region_sizes, DataKind::shared_accesses}},
     {T_STACK, {DataKind::stack_offsets, DataKind::stack_numeric_sizes, DataKind::stack_frame_tops}},
@@ -29,12 +30,17 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_SOCKET, {DataKind::socket_offsets}},
     {T_BTF_ID, {DataKind::btf_id_offsets}},
     {T_ALLOC_MEM, {DataKind::alloc_mem_offsets, DataKind::alloc_mem_sizes}},
-    {T_FUNC, {DataKind::func_offsets}},
+    {T_FUNC, {}},
     {T_UNINIT, {}},
 };
 
 /// The type whose values a field describes: the inverse of type_to_kinds.
 TypeEncoding type_of(DataKind kind);
+
+/// Whether the values of `type` point into a region, at an offset that arithmetic can change.
+inline bool has_position(const TypeEncoding type) {
+    return type != T_NUM && type != T_UNINIT && !TS_REFERENCE.contains(type);
+}
 
 /** What is known of the values at the locations of a program: the type of each, and what its type gives a meaning to.
  *
@@ -44,7 +50,8 @@ TypeEncoding type_of(DataKind kind);
  * The state holds, for each location, the set of types its value may have (its alternatives, in a TypeDomain), and one
  * numeric variable for each field of each type, all of them in one numeric domain. A field has a meaning only in the
  * alternative that it belongs to. So a numeric constraint is a conditional statement, whose condition need not be
- * written, since its variables imply it:
+ * written, since its variables imply it (and so is a set of targets, whose types are not numbers but names, and which
+ * follows the same rules; see TargetDomain):
  *
  *      r1.packet_offset + 4 <= packet_size    reads    r1 is a packet pointer  ->  r1.packet_offset + 4 <= packet_size
  *      r1.svalue <= r2.svalue                 reads    r1 and r2 are numbers   ->  r1.svalue <= r2.svalue
@@ -67,7 +74,7 @@ TypeEncoding type_of(DataKind kind);
  *
  * ## Lattice operations
  *
- * This is a reduced product of TypeDomain and NumAbsDomain, reduced from types to numbers alone.
+ * This is a reduced product of TypeDomain with NumAbsDomain and TargetDomain, reduced from types to the others.
  * - Join and widening keep the interval of a field whose type only one side has, where the numeric join would take the
  *   unconstrained field of the other side for "any value". Relations of such a field to other variables are lost.
  * - Inclusion ignores, for the same reason, what the wider state says of a type that the narrower one lacks.
@@ -76,7 +83,8 @@ TypeEncoding type_of(DataKind kind);
  *   hold it at different values in the states of the other alternatives, so conjoining its relations to variables that
  *   are always meaningful could refute a state that both operands contain.
  *
- * The numeric domain does not narrow the type set.
+ * The numeric domain does not narrow the type set. The targets do, in a meet: a value whose target is in both of two
+ * disjoint sets does not exist.
  *
  * There is one numeric state, not one per type of each location (a reduced cardinal power). Those would be k^n states
  * for k types and n locations, nearly all of them equal. split_by_type() makes the ones that one operation needs, for
@@ -85,14 +93,16 @@ TypeEncoding type_of(DataKind kind);
 class TypeToNumDomain final {
     TypeDomain types_{TypeDomain::top()};
     NumAbsDomain values_{NumAbsDomain::top()};
+    TargetDomain targets_;
 
-    TypeToNumDomain(TypeDomain types, NumAbsDomain values) : types_(std::move(types)), values_(std::move(values)) {}
+    TypeToNumDomain(TypeDomain types, NumAbsDomain values, TargetDomain targets = {})
+        : types_(std::move(types)), values_(std::move(values)), targets_(std::move(targets)) {}
 
     /// Whether `x` has a meaning in every state in which `y` has one.
     [[nodiscard]]
     bool is_defined_where(Variable x, Variable y) const;
 
-    /// Forget every field of `location` that belongs to one of `types`.
+    /// Forget every field of `location` that belongs to one of `types`, and its targets in them.
     void forget_fields(const Location& location, TypeSet types);
 
     /// The fields of the types that their location cannot have.
@@ -108,6 +118,10 @@ class TypeToNumDomain final {
 
     void join_values(const TypeToNumDomain& right);
 
+    /// Keep the targets that `left` and `right` agree on, in the types that remain here. Where they agree on none, the
+    /// value does not have the type.
+    void meet_targets(const TargetDomain& left, const TargetDomain& right);
+
   public:
     TypeToNumDomain() = default;
 
@@ -120,7 +134,7 @@ class TypeToNumDomain final {
     }
     [[nodiscard]]
     bool is_top() const {
-        return types_ <= TypeDomain::top() && TypeDomain::top() <= types_ && values_.is_top();
+        return types_ <= TypeDomain::top() && TypeDomain::top() <= types_ && values_.is_top() && targets_.is_top();
     }
     void set_to_bottom() { values_.set_to_bottom(); }
 
@@ -184,6 +198,12 @@ class TypeToNumDomain final {
     [[nodiscard]]
     bool is_nullable_pointer(const Location& location) const;
 
+    /// The targets of the value at `location` where it is a `type`, one of TS_REFERENCE, or nullptr if unknown.
+    [[nodiscard]]
+    const TargetDomain::Targets* targets_of(const Location& location, const TypeEncoding type) const {
+        return targets_.find(location, type);
+    }
+
     /// The values of `e` in the states in which its variables have a meaning.
     [[nodiscard]]
     Interval eval_interval(const LinearExpression& e) const {
@@ -245,6 +265,15 @@ class TypeToNumDomain final {
     /// The same for a pointer that may be of any of `types`, all of them pointer types.
     void assign_pointer(const Location& location, TypeSet types, bool maybe_null = false);
 
+    /// `location` holds a `type`, one of TS_REFERENCE, whose target is one of `targets`, or, if `maybe_null`, that or
+    /// null.
+    void assign_reference(const Location& location, TypeEncoding type, TargetDomain::Targets targets,
+                          bool maybe_null = false);
+
+    /// The same for a value that may be of any of several types, each with the targets that it has then.
+    void assign_reference(const Location& location, std::map<TypeEncoding, TargetDomain::Targets> targets,
+                          bool maybe_null = false);
+
     /// Replace `from` by `to` in each pair. Nothing may be known of `to`.
     void rename(const std::vector<std::pair<Location, Location>>& renaming);
 
@@ -262,7 +291,12 @@ class TypeToNumDomain final {
     /// Let `field` be anything.
     void havoc(const Variable field) { values_.havoc(field); }
 
-    /// Add `n` to the position of the pointer at `location`, in the states in which it is a `type`.
+    /// Assert that the target of the value at `location`, where it is a `type`, is one of `targets`. As
+    /// add_unguarded(), this is for describing a state from outside.
+    void assume_targets(const Location& location, TypeEncoding type, TargetDomain::Targets targets);
+
+    /// Add `n` to the position of the pointer at `location`, in the states in which it is a `type`, one that points
+    /// into a region.
     void move_pointer(const Location& location, TypeEncoding type, const LinearExpression& n);
 
     /// The arithmetic of the numeric domain, for an operation that writes the number at `result`, from its old value

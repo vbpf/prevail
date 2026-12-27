@@ -77,15 +77,23 @@ struct TypeEquality {
     Location b;
 };
 
+/// Parsed targets: the value at `location`, where it is a `type`, refers to one of `targets`.
+struct TargetRestriction {
+    Location location;
+    TypeEncoding type;
+    std::vector<int32_t> targets;
+};
+
 /// All constraint kinds produced by parsing a `StringInvariant`. Consumed as a
 /// single bundle by `EbpfDomain::from_constraints`. `numeric_ranges` carries
 /// stack byte ranges that should be marked numeric in `ArrayDomain::num_bytes`
-/// — distinct sub-domain from the other three, but always parsed and applied
+/// — distinct sub-domain from the others, but always parsed and applied
 /// alongside them.
 struct ParsedConstraints {
     std::vector<TypeEquality> type_equalities;
     std::vector<TypeSetRestriction> type_restrictions;
     std::vector<LinearConstraint> value_csts;
     std::vector<Interval> numeric_ranges;
+    std::vector<TargetRestriction> targets;
 };
 } // namespace prevail

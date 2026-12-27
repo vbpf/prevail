@@ -50,17 +50,21 @@ or stack cell is a variable of the numeric domain, such as `r1.packet_offset`:
 | `T_STACK` | `stack_offset`, `stack_numeric_size`, `stack_frame_top` |
 | `T_PACKET` | `packet_offset` |
 | `T_SHARED` | `shared_offset`, `shared_region_size`, `shared_access` |
-| `T_MAP` | `map_fd` |
-| `T_MAP_PROGRAMS` | `map_fd_programs` |
 | `T_SOCKET` | `socket_offset` |
 | `T_BTF_ID` | `btf_id_offset` |
 | `T_ALLOC_MEM` | `alloc_mem_offset`, `alloc_mem_size` |
-| `T_FUNC` | `func_offset` |
 
 No variable holds the address of a pointer. The program cannot learn it, and what the program may do with a pointer
 depends on the type and the offset alone.
 
-`func_offset` is the label of the first instruction of the function, not its address.
+A map or a function has no field, but a **target**: which map or function of the program the value refers to
+(`TargetDomain`). A map is named by the number of its descriptor, and a function by the label of its first instruction.
+What is known of a target is a set of these names, printed under the name of the type: `r1.map_fd=1`,
+`r1.map_fd in {1, 3}`, `r2.func=12`. It is no range of numbers, because the numbers mean nothing: that map 2 exists says
+nothing of a register that is map 1 or map 3. A target without a set is unknown.
+
+A map descriptor is a shape, and does not identify a map. A lookup in a map of maps gives the descriptor of the inner-map
+template, whichever map is in the slot. So a comparison of two maps is never decided by their targets.
 
 **A field means something only in the states where the value has its type.** For a register that is a number or a
 packet pointer, `svalue` describes the numbers and `packet_offset` the pointers, and neither says anything about the

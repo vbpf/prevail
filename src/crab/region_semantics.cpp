@@ -11,7 +11,7 @@
 namespace prevail {
 
 Variable position_of(const Location& location, const TypeEncoding type) {
-    assert(type != T_NUM && type != T_UNINIT);
+    assert(has_position(type));
     return location[type_to_kinds.at(type).front()];
 }
 

@@ -186,18 +186,6 @@ TEST_CASE("join context offsets", "[join][lattice]") {
                  {{r0_type, TypeSet{T_CTX}}}, {r0.ctx_offset >= 0, r0.ctx_offset <= 16});
 }
 
-TEST_CASE("join map fd constants", "[join][lattice]") {
-    using namespace dsl_syntax;
-    require_join({{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 10}, {{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 10},
-                 {{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 10});
-}
-
-TEST_CASE("join map vs non-map keeps map fd", "[join][lattice]") {
-    using namespace dsl_syntax;
-    require_join({{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 7}, {{r0_type, TypeSet{T_NUM}}}, {},
-                 {{r0_type, TypeSet{T_MAP, T_NUM}}}, {r0.map_fd == 7});
-}
-
 // 9) Top/Bottom edge behavior
 TEST_CASE("join with bottom on one side returns other", "[join][lattice]") {
     using namespace dsl_syntax;
@@ -338,13 +326,6 @@ TEST_CASE("join preserves multiple per-type fields across type widening", "[join
     require_join({{r0_type, TypeSet{T_PACKET}}}, {r0.packet_offset == 8}, {{r0_type, TypeSet{T_STACK}}},
                  {r0.stack_offset == 96}, {{r0_type, TypeSet{T_PACKET, T_STACK}}},
                  {r0.packet_offset == 8, r0.stack_offset == 96});
-}
-
-// 18) Map FD differing constants
-TEST_CASE("join map fd differing constants forms hull", "[join][lattice]") {
-    using namespace dsl_syntax;
-    require_join({{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 7}, {{r0_type, TypeSet{T_MAP}}}, {r0.map_fd == 9},
-                 {{r0_type, TypeSet{T_MAP}}}, {r0.map_fd >= 7, r0.map_fd <= 9});
 }
 
 // 19) Shared region size differing

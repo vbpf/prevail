@@ -17,8 +17,6 @@ TypeEncoding type_of(const DataKind kind) {
     case DataKind::svalues:
     case DataKind::uvalues: return T_NUM;
     case DataKind::ctx_offsets: return T_CTX;
-    case DataKind::map_fds: return T_MAP;
-    case DataKind::map_fd_programs: return T_MAP_PROGRAMS;
     case DataKind::packet_offsets: return T_PACKET;
     case DataKind::shared_offsets:
     case DataKind::shared_region_sizes:
@@ -30,7 +28,6 @@ TypeEncoding type_of(const DataKind kind) {
     case DataKind::btf_id_offsets: return T_BTF_ID;
     case DataKind::alloc_mem_offsets:
     case DataKind::alloc_mem_sizes: return T_ALLOC_MEM;
-    case DataKind::func_offsets: return T_FUNC;
     }
     CRAB_ERROR("Unsupported field");
 }
@@ -61,6 +58,7 @@ void TypeToNumDomain::forget_fields(const Location& location, const TypeSet type
             }
         }
     }
+    targets_.forget(location, types);
 }
 
 std::vector<Variable> TypeToNumDomain::undefined_fields() const {
@@ -88,7 +86,7 @@ bool TypeToNumDomain::operator<=(const TypeToNumDomain& other) const {
     if (other.is_bottom()) {
         return false;
     }
-    if (!(types_ <= other.types_)) {
+    if (!(types_ <= other.types_) || !targets_.is_included_in(types_, other.targets_)) {
         return false;
     }
     // For example, {r1.type=number} <= {r1.type in {number, packet}, r1.packet_offset=5}. The numeric domain takes
@@ -150,6 +148,7 @@ void TypeToNumDomain::operator|=(const TypeToNumDomain& other) {
         return;
     }
     join_values(other);
+    targets_ = targets_.join(types_, other.targets_, other.types_);
     types_ |= other.types_;
 }
 
@@ -192,7 +191,19 @@ TypeToNumDomain TypeToNumDomain::operator&(TypeToNumDomain other) const {
     for (const auto& [field, interval] : alternative_intervals) {
         res.values_.set(field, interval);
     }
+    res.meet_targets(targets_, other.targets_);
     return res;
+}
+
+void TypeToNumDomain::meet_targets(const TargetDomain& left, const TargetDomain& right) {
+    std::vector<TargetDomain::Reference> refuted;
+    targets_ = left.meet(right, refuted);
+    for (const Location& location : types_.locations()) {
+        targets_.forget(location, ~types_.types_of(location));
+    }
+    for (const auto& [location, type] : refuted) {
+        restrict_to(location, ~TypeSet{type});
+    }
 }
 
 TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other) const {
@@ -205,7 +216,8 @@ TypeToNumDomain TypeToNumDomain::widen(const TypeToNumDomain& other) const {
     // direction, a type that is absent from `other`, has no such bound: re-adding its constraints here made
     // the sequence diverge (#960).
     const auto of_new_types = intervals_of_types_absent_here(other);
-    TypeToNumDomain res{types_.widen(other.types_), values_.widen(other.values_)};
+    TypeToNumDomain res{types_.widen(other.types_), values_.widen(other.values_),
+                        targets_.join(types_, other.targets_, other.types_)};
     for (const auto& [variable, interval] : of_new_types) {
         res.values_.set(variable, interval);
     }
@@ -220,6 +232,7 @@ TypeToNumDomain TypeToNumDomain::narrow(const TypeToNumDomain& other) const {
     for (const Variable& v : res.undefined_fields()) {
         res.values_.havoc(v);
     }
+    res.meet_targets(targets_, other.targets_);
     return res;
 }
 
@@ -316,6 +329,7 @@ void TypeToNumDomain::assign(const Location& lhs, const Location& rhs) {
             values_.assign(lhs[kind], rhs[kind]);
         }
     }
+    targets_.copy(lhs, rhs);
 }
 
 void TypeToNumDomain::assign_number(const Location& location) {
@@ -339,6 +353,24 @@ void TypeToNumDomain::assign_pointer(const Location& location, const TypeSet typ
     }
 }
 
+void TypeToNumDomain::assign_reference(const Location& location, const TypeEncoding type, TargetDomain::Targets targets,
+                                       const bool maybe_null) {
+    assign_pointer(location, type, maybe_null);
+    targets_.set(location, type, std::move(targets));
+}
+
+void TypeToNumDomain::assign_reference(const Location& location, std::map<TypeEncoding, TargetDomain::Targets> targets,
+                                       const bool maybe_null) {
+    TypeSet types;
+    for (const TypeEncoding type : targets | std::views::keys) {
+        types |= TypeSet{type};
+    }
+    assign_pointer(location, types, maybe_null);
+    for (auto& [type, targets_of_type] : targets) {
+        targets_.set(location, type, std::move(targets_of_type));
+    }
+}
+
 void TypeToNumDomain::rename(const std::vector<std::pair<Location, Location>>& renaming) {
     std::vector<std::pair<Variable, Variable>> fields;
     for (const auto& [from, to] : renaming) {
@@ -348,6 +380,7 @@ void TypeToNumDomain::rename(const std::vector<std::pair<Location, Location>>& r
     }
     types_.rename(renaming);
     values_.rename(fields);
+    targets_.rename(renaming);
 }
 
 // ============================================================================
@@ -372,9 +405,18 @@ void TypeToNumDomain::set(const Variable field, const Interval& interval) {
     }
 }
 
+void TypeToNumDomain::assume_targets(const Location& location, const TypeEncoding type, TargetDomain::Targets targets) {
+    if (is_bottom() || !may_have_type(location, type)) {
+        return;
+    }
+    TargetDomain given;
+    given.set(location, type, std::move(targets));
+    meet_targets(targets_, given);
+}
+
 void TypeToNumDomain::move_pointer(const Location& location, const TypeEncoding type, const LinearExpression& n) {
     using namespace dsl_syntax;
-    assert(type != T_NUM && type != T_UNINIT);
+    assert(has_position(type));
     const Variable position = location[type_to_kinds.at(type).front()];
     assign(position, position + n);
 }
@@ -395,13 +437,13 @@ StringInvariant TypeToNumDomain::to_set() const {
     if (is_bottom()) {
         return StringInvariant::bottom();
     }
-    return types_.to_set() + values_.to_set();
+    return types_.to_set() + targets_.to_set() + values_.to_set();
 }
 
 std::ostream& operator<<(std::ostream& o, const TypeToNumDomain& dom) {
     if (dom.is_bottom()) {
         return o << "_|_";
     }
-    return o << dom.types_ << dom.values_;
+    return o << dom.types_ << (dom.targets_.to_set() + dom.values_.to_set());
 }
 } // namespace prevail

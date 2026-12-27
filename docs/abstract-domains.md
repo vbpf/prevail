@@ -10,6 +10,7 @@ Prevail uses a composite domain structure:
 EbpfDomain
 ├── TypeToNumDomain (what is known of the value at each location)
 │   ├── TypeDomain (pointer type tracking)
+│   ├── TargetDomain (which maps and functions a value may refer to)
 │   └── NumAbsDomain = AddBottom<FiniteDomain>
 │       └── FiniteDomain (finite-width arithmetic)
 │           └── ZoneDomain (Variable↔VertId mapping)
@@ -161,6 +162,28 @@ All of them follow from what a constraint says:
 There is one numeric state, not one for each combination of types. The latter would be `k^n` states for `k` types and `n`
 locations, nearly all of them equal. `split_by_type` makes the few that one operation needs, for as long as it needs
 them.
+
+### TargetDomain
+
+**File**: `src/crab/target_domain.hpp`
+
+A value of type `map_fd`, `map_fd_programs` or `func` refers to something that the program names, its target: a map by
+its descriptor, or a function by the label of its first instruction. For each location and each of these types,
+`TargetDomain` holds the set of targets that the value may have where it has the type, or nothing if the target is
+unknown. The sets follow the two rules above, as fields do.
+
+The numeric domain would hold a range of descriptors, and then a verdict would depend on how the maps are numbered. For
+example, a program may look a key of four bytes up in map 1 or map 3, both of which have such keys. The range from 1 to
+3 has map 2 too, and with a key of eight bytes there, the lookup would be rejected. Widening makes it worse: from "map 2"
+to "map 1 or map 2" it drops the lower bound.
+
+- **Join** and **widening** take the union. A set grows at most to `MAX_TARGETS` elements, which is the number of maps
+  that Linux lets one program use. Beyond that the target is unknown. It stays unknown, so widening ends.
+- **Meet** and **narrowing** take the intersection. If it is empty then the value does not have the type.
+- **Inclusion** compares the sets of the types that the location may have in the narrower state.
+
+An instruction that uses a target must be safe for each element. A lookup takes the size of the key from every map that
+the register may be, and its result is described by all of them.
 
 ## TypeDomain
 
@@ -471,7 +494,6 @@ struct RegPack {
     Var stack_offset;     // Stack offset
     Var packet_offset;    // Packet offset
     Var shared_offset;    // Shared offset
-    Var map_fd;           // Map FD
     // ... additional fields for socket, BTF, alloc_mem, sizes
 };
 ```

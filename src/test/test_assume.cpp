@@ -377,21 +377,22 @@ TEST_CASE("Pointers into possibly different regions are not compared by offset",
 
 TEST_CASE("Maps are not compared by descriptor", "[assume][pointer]") {
     using Op = Condition::Op;
-    // The result of a lookup in a map of maps has the descriptor of the inner-map template, whichever map the
-    // slot holds: equal descriptors may be different maps.
-    const EbpfDomain equal_descriptors = same_type_pointers(T_MAP, reg_pack(1).map_fd, reg_pack(2).map_fd, 1, 1);
-    CHECK(is_feasible(equal_descriptors, reg_cond(Op::NE, 1, 2)));
-    CHECK(is_feasible(equal_descriptors, reg_cond(Op::EQ, 1, 2)));
-
-    // Lookups in two outer maps with different templates may return the same map.
-    const EbpfDomain different_descriptors = same_type_pointers(T_MAP, reg_pack(1).map_fd, reg_pack(2).map_fd, 1, 2);
-    CHECK(is_feasible(different_descriptors, reg_cond(Op::EQ, 1, 2)));
-    CHECK(is_feasible(different_descriptors, reg_cond(Op::NE, 1, 2)));
-
-    const EbpfDomain program_maps =
-        same_type_pointers(T_MAP_PROGRAMS, reg_pack(1).map_fd_programs, reg_pack(2).map_fd_programs, 1, 2);
-    CHECK(is_feasible(program_maps, reg_cond(Op::EQ, 1, 2)));
-    CHECK(is_feasible(program_maps, reg_cond(Op::NE, 1, 2)));
+    const auto maps = [](const TypeEncoding type, const int32_t left, const int32_t right) {
+        EbpfDomain res = EbpfDomain::from_constraints({{Reg{1}, TypeSet{type}}, {Reg{2}, TypeSet{type}}}, {});
+        res.state.assume_targets(Reg{1}, type, {left});
+        res.state.assume_targets(Reg{2}, type, {right});
+        return res;
+    };
+    for (const TypeEncoding type : {T_MAP, T_MAP_PROGRAMS}) {
+        CAPTURE(type);
+        // The result of a lookup in a map of maps has the descriptor of the inner-map template, whichever map the
+        // slot holds: equal descriptors may be different maps.
+        CHECK(is_feasible(maps(type, 1, 1), reg_cond(Op::NE, 1, 2)));
+        CHECK(is_feasible(maps(type, 1, 1), reg_cond(Op::EQ, 1, 2)));
+        // Lookups in two outer maps with different templates may return the same map.
+        CHECK(is_feasible(maps(type, 1, 2), reg_cond(Op::EQ, 1, 2)));
+        CHECK(is_feasible(maps(type, 1, 2), reg_cond(Op::NE, 1, 2)));
+    }
 }
 
 TEST_CASE("Pointers of different types keep both branches", "[assume][pointer]") {

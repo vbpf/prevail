@@ -331,7 +331,6 @@ struct RegPack {
     Var socket_offset;       // For T_SOCKET
     Var btf_id_offset;       // For T_BTF_ID
     Var alloc_mem_offset;    // For T_ALLOC_MEM
-    Var func_offset;         // For T_FUNC: label of the function
 
     // Size tracking
     Var shared_region_size;  // For T_SHARED
@@ -339,10 +338,6 @@ struct RegPack {
     Var stack_numeric_size;  // For T_STACK: numeric bytes from the pointer on
     Var stack_frame_top;     // For T_STACK: top of the call frame it points into
     Var alloc_mem_size;      // For T_ALLOC_MEM
-
-    // Map-related
-    Var map_fd;              // For T_MAP
-    Var map_fd_programs;     // For T_MAP_PROGRAMS
 };
 ```
 

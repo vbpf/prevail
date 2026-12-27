@@ -63,8 +63,6 @@ RegPack reg_pack(const Location& location) {
         .svalue = location[DataKind::svalues],
         .uvalue = location[DataKind::uvalues],
         .ctx_offset = location[DataKind::ctx_offsets],
-        .map_fd = location[DataKind::map_fds],
-        .map_fd_programs = location[DataKind::map_fd_programs],
         .packet_offset = location[DataKind::packet_offsets],
         .shared_offset = location[DataKind::shared_offsets],
         .stack_offset = location[DataKind::stack_offsets],
@@ -76,7 +74,6 @@ RegPack reg_pack(const Location& location) {
         .btf_id_offset = location[DataKind::btf_id_offsets],
         .alloc_mem_offset = location[DataKind::alloc_mem_offsets],
         .alloc_mem_size = location[DataKind::alloc_mem_sizes],
-        .func_offset = location[DataKind::func_offsets],
     };
 }
 

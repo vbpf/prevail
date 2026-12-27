@@ -119,6 +119,7 @@ set(prevail_LIB_SRC
   src/crab/region_semantics.cpp
   src/crab/splitdbm/split_dbm.cpp
   src/crab/type_domain.cpp
+  src/crab/target_domain.cpp
   src/crab/type_to_num.cpp
   src/crab/var_registry.cpp
   src/crab/zone_domain.cpp
@@ -321,6 +322,7 @@ if (prevail_ENABLE_TESTS)
     src/test/test_string_constraints.cpp
     src/test/test_subsumption.cpp
     src/test/test_type_domain.cpp
+    src/test/test_target_domain.cpp
     src/test/test_type_to_num.cpp
     src/test/test_var_registry.cpp
     # Full-program verification of the sample corpus is data-driven from
