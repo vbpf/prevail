@@ -108,6 +108,10 @@ class ArrayDomain final {
     [[nodiscard]]
     int min_all_num_size(const Interval& offset) const;
 
+    /// The `width` bytes at `addr`, if they are one cell. What it holds is in the state, and may be unknown.
+    [[nodiscard]]
+    std::optional<Location> find_cell(const Interval& addr, const Interval& width) const;
+
     /// Let `target` hold the value of the `width` bytes at `addr`. `is_num` says that they are known to hold numbers.
     void load(TypeToNumDomain& state, const Location& target, const Interval& addr, int width, bool is_num,
               bool big_endian);

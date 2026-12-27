@@ -664,7 +664,8 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             }
             require_within(*region, lb, ub, is_comparison);
             require_access_right(s.reg, type, s.access_type);
-            if (type == T_STACK && s.access_type == AccessType::read && !dom.holds_numbers(s.reg, s.offset, width)) {
+            if (type == T_STACK && s.access_type == AccessType::read && !dom.holds_numbers(s.reg, s.offset, width) &&
+                !(s.is_load && dom.holds_value(s.reg, s.offset, width))) {
                 throw_fail("Stack content is not numeric");
             }
             if (type == T_SOCKET && !is_comparison) {

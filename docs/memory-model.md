@@ -89,8 +89,9 @@ An access must lie within the call frame that the pointer was derived from (see 
 `[stack_frame_top - subprogram_stack_size, stack_frame_top)`. A function may therefore use the frames of its callers,
 through a pointer that they passed to it, but it reaches no memory above its own `r10`, and none below its own frame. An
 access that is not in the stack at all, between the end of the frame of the current function (`r10.stack_offset -
-subprogram_stack_size`) and `total_stack_size`, is reported as that. A read by a helper, or by a load whose base is not
-`r10`, must also find only numeric bytes: `Stack content is not numeric` is the message otherwise.
+subprogram_stack_size`) and `total_stack_size`, is reported as that. A read by a helper must also find only numeric bytes, and so must a load whose base is not `r10`, unless
+it reads exactly a value that the program has stored there, which may be a pointer. `Stack content is not numeric` is the
+message otherwise.
 
 ## Context Memory
 
