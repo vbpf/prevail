@@ -22,7 +22,9 @@ constexpr int ALL_TYPES = NMAPS + NONMAPS;
 // the section name does not tell the size of the object: tracing_regions and
 // tracepoint_regions. A program that reads up to them is accepted here and may
 // read past the end of its context. Linux knows the target, and refuses such a
-// program when it is loaded or attached.
+// program when it is loaded or attached. The analysis does not, and reports how
+// much the program needs (AnalysisSummary::required_context_size), so that
+// whoever knows the target can compare.
 constexpr int perf_max_trace_size = 2048;
 constexpr int ptregs_size = 21 * 8;         // sizeof(pt_regs) on x86_64: r15 through ss
 constexpr int cgroup_dev_regions = 12;      // sizeof(bpf_cgroup_dev_ctx): 3 × u32

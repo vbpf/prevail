@@ -339,6 +339,9 @@ int main(int argc, char** argv) {
                 if (ebpf_verifier_options.runtime.check_for_termination) {
                     std::cout << " (terminates within " << summary.max_loop_count << " loop iterations)";
                 }
+                if (summary.required_context_size > 0) {
+                    std::cout << " (needs " << summary.required_context_size << " bytes of context)";
+                }
                 std::cout << "\n";
             } else {
                 std::cout << "FAIL: " << label << "\n";

@@ -103,7 +103,7 @@ docker run -it prevail ebpf-samples/cilium/bpf_lxc.o 2/1
 
 ```
 $ bin/prevail ebpf-samples/cilium/bpf_lxc.o 2/1
-PASS: 2/1
+PASS: 2/1 (needs 68 bytes of context)
 ```
 
 <details><summary>Usage</summary>
