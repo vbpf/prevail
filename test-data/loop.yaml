@@ -452,6 +452,31 @@ post:
 messages: []
 
 ---
+# The load at <loop> passes in the first pass, where r1 points to the stack, and fails in the second, where r1 may be
+# null. <after> comes first in the order of labels, would fail too, and is reached only through that load. A failing
+# instruction passes nothing on, not even the state that an earlier evaluation left behind it: the first error is that
+# of the load.
+test-case: instruction that fails in a later pass passes nothing on
+pre: ["r7.type=number", "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = 0
+    r1 = r10
+    r1 += -8
+    goto <loop>
+  <after>: |
+    r0 = *(u64 *)(r5 + 0)
+    exit
+  <loop>: |
+    r3 = *(u64 *)(r1 + 0)
+    r1 = 0
+    if r7 != 0 goto <loop>
+    goto <after>
+post:
+  - "_|_"
+messages:
+  - "6: Possible null access (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+---
 # Nested loops with inner infinite loop
 test-case: nested loops with inner infinite loop
 options: ["termination"]

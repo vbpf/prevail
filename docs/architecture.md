@@ -126,15 +126,55 @@ Verifies safety properties by checking domain entailment:
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                      AnalysisResult                             │
+│  AnalysisResult, from analyze()                                 │
 │  ┌─────────────────────────────────────────────────────────┐    │
+│  │ AnalysisSummary, which is also what summarize() returns │    │
+│  │   failed: bool                                          │    │
+│  │   first_error: VerificationError                        │    │
+│  │   max_loop_count: int                                   │    │
+│  │   exit_value: Interval                                  │    │
+│  ├─────────────────────────────────────────────────────────┤    │
 │  │ invariants: Map<Label, {pre, error, post}>              │    │
-│  │ failed: bool                                            │    │
-│  │ max_loop_count: int                                     │    │
-│  │ exit_value: Interval                                    │    │
 │  └─────────────────────────────────────────────────────────┘    │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+### Which states are kept
+
+A state grows with what the program has touched: every stack byte that is written on its own is a cell with its own
+variables. The states before and after every instruction therefore take memory in proportion to the length of the
+program times the size of a state, and a few kilobytes of code can make that gigabytes. So there are two ways to run
+the one analysis:
+
+| Function | Returns | For |
+|---|---|---|
+| `analyze()` | the conclusions and all the states | `-v`, `--failure-slice`, observations, whoever reads invariants |
+| `summarize()` | the conclusions | `verify()`, `bin/prevail` without these options |
+
+`summarize()` forgets each state once nothing will read it. The state before an instruction is read by nothing but the
+evaluation of that instruction. The state after it is read when its children are evaluated, and the weak topological
+order says when the last of them has been evaluated for the last time. For example, in
+
+```asm
+0:  r6 = 0
+1:  *(u8 *)(r10 - 1) = 0
+2:  r6 += 1
+3:  if r6 < 3 goto 1
+4:  exit
+```
+
+the state after 1 is forgotten once 2 has been evaluated, and is made anew in the next pass over the loop. The state
+after 0 is needed at the loop head after each pass, so it is forgotten once the whole loop is solved. `ReleaseSchedule`
+(`src/cfg/release_schedule.hpp`) computes this from the control-flow graph alone, and says why it is right. The analysis
+also checks it: to read a state that was forgotten is an internal error, which rejects the program.
+
+The checks that follow the fixpoint do not read states. What they need to know of a state is noted while it is at hand,
+in both functions, so the conclusions cannot differ.
+
+How many states `summarize()` holds at a time depends on the shape of the control flow, and not on the length of the
+program. Straight-line code, loop bodies and chains of branches need a handful. But a jump far ahead keeps the state at
+its source until the target is reached, so a program with many such jumps still has many states at a time.
+`AnalysisSummary::peak_states_held` tells the number.
 
 ## Key Design Decisions
 
@@ -208,10 +248,10 @@ bool verify_section(const std::string& path, const std::string& section) {
         }
         const AnalysisContext context{
             Program::from_sequence(std::get<InstructionSeq>(decoded), raw_prog.info, options), options};
-        const AnalysisResult result = analyze(context);
-        if (result.failed) {
-            if (const auto error = result.find_first_error()) {
-                print_error(std::cerr, *error, context.program, options.verbosity_opts);
+        const AnalysisSummary summary = summarize(context);
+        if (summary.failed) {
+            if (summary.first_error) {
+                print_error(std::cerr, *summary.first_error, context.program, options.verbosity_opts);
             }
             return false;
         }

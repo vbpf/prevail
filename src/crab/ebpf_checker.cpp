@@ -178,18 +178,6 @@ class EbpfChecker final {
 
     const EbpfDomain& dom;
     const AnalysisContext& context;
-
-  public:
-    /// The types that `reg` may have in any of `states`.
-    static TypeSet types_over(const std::vector<const EbpfDomain*>& states, const Reg& reg) {
-        TypeSet types;
-        for (const EbpfDomain* state : states) {
-            for (const TypeEncoding type : state->iterate_types(reg)) {
-                types |= TypeSet{type};
-            }
-        }
-        return types;
-    }
 };
 
 /// The base register of an instruction that accesses memory through one, if it is such an instruction.
@@ -203,8 +191,13 @@ static std::optional<Reg> memory_base(const Instruction& ins) {
     return {};
 }
 
-std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector<const EbpfDomain*>& states,
-                                                               const Instruction& ins, const AnalysisContext& context) {
+TypeSet ebpf_domain_memory_base_types(const EbpfDomain& state, const Instruction& ins) {
+    const auto base = memory_base(ins);
+    return base && !state.is_bottom() ? state.state.types_of(*base) : TypeSet{};
+}
+
+std::optional<VerificationError> ebpf_domain_check_instruction(const TypeSet base_types,
+                                                               const AnalysisContext& context) {
     // A runtime that lowers context and socket fields per instruction (see
     // ebpf_platform_t::runs_ctx_access_as_written) lowers each load or store once, whatever state
     // it runs in. So a base that is such a structure in one state must be the same kind of pointer in all
@@ -212,12 +205,7 @@ std::optional<VerificationError> ebpf_domain_check_instruction(const std::vector
     if (!rewrites_ctx_access(context.program_info())) {
         return {};
     }
-    const auto base = memory_base(ins);
-    if (!base) {
-        return {};
-    }
     const TypeSet lowered{T_CTX, T_SOCKET};
-    const TypeSet base_types = EbpfChecker::types_over(states, *base);
     if ((base_types & lowered).is_empty() || base_types.is_singleton()) {
         return {};
     }
