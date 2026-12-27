@@ -1012,7 +1012,7 @@ TEST_CASE("single-context helpers are gated by their context descriptor", "[plat
 
 TEST_CASE("an argument-array context is a trampoline's only where a trampoline runs the program",
           "[platform][tables]") {
-    // All of these contexts are arrays of u64 of one size, which a program may read and not write.
+    // All of these contexts are arrays of u64, which a program may read and not write.
     const std::vector<std::pair<const char*, const ebpf_ctx_descriptor_t*>> expectations{
         {"fentry/f", &g_tracing_descr},
         {"fentry.s/f", &g_tracing_descr},
@@ -1037,7 +1037,7 @@ TEST_CASE("an argument-array context is a trampoline's only where a trampoline r
         CAPTURE(section);
         const EbpfProgramType type = g_ebpf_platform_linux.get_program_type(section, "");
         REQUIRE(type.ctx_descriptor == descriptor);
-        REQUIRE(type.ctx_descriptor->size == 12 * 8);
+        REQUIRE(type.ctx_descriptor->size == (descriptor == &g_iter_descr ? 2 : 12) * 8);
         REQUIRE_FALSE(type.ctx_writable);
         // bpf_get_func_arg, bpf_get_func_ret and bpf_get_func_arg_cnt read the words around the array, where
         // only a trampoline puts the argument count and the traced function's result.
@@ -1072,10 +1072,13 @@ TEST_CASE("get_func_arg is refused where no trampoline bounds the argument index
         REQUIRE_FALSE(verify_lines(section, get_func_arg).has_value());
     }
     // The load that the helper would make, written out, is out of bounds in every one of them.
-    for (const char* section : {"tp_btf/sched_switch", "raw_tp/sys_enter", "iter/task", "fentry/f"}) {
+    const std::vector<std::pair<const char*, int>> context_sizes{
+        {"tp_btf/sched_switch", 96}, {"raw_tp/sys_enter", 96}, {"iter/task", 16}, {"fentry/f", 96}};
+    for (const auto& [section, size] : context_sizes) {
         CAPTURE(section);
         REQUIRE(verify_lines(section, {"r0 = *(u64 *)(r1 + 800)", "r0 = 0", "exit"}) ==
-                "0: Upper bound must be at most 96 (valid_access(r1.offset+800, width=8) for read)");
+                "0: Upper bound must be at most " + std::to_string(size) +
+                    " (valid_access(r1.offset+800, width=8) for read)");
     }
 }
 
@@ -1531,11 +1534,16 @@ TEST_CASE("linux context sizes do not exceed the context object", "[platform][ta
         const char* section;
         int expected_size;
     };
-    const std::array<ContextSizeExpectation, 4> expectations{{
-        {"kprobe/test", 168},  // sizeof(pt_regs) on x86_64
-        {"perf_event", 184},   // sizeof(bpf_perf_event_data) on x86_64
-        {"raw_tp/test", 96},   // u64 args[MAX_BPF_FUNC_ARGS]
-        {"raw_tp.w/test", 96}, // u64 args[MAX_BPF_FUNC_ARGS]
+    const std::array<ContextSizeExpectation, 9> expectations{{
+        {"kprobe/test", 168},                         // sizeof(pt_regs) on x86_64
+        {"perf_event", 184},                          // sizeof(bpf_perf_event_data) on x86_64
+        {"raw_tp/test", 96},                          // u64 args[MAX_BPF_FUNC_ARGS]
+        {"raw_tp.w/test", 96},                        // u64 args[MAX_BPF_FUNC_ARGS]
+        {"tracepoint/syscalls/sys_enter_getpid", 64}, // sizeof(syscall_tp_t) of perf_call_bpf_enter()
+        {"tracepoint/syscalls/sys_exit_getpid", 24},  // sizeof(syscall_tp_t) of perf_call_bpf_exit()
+        {"iter/task", 16},                            // sizeof(bpf_iter__task)
+        {"iter/tcp", 24},                             // sizeof(bpf_iter__tcp)
+        {"iter/udp", 32},                             // sizeof(bpf_iter__udp)
     }};
 
     for (const auto& [section, expected_size] : expectations) {
