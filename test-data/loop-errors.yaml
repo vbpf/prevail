@@ -36,7 +36,7 @@ post:
   - r1.uvalue=0
   - r6.type=number
   - r6.svalue=10
-  - r6.uvalue=r6.svalue
+  - r6.uvalue=10
   - r10.type=stack
   - r10.stack_offset=4096
   - r10.stack_frame_top=4096
@@ -93,7 +93,7 @@ post:
   - r0.uvalue=0
   - r6.type=number
   - r6.svalue=10
-  - r6.uvalue=r6.svalue
+  - "r6.uvalue=10"
   - r10.type=stack
   - r10.stack_offset=4096
   - r10.stack_frame_top=4096
@@ -189,7 +189,7 @@ post:
   - r6.uvalue=r6.svalue
   - r7.type=number
   - r7.svalue=4
-  - r7.uvalue=r7.svalue
+  - r7.uvalue=4
   - r10.type=stack
   - r10.stack_offset=4096
   - r10.stack_frame_top=4096
@@ -233,7 +233,7 @@ post:
   - r6.uvalue=r6.svalue
   - r7.svalue=5
   - r7.type=number
-  - r7.uvalue=r7.svalue
+  - "r7.uvalue=5"
 
 messages:
   - "5: Upper bound must be at most total_stack_size (valid_access(r1.offset-16, width=1) for write)"

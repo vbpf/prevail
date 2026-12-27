@@ -192,7 +192,12 @@ code:
     r1 /= r2  ; this could divide by 0
 
 post:
-  - "_|_"
+  - r1.svalue=[0, 6]
+  - r1.type=number
+  - r1.uvalue=r1.svalue
+  - r2.svalue=[-5, 5]
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -209,7 +214,12 @@ code:
     r1 /= r2 ; this could divide by 0 but ok to set to 0
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.svalue=[-5, 5]
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -248,7 +258,12 @@ code:
     r1 /= r2 ; this could divide by 0 but ok to set to 0
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.svalue=[-5, -1]
+  - r2.type=number
+  - r2.uvalue=[18446744073709551611, 18446744073709551615]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -265,7 +280,11 @@ code:
     r1 /= r2  ; this could divide by 0
 
 post:
-  - "_|_"
+  - r1.svalue=[0, 6]
+  - r1.type=number
+  - r1.uvalue=r1.svalue
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -282,7 +301,11 @@ code:
     r1 /= r2  ; this could divide by 0
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -298,7 +321,7 @@ code:
 
 post:
   - r1.type=number
-  - r1.uvalue=[1, 18446744073709551615]
+  - r1.uvalue=[1, +oo]
   - r2.type=number
 ---
 test-case: non-zero modulo zero immediate
@@ -390,7 +413,11 @@ code:
     r1 %= r2 ; this could do modulo 0 so could set r1 = r2
 
 post:
-  - "_|_"
+  - r1.type=number
+  - r1.uvalue=[0, 18446744073709551614]
+  - r2.svalue=[-5, 5]
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -407,7 +434,12 @@ code:
     r1 %= r2 ; this could do modulo 0 so could set r1 = r2
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.svalue=[-5, 5]
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -446,7 +478,12 @@ code:
     r1 %= r2 ; this could do modulo 0 so could set r1 = r2
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.svalue=[-5, -1]
+  - r2.type=number
+  - r2.uvalue=[18446744073709551611, 18446744073709551615]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -463,7 +500,10 @@ code:
     r1 %= r2  ; this could be modulo 0
 
 post:
-  - "_|_"
+  - r1.type=number
+  - r1.uvalue=[0, 18446744073709551614]
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -480,7 +520,11 @@ code:
     r1 %= r2  ; this could be modulo 0
 
 post:
-  - "_|_"
+  - r1.svalue=0
+  - r1.type=number
+  - r1.uvalue=0
+  - r2.type=number
+  - r2.uvalue=[1, +oo]
 
 messages:
   - "0: Possible division by zero (r2 != 0)"
@@ -500,7 +544,7 @@ post:
   - r1.uvalue=r1.svalue
   - r2.type=number
   - r2.svalue=[1, 5]
-  - r2.uvalue=[1, 5]
+  - r2.uvalue=r2.svalue
 ---
 test-case: negative modulo positive
 
@@ -590,7 +634,7 @@ post:
   - r1.uvalue=6
   - r2.type=number
   - r2.svalue=[7, 10]
-  - r2.uvalue=[7, 10]
+  - r2.uvalue=r2.svalue
 
 ---
 test-case: Inverted range after modulo

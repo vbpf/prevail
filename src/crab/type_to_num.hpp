@@ -25,7 +25,7 @@ inline const std::map<TypeEncoding, std::vector<DataKind>> type_to_kinds{
     {T_PACKET, {DataKind::packet_offsets}},
     {T_SHARED, {DataKind::shared_offsets, DataKind::shared_region_sizes, DataKind::shared_accesses}},
     {T_STACK, {DataKind::stack_offsets, DataKind::stack_numeric_sizes, DataKind::stack_frame_tops}},
-    {T_NUM, {DataKind::svalues, DataKind::uvalues}},
+    {T_NUM, {DataKind::svalues}},
     {T_SOCKET, {DataKind::socket_offsets}},
     {T_BTF_ID, {DataKind::btf_id_offsets}},
     {T_ALLOC_MEM, {DataKind::alloc_mem_offsets, DataKind::alloc_mem_sizes}},
@@ -213,6 +213,9 @@ class TypeToNumDomain final {
     /// Keep the states in which `cst` holds, and those in which not all of its variables have a meaning.
     void assume(const LinearConstraint& cst);
 
+    /// Keep the states in which the number at `location` is one of `width` bits, zero-extended.
+    void assume_zero_extended(const Location& location, int width);
+
     /// Assert `cst` of its variables whether or not they have a meaning. This is for describing a state from outside,
     /// where the caller answers for the guards, and for a guess that is checked later.
     void add_unguarded(const LinearConstraint& cst) { values_.add_constraint(cst); }
@@ -233,6 +236,9 @@ class TypeToNumDomain final {
 
     /// `location` holds a number, of which nothing else is known.
     void assign_number(const Location& location);
+
+    /// `location` holds the number that is `n` modulo 2^64.
+    void assign_number(const Location& location, const Number& n);
 
     /// `location` holds a pointer of type `type`, of which nothing else is known, or, if `maybe_null`, that or null.
     ///
@@ -268,6 +274,11 @@ class TypeToNumDomain final {
     /// The arithmetic of the numeric domain, for an operation that writes the number at `result`, from its old value
     /// and those at `operands`. Each of them must be a number wherever `result` is one, as for a constraint.
     FiniteDomain& numbers(const Location& result, std::initializer_list<Location> operands = {});
+
+    /// Keep the states in which `left op right` holds, of the 64 bits of the numbers or of the low 32. Both are
+    /// numbers.
+    void assume_comparison(Condition::Op op, bool is64, const Location& left,
+                           const std::variant<Location, int64_t>& right);
 
     [[nodiscard]]
     StringInvariant to_set() const;

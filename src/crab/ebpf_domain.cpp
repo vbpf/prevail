@@ -174,9 +174,7 @@ EbpfDomain EbpfDomain::calculate_constant_limits(const AnalysisContext& context,
     for (const int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}) {
         const auto r = reg_pack(i);
         inv.add_unguarded(r.svalue <= std::numeric_limits<int32_t>::max());
-        inv.add_unguarded(r.svalue >= std::numeric_limits<int32_t>::min());
-        inv.add_unguarded(r.uvalue <= std::numeric_limits<uint32_t>::max());
-        inv.add_unguarded(r.uvalue >= 0);
+        inv.add_unguarded(r.svalue >= 0);
         inv.add_unguarded(r.stack_offset <= context.runtime().total_stack_size());
         inv.add_unguarded(r.stack_offset >= 0);
         inv.add_unguarded(r.shared_offset <= r.shared_region_size);
@@ -331,20 +329,14 @@ void EbpfDomain::store(const Deref& access, const Value& value, const bool big_e
     const bool is_num = !reg || state.is_in_group(*reg, TS_NUM);
     const Interval addr = state.eval_interval(reg_pack(access.basereg).stack_offset + access.offset);
     if (const auto cell = stack->store(state, addr, access.width, is_num, big_endian)) {
-        const Variable svalue = (*cell)[DataKind::svalues];
-        const Variable uvalue = (*cell)[DataKind::uvalues];
         if (!reg) {
-            const uint64_t imm = std::get<Imm>(value).v;
-            state.assign_number(*cell);
-            state.assign(svalue, to_signed(imm));
-            state.assign(uvalue, imm);
+            state.assign_number(*cell, Number{std::get<Imm>(value).v});
         } else if (is_num || access.width == 8) {
             state.assign(*cell, *reg);
         }
         if (is_num && access.width < 8) {
             // Keep track of numbers on the stack that might be used as array indices.
-            state.numbers(*cell).overflow_bounds(svalue, access.width * 8, true);
-            state.numbers(*cell).overflow_bounds(uvalue, access.width * 8, false);
+            state.numbers(*cell).truncate((*cell)[DataKind::svalues], access.width * 8);
         }
     }
     update_stack_numeric_sizes(addr, Interval{access.width}, is_num);

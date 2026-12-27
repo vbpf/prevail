@@ -222,49 +222,58 @@ DSU representative comparison.
 
 ## NumAbsDomain
 
-**File**: `src/crab/add_bottom.hpp`
+**Files**: `src/crab/add_bottom.hpp`, `src/crab/finite_domain.hpp`
 
-`NumAbsDomain = AddBottom<FiniteDomain>`, where `FiniteDomain` wraps `ZoneDomain` with finite-width arithmetic:
+`NumAbsDomain = AddBottom<FiniteDomain>`, where `FiniteDomain` is the arithmetic of 32-bit and 64-bit registers on top of
+`ZoneDomain`.
 
-### Supported Constraints
+### Constraints
 
 1. **Interval bounds**: `x ∈ [lo, hi]`
 2. **Difference constraints**: `x - y ≤ k`
 3. **Equality**: `x = y + k` (via bidirectional difference)
 
-### Arithmetic Operations
+### Two Views of One Number
 
-```cpp
-// Addition: dst = src1 + src2
-void add(Var dst, Var src1, Var src2) {
-    // Use interval arithmetic + difference propagation
-    Interval i1 = get_interval(src1);
-    Interval i2 = get_interval(src2);
-    set_interval(dst, i1 + i2);
-    
-    // Propagate differences if known
-    if (src2 is constant k) {
-        // dst - src1 = k
-        add_constraint(dst - src1 <= k);
-        add_constraint(src1 - dst <= -k);
-    }
-}
+A register holds 64 bits. An instruction reads them as a signed or as an unsigned number, so each number has two fields,
+`svalue` and `uvalue`. They are two names for the same bits: the unsigned number is the signed one if that is not
+negative, and otherwise larger by 2^64.
+
+```text
+bits                 0 ........... 2^63-1   2^63 ............ 2^64-1
+svalue               0 ........... 2^63-1   -2^63 ........... -1
+uvalue               0 ........... 2^63-1   2^63 ............ 2^64-1
 ```
 
-### Bitwise Operations
+The zone therefore has a variable for the `svalue` only. What is known of the `uvalue` follows from it, or is translated
+into it:
 
-Bitwise operations are handled conservatively:
+- `uvalue <= 9` says that `svalue` is between 0 and 9.
+- `uvalue >= 2^64 - 9` says that `svalue` is between -9 and -1.
+- `r1.uvalue < r2.uvalue` says that `r1.svalue < r2.svalue` if both numbers are known to be on one side of 2^63.
+- `r1.uvalue = r2.uvalue` says that `r1.svalue = r2.svalue`.
 
-```cpp
-void bitwise_and(Var dst, Var src1, Var src2) {
-    Interval i1 = get_interval(src1);
-    Interval i2 = get_interval(src2);
-    
-    // Result bounded by minimum of inputs
-    uint64_t max = min(i1.ub, i2.ub);
-    set_interval(dst, Interval(0, max));
-}
-```
+One kind of fact does not translate. An unsigned interval that has numbers on both sides of 2^63 is not an interval of
+signed numbers. The most common one comes from a check for zero: after `if r1 != 0`, the `uvalue` is between 1 and
+2^64-1, while the `svalue` can be anything but 0, which is not an interval. `FiniteDomain` keeps such an interval beside
+the zone, for as long as the number may be on both sides. If the program goes on to check that `r1` is not negative, the
+zone learns that it is at least 1, and the interval is dropped.
+
+What cannot be expressed at all is a relation between the unsigned views of two numbers when it is not known on which
+side of 2^63 they are. `if r1 < r2` on two unknown numbers says nothing about the order of the signed ones. What remains
+is that `r1` is not 2^64-1, and `r2` not 0.
+
+### Results that Do Not Fit
+
+An operation is first computed as if registers were unbounded. A sum of two signed numbers, for example, is between -2^64
+and 2^64. If the result fits into the register, its relations to the operands hold. If it may not fit, they do not, as
+the register then holds the result modulo 2^64. The interval is still of use as long as all of it wraps around in the
+same way: `[2^63, 2^63 + 5]` becomes `[-2^63, -2^63 + 5]`. The result of a 32-bit operation is always between 0 and
+2^32-1.
+
+A sum, a difference and a negation have the same bits whichever way the operands are read. They are computed in both
+views, because one may wrap around where the other does not, and the result is in both intervals. The other operations
+are computed in the view in which they are defined, such as the unsigned one for `/` and the signed one for `s/`.
 
 ## ZoneDomain
 
@@ -292,20 +301,20 @@ r0 &= 127
 *(u8 *)(r10 - 2) = r0     ; ... and so on, for every byte of the stack
 ```
 
-Each byte is a cell with a signed and an unsigned value, so filling a frame of 512 bytes would relate 1024 variables to
-each other with a million edges. A join can do the same without any relation in its operands: if one branch stores 0 into
+Each byte is a cell of its own, so filling a frame of 512 bytes would relate 512 variables to each other with a quarter
+of a million edges. A join can do the same without any relation in its operands: if one branch stores 0 into
 all these bytes and the other stores 1, then in both of them all the bytes are equal.
 
 A state therefore holds relations of at most `ZoneDomain::MAX_RELATED_CELL_VARIABLES` (128) variables of stack cells.
 After an operation that may have added relations (an assignment, a constraint, a join or a meet), the cells beyond the
 limit lose their relations and keep their bounds. In the example, every byte is known to be between 0 and 127, but only
-64 of them are known to be equal to `r0`.
+128 of them are known to be equal to `r0`.
 
 - **Soundness.** Each relation is a constraint on the runs that a state describes. Without it the state describes the
   same runs and possibly more.
 - **What stays precise.** Registers do not count towards the limit, and relations between them, such as the one between a
   packet pointer and the end of the packet, are never left out. What a program can lose is a relation of a value that it
-  has spilled, if the stack holds 64 other numbers that have relations too.
+  has spilled, if the stack holds 128 other numbers that have relations too.
 - **Termination.** Widening the state of a loop head only removes edges from it. Leaving out more edges cannot keep the
   analysis of the loop from converging.
 
@@ -466,7 +475,7 @@ Registers pack multiple variables (illustrative subset):
 ```cpp
 struct RegPack {
     Var svalue;           // Signed value of a number
-    Var uvalue;           // Unsigned value of a number
+    Var uvalue;           // Unsigned value of the same number: not a variable of the zone
     Var ctx_offset;       // CTX offset
     Var stack_offset;     // Stack offset
     Var packet_offset;    // Packet offset

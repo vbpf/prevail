@@ -125,8 +125,8 @@ code:
   <start>: |
     r1 &= 255
 
-post: ["r1.type=number", "r1.svalue=[0, 200]", "r1.uvalue=r1.svalue",
-       "r2.type=number", "r2.svalue=[0, 100]", "r2.uvalue=r2.svalue"]
+post: ["r1.type=number", "r1.uvalue=r1.svalue", "r2.type=number", "r1.svalue=[0, 100]", "r2.svalue=r1.svalue",
+       "r2.uvalue=r1.svalue"]
 
 ---
 test-case: Bitwise 2 AND 1 == 0

@@ -30,7 +30,6 @@ code:
 # Zone domain would produce: r2.type in {map_fd, num, ctx} (spurious num)
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r2.ctx_offset=0
   - r2.map_fd=1
   - r2.type in {map_fd, ctx}
@@ -70,7 +69,6 @@ code:
 # Zone domain would show r1.type in {map_fd, num, ctx} (spurious num)
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r1.ctx_offset=4
   - r1.map_fd=1
   - r1.type in {map_fd, ctx}
@@ -111,7 +109,6 @@ code:
 # {num(3), shared(7)} — zone interval [3,7] adds ctx, packet, stack
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r2.shared_offset=0
   - r2.shared_region_size=64
   - r2.svalue=4
@@ -152,7 +149,6 @@ code:
 # map_fd, num, ctx, packet, stack, shared. Worst-case overapproximation.
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r2.map_fd=1
   - r2.shared_offset=0
   - r2.shared_region_size=64
@@ -194,7 +190,6 @@ code:
 # The subtraction should succeed: in both branches r1 and r2 share a type.
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r1.ctx_offset=4
   - r1.svalue=1
   - r1.uvalue=1
@@ -203,6 +198,7 @@ post:
   - r2.ctx_offset=0
   - r2.uvalue=[1, +oo]
   - r3.type=number
+  - r3.uvalue=[0, 18446744073709551614]
   - r8.ctx_offset=4
   - r8.type=ctx
   - r9.ctx_offset=0

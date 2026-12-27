@@ -1963,8 +1963,8 @@
                 "status": "expected_failure"
               },
               "2/16": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/17": {
@@ -1993,8 +1993,8 @@
                 "status": "expected_failure"
               },
               "2/24": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/7": {
@@ -2097,8 +2097,8 @@
                 "status": "expected_failure"
               },
               "2/16": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/17": {
@@ -2127,8 +2127,8 @@
                 "status": "expected_failure"
               },
               "2/24": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/7": {
@@ -2353,8 +2353,8 @@
                 "status": "expected_failure"
               },
               "2/16": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/17": {
@@ -2373,8 +2373,8 @@
                 "status": "expected_failure"
               },
               "2/24": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/7": {
@@ -2465,8 +2465,8 @@
                 "status": "expected_failure"
               },
               "2/16": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/17": {
@@ -2485,8 +2485,8 @@
                 "status": "expected_failure"
               },
               "2/24": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               },
               "2/7": {
@@ -2715,11 +2715,6 @@
                 }
               },
               "tc/tail": {
-                "tail_handle_ipv4_cont_from_netdev": {
-                  "kind": "VerifierTypeTracking",
-                  "reason": "register type refinement is too imprecise in this control-flow pattern",
-                  "status": "expected_failure"
-                },
                 "tail_handle_ipv6_cont_from_netdev": {
                   "kind": "VerifierTypeTracking",
                   "reason": "register type refinement is too imprecise in this control-flow pattern",
@@ -5601,22 +5596,7 @@
           },
           "test_overrides": {
             "sections": {
-              "raw_tracepoint/filler/sys_accept_x": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              },
               "raw_tracepoint/filler/sys_connect_x": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              },
-              "raw_tracepoint/filler/sys_getsockopt_x": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              },
-              "raw_tracepoint/filler/sys_nanosleep_e": {
                 "kind": "VerifierBoundsTracking",
                 "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"

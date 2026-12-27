@@ -700,7 +700,7 @@ post:
   - r0.uvalue=4
   - r6.type=number
   - r6.svalue=pc[1]
-  - r6.uvalue=pc[1]
+  - r6.uvalue=4
   - pc[1]=4
 
 messages: []
@@ -808,9 +808,9 @@ pre: [r6.type=number, r7.type=number]
 
 code:
   <start>: |
-    assume r7 > r6
+    assume r7 s> r6
     call <helper>
-    if r6 < r7 goto <ok>
+    if r6 s< r7 goto <ok>
     exit
   <ok>: |
     r0 = 0
@@ -824,12 +824,11 @@ post:
   - r0.svalue=0
   - r0.uvalue=0
   - r6.type=number
-  - r6.uvalue-r7.uvalue<=-1
+  - r6.svalue-r7.svalue<=-1
   - r7.type=number
-  - r7.uvalue=[0, +oo]
 
 messages:
-  - "2:3: Code becomes unreachable (assume r6 >= r7)"
+  - "2:3: Code becomes unreachable (assume r6 s>= r7)"
 ---
 test-case: counted loop wholly inside a bpf-to-bpf callee keeps its back-edge
 
@@ -858,7 +857,7 @@ post:
   - r0.type=number
   - pc[0/3]=4
   - r0.svalue=pc[0/3]
-  - r0.uvalue=pc[0/3]
+  - r0.uvalue=4
 ---
 test-case: out-of-bounds packet walk in an inlined callee loop is rejected
 

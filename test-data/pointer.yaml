@@ -353,6 +353,8 @@ code:
 
 post:
   - r0.type=number
+  - r0.svalue=[0, 255]
+  - r0.uvalue=r0.svalue
   - r3.type in {stack, shared}
   - r3.stack_offset=3968
   - r3.stack_frame_top=4096
@@ -389,6 +391,8 @@ code:
 
 post:
   - r0.type=number
+  - "r0.svalue=[0, 255]"
+  - "r0.uvalue=r0.svalue"
   - r10.stack_frame_top=4096
   - r10.stack_offset=4096
   - r10.type=stack
@@ -724,6 +728,8 @@ post:
   - r0.shared_offset=0
   - r0.shared_region_size=4
   - r1.type=number
+  - r1.svalue=[0, 4294967295]
+  - r1.uvalue=r1.svalue
 
 ---
 # r6 is r0 + 4 or 4, depending on what r0 is, so the null check of r0 decides what both are.
@@ -743,6 +749,8 @@ post:
   - r0.shared_offset=0
   - r0.shared_region_size=8
   - r1.type=number
+  - r1.svalue=[0, 4294967295]
+  - r1.uvalue=r1.svalue
   - r6.type=shared
   - r6.shared_offset=4
   - r6.shared_region_size=r0.shared_region_size
@@ -786,6 +794,8 @@ post:
   - r1.type=number
   - r10.type=stack
   - r10.stack_offset=4096
+  - r1.svalue=[0, 4294967295]
+  - r1.uvalue=r1.svalue
   - r6.type=shared
   - r6.shared_offset=0
   - r6.shared_region_size=r0.shared_region_size
@@ -829,8 +839,9 @@ code:
 
 post:
   - r0.type=number
+  - r0.svalue=[0, 4294967295]
+  - r0.uvalue=r0.svalue
   - r1.type=number
-  - r1.uvalue=[0, +oo]
   - r6.type=shared
   - r6.shared_offset=0
   - r6.shared_region_size=4
@@ -882,7 +893,7 @@ post:
   - r0.uvalue=0
   - r2.type=number
   - r2.svalue=0
-  - r2.uvalue=r2.svalue
+  - "r2.uvalue=0"
 
 messages:
   - "4: Possible null access (r0.type in {ctx, stack, packet, shared, socket, alloc_mem})"
@@ -989,3 +1000,5 @@ post:
   - r0.shared_offset=4
   - r0.shared_region_size=4
   - r1.type=number
+  - r1.svalue=[0, 4294967295]
+  - r1.uvalue=r1.svalue

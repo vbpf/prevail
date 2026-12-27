@@ -600,14 +600,14 @@ pre: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=[0, 1]", "r1.uvalue=r1.sv
 code:
   <start>: |
     assume r1 < 1
-post: ["r1.type=number", "r1.svalue=0", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=0", "r1.uvalue=0"]
 ---
 test-case: "assume [0, 1] w< 1 narrows to 0"
 pre: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=[0, 1]", "r1.uvalue=r1.svalue"]
 code:
   <start>: |
     assume w1 < 1
-post: ["r1.type=number", "r1.svalue=0", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=0", "r1.uvalue=0"]
 ---
 test-case: "assume [0, 1] > 1 implies bottom"
 pre: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=[0, 1]", "r1.uvalue=r1.svalue"]
@@ -634,14 +634,14 @@ pre: ["r1.type=number", "r1.svalue=[1, 2]", "r1.uvalue=[1, 2]", "r1.uvalue=r1.sv
 code:
   <start>: |
     assume r1 > 1
-post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2"]
 ---
 test-case: "assume [1, 2] w> 1 narrows to 2"
 pre: ["r1.type=number", "r1.svalue=[1, 2]", "r1.uvalue=[1, 2]", "r1.uvalue=r1.svalue"]
 code:
   <start>: |
     assume w1 > 1
-post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=2", "r1.uvalue=2"]
 ---
 test-case: "assume [1, 3] > 1 narrows to [2, 3]"
 pre: ["r1.type=number", "r1.svalue=[1, 3]", "r1.uvalue=[1, 3]", "r1.uvalue=r1.svalue"]
@@ -726,9 +726,8 @@ code:
   <start>: |
     r2 = 9223372036854775803ll
     assume r1 >= r2
-post: ["r1.type=number", "r1.svalue=9223372036854775803", "r1.uvalue=r1.svalue",
-       "r2.type=number", "r2.svalue=9223372036854775803", "r2.uvalue=9223372036854775803",
-       "r2.svalue-r1.svalue<=0", "r2.uvalue-r1.svalue<=0"]
+post: ["r1.type=number", "r1.svalue=9223372036854775803", "r2.type=number", "r2.svalue=9223372036854775803",
+       "r2.uvalue=9223372036854775803", "r2.svalue-r1.svalue<=0", "r1.uvalue=9223372036854775803"]
 ---
 test-case: "assume [0, INT32_MAX] w>= INT32_MAX narrows to INT32_MAX"
 pre: ["r1.type=number", "r1.svalue=[0, 2147483647]", "r1.uvalue=[0, 2147483647]", "r1.uvalue=r1.svalue"]
@@ -736,9 +735,8 @@ code:
   <start>: |
     r2 = 2147483647
     assume w1 >= r2
-post: ["r1.type=number", "r1.svalue=2147483647", "r1.uvalue=r1.svalue",
-       "r2.type=number", "r2.svalue=2147483647", "r2.uvalue=2147483647",
-       "r2.uvalue-r1.svalue<=0"]
+post: ["r1.type=number", "r1.svalue=2147483647", "r2.type=number", "r2.svalue=2147483647", "r2.uvalue=2147483647",
+       "r1.uvalue=2147483647", "r2.svalue-r1.svalue<=0"]
 ---
 test-case: "assume 4294967301 w>= 5 nop"
 pre: ["r1.type=number", "r1.svalue=4294967301", "r1.uvalue=4294967301"]
@@ -758,7 +756,7 @@ pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
 code:
   <start>: |
     assume w1 > 0
-post: ["r1.type=number", "r1.svalue=[-1, 1]"]
+post: ["r1.type=number", "r1.svalue=[-1, 1]", "r1.uvalue=[1, +oo]"]
 ---
 test-case: "assume [-1, 1] > 1 narrows"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
@@ -773,9 +771,8 @@ pre: ["r1.type=number", "r1.svalue=[-1, 1]",
 code:
   <start>: |
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615",
-       "r2.type=number", "r2.svalue=[1, 2]", "r2.uvalue=r2.svalue",
-       "r2.svalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615", "r2.type=number", "r2.svalue=[1, 2]",
+       "r2.uvalue=r2.svalue"]
 ---
 test-case: "assume [-1, 1] >= 2 narrows"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
@@ -790,23 +787,22 @@ pre: ["r1.type=number", "r1.svalue=[-1, 1]",
 code:
   <start>: |
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615",
-       "r2.type=number", "r2.svalue=[2, 3]", "r2.uvalue=r2.svalue",
-       "r2.svalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615", "r2.type=number", "r2.svalue=[2, 3]",
+       "r2.uvalue=r2.svalue"]
 ---
 test-case: "assume [-1, 1] < -1 narrows"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
 code:
   <start>: |
     assume r1 < -1
-post: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=[0, 1]"]
+post: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume [-1, 1] <= -2 narrows"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
 code:
   <start>: |
     assume r1 <= -2
-post: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=[0, 1]"]
+post: ["r1.type=number", "r1.svalue=[0, 1]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume [-1, 2] > 1 narrows uvalue"
 pre: ["r1.type=number", "r1.svalue=[-1, 2]"]
@@ -827,7 +823,7 @@ pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
 code:
   <start>: |
     assume w1 > 1
-post: ["r1.type=number", "r1.svalue=[-1, 1]"]
+post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615"]
 ---
 test-case: "assume TOP > 1 narrows uvalue"
 pre: ["r1.type=number"]
@@ -878,9 +874,8 @@ code:
     r1 = -1
     r2 = 9223372036854775807ll
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615",
-       "r2.type=number", "r2.svalue=9223372036854775807", "r2.uvalue=9223372036854775807",
-       "r2.uvalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=-1", "r1.uvalue=18446744073709551615", "r2.type=number",
+       "r2.svalue=9223372036854775807", "r2.uvalue=9223372036854775807"]
 ---
 test-case: "assume -1 w> INT32_MAX nop"
 pre: []
@@ -896,9 +891,9 @@ code:
   <start>: |
     r2 = 9223372036854775807ll
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223372036854775809, 18446744073709551615]",
-       "r2.type=number", "r2.svalue=9223372036854775807", "r2.uvalue=9223372036854775807",
-       "r2.uvalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]",
+       "r1.uvalue=[9223372036854775809, 18446744073709551615]", "r2.type=number", "r2.svalue=9223372036854775807",
+       "r2.uvalue=9223372036854775807"]
 ---
 test-case: "assume [INT32_MIN, -1] w> INT32_MAX nop"
 pre: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]"]
@@ -913,9 +908,9 @@ pre: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223
 code:
   <start>: |
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223372036854775809, 18446744073709551615]",
-       "r2.type=number", "r2.svalue=[0, 9223372036854775807]", "r2.uvalue=[0, 9223372036854775807]",
-       "r2.uvalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]",
+       "r1.uvalue=[9223372036854775809, 18446744073709551615]", "r2.type=number",
+       "r2.svalue=[0, 9223372036854775807]", "r2.uvalue=r2.svalue"]
 ---
 test-case: "assume [INT32_MIN, -1] w> [0, INT32_MAX] nop"
 pre: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
@@ -924,7 +919,7 @@ code:
   <start>: |
     assume w1 > r2
 post: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
-       "r2.type=number", "r2.svalue=[0, 2147483647]", "r2.uvalue=[0, 2147483647]"]
+       "r2.type=number", "r2.svalue=[0, 2147483647]", "r2.uvalue=r2.svalue"]
 ---
 test-case: "assume [0, INT_MAX] <= [0, INT_MAX] implies relation"
 pre: ["r1.type=number", "r1.svalue=[0, 9223372036854775807]", "r1.uvalue=[0, 9223372036854775807]", "r1.uvalue=r1.svalue",
@@ -972,9 +967,10 @@ pre: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223
 code:
   <start>: |
     assume r1 >= r2
-post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223372036854775809, 18446744073709551615]",
-       "r2.type=number", "r2.svalue=[-9223372036854775807, -1]", "r2.uvalue=[9223372036854775809, 18446744073709551615]",
-       "r2.svalue-r1.svalue<=0", "r2.uvalue-r1.uvalue<=0"]
+post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]",
+       "r1.uvalue=[9223372036854775809, 18446744073709551615]", "r2.type=number",
+       "r2.svalue=[-9223372036854775807, -1]", "r2.uvalue=[9223372036854775809, 18446744073709551615]",
+       "r2.svalue-r1.svalue<=0"]
 ---
 test-case: "assume [INT32_MIN, -1] w>= [INT32_MIN, -1] implies relation"
 pre: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
@@ -984,7 +980,7 @@ code:
     assume w1 >= r2
 post: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
        "r2.type=number", "r2.svalue=[-2147483648, -1]", "r2.uvalue=[18446744071562067968, 18446744073709551615]",
-       "r2.svalue-r1.svalue<=0", "r2.uvalue-r1.uvalue<=0"]
+       "r2.svalue-r1.svalue<=0"]
 ---
 test-case: "assume [0, INT_MAX] < [0, INT_MAX] implies narrowing and relation"
 pre: ["r1.type=number", "r1.svalue=[0, 9223372036854775807]", "r1.uvalue=[0, 9223372036854775807]", "r1.uvalue=r1.svalue",
@@ -1012,9 +1008,10 @@ pre: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223
 code:
   <start>: |
     assume r1 < r2
-post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -2]", "r1.uvalue=[9223372036854775809, 18446744073709551614]",
-       "r2.type=number", "r2.svalue=[-9223372036854775806, -1]", "r2.uvalue=[9223372036854775810, 18446744073709551615]",
-       "r1.svalue-r2.svalue<=-1", "r1.uvalue-r2.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=[-9223372036854775807, -2]",
+       "r1.uvalue=[9223372036854775809, 18446744073709551614]", "r2.type=number",
+       "r2.svalue=[-9223372036854775806, -1]", "r2.uvalue=[9223372036854775810, 18446744073709551615]",
+       "r1.svalue-r2.svalue<=-1"]
 ---
 test-case: "assume [INT32_MIN, -1] w< [INT_MIN32, -1] implies narrowing and relation"
 pre: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
@@ -1024,7 +1021,7 @@ code:
     assume w1 < r2
 post: ["r1.type=number", "r1.svalue=[-2147483648, -2]", "r1.uvalue=[18446744071562067968, 18446744073709551614]",
        "r2.type=number", "r2.svalue=[-2147483647, -1]", "r2.uvalue=[18446744071562067969, 18446744073709551615]",
-       "r1.svalue-r2.svalue<=-1", "r1.uvalue-r2.uvalue<=-1"]
+       "r1.svalue-r2.svalue<=-1"]
 ---
 test-case: "assume [0, INT_MAX] > [0, INT_MAX] implies narrowing and relation"
 pre: ["r1.type=number", "r1.svalue=[0, 9223372036854775807]", "r1.uvalue=[0, 9223372036854775807]", "r1.uvalue=r1.svalue",
@@ -1052,9 +1049,10 @@ pre: ["r1.type=number", "r1.svalue=[-9223372036854775807, -1]", "r1.uvalue=[9223
 code:
   <start>: |
     assume r1 > r2
-post: ["r1.type=number", "r1.svalue=[-9223372036854775806, -1]", "r1.uvalue=[9223372036854775810, 18446744073709551615]",
-       "r2.type=number", "r2.svalue=[-9223372036854775807, -2]", "r2.uvalue=[9223372036854775809, 18446744073709551614]",
-       "r2.svalue-r1.svalue<=-1", "r2.uvalue-r1.uvalue<=-1"]
+post: ["r1.type=number", "r1.svalue=[-9223372036854775806, -1]",
+       "r1.uvalue=[9223372036854775810, 18446744073709551615]", "r2.type=number",
+       "r2.svalue=[-9223372036854775807, -2]", "r2.uvalue=[9223372036854775809, 18446744073709551614]",
+       "r2.svalue-r1.svalue<=-1"]
 ---
 test-case: "assume [INT32_MIN, -1] w> [INT32_MIN, -1] implies narrowing and relation"
 pre: ["r1.type=number", "r1.svalue=[-2147483648, -1]", "r1.uvalue=[18446744071562067968, 18446744073709551615]",
@@ -1064,7 +1062,7 @@ code:
     assume w1 > r2
 post: ["r1.type=number", "r1.svalue=[-2147483647, -1]", "r1.uvalue=[18446744071562067969, 18446744073709551615]",
        "r2.type=number", "r2.svalue=[-2147483648, -2]", "r2.uvalue=[18446744071562067968, 18446744073709551614]",
-       "r2.svalue-r1.svalue<=-1", "r2.uvalue-r1.uvalue<=-1"]
+       "r2.svalue-r1.svalue<=-1"]
 ---
 test-case: "assume [-1, 1] <= [-1, 1] nop"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]",
@@ -1072,8 +1070,7 @@ pre: ["r1.type=number", "r1.svalue=[-1, 1]",
 code:
   <start>: |
     assume r1 <= r2
-post: ["r1.type=number", "r1.svalue=[-1, 1]", "r1.uvalue-r2.uvalue<=0",
-       "r2.type=number", "r2.svalue=[-1, 1]"]
+post: ["r1.type=number", "r1.svalue=[-1, 1]", "r2.type=number", "r2.svalue=[-1, 1]"]
 ---
 test-case: "assume [-1, 1] w<= [-1, 1] nop"
 pre: ["r1.type=number", "r1.svalue=[-1, 1]",
@@ -1133,7 +1130,7 @@ test-case: "assume [UINT32_MAX+1, UINT32_MAX+5] w< 2"
 pre: ["r1.type=number", "r1.uvalue=[4294967296, 4294967300]"]
 code:
   <start>: assume w1 < 2
-post: ["r1.type=number", "r1.uvalue=[4294967296, 4294967300]"]  # could be narrowed in future
+post: ["r1.type=number", "r1.svalue=[4294967296, 4294967300]", "r1.uvalue=r1.svalue"]  # could be narrowed in future
 ---
 test-case: "assume [1, 4] w< INT32_MAX+5"
 pre: ["r1.type=number", "r1.uvalue=[1, 4]",
@@ -1142,8 +1139,9 @@ code:
   <start>: assume w1 < r2
 post:
   - r1.type=number
-  - r1.uvalue=[1, 4]
-  - r1.uvalue-r2.svalue<=-1
+  - r1.svalue-r2.svalue<=-1
+  - r1.svalue=[1, 4]
+  - r1.uvalue=r1.svalue
   - r2.type=number
   - r2.svalue=[2, 2147483652]
   - r2.uvalue=r2.svalue
@@ -1158,7 +1156,7 @@ test-case: signed 64-bit positive LT
 pre: ["r1.type=number", "r1.svalue=[1, 3]", "r1.uvalue=[1, 3]", "r1.uvalue=r1.svalue"]
 code:
   <start>: assume r1 s< 2
-post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1"]
 ---
 test-case: signed 64-bit LT
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
@@ -1182,7 +1180,7 @@ test-case: signed 32-bit positive LT
 pre: ["r1.type=number", "r1.svalue=[1, 3]", "r1.uvalue=[1, 3]", "r1.uvalue=r1.svalue"]
 code:
   <start>: assume w1 s< 2
-post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=r1.svalue"]
+post: ["r1.type=number", "r1.svalue=1", "r1.uvalue=1"]
 ---
 test-case: signed 32-bit LT
 pre: ["r1.type=number", "r1.svalue=[-1, 1]"]
@@ -1214,8 +1212,8 @@ code:
   <start>: assume r1 s> 0
 post:
   - r1.type=number
-  - r1.svalue=[1, 9223372036854775807]
   - r1.uvalue=r1.svalue
+  - r1.svalue=[1, +oo]
 ---
 test-case: "assume [-2, 2] s> -2"
 pre: ["r1.type=number", "r1.svalue=[-2, 2]"]
@@ -1266,22 +1264,218 @@ test-case: "assume 32-bit s< with left straddling INT32_MAX keeps the branch liv
 pre: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=[2147483646, 2147483650]"]
 code:
   <start>: assume w1 s< -1
-post: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=[2147483646, 2147483650]"]
+post: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume 32-bit s> with left straddling INT32_MAX keeps the branch live"
 pre: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=[2147483646, 2147483650]"]
 code:
   <start>: assume w1 s> 0
-post: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=[2147483646, 2147483650]"]
+post: ["r1.type=number", "r1.svalue=[2147483646, 2147483650]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume 32-bit unsigned > with left straddling 2^32 keeps the branch live"
 pre: ["r1.type=number", "r1.uvalue=[4294967293, 4294967298]"]
 code:
   <start>: assume w1 > -3
-post: ["r1.type=number", "r1.uvalue=[4294967293, 4294967298]"]
+post: ["r1.type=number", "r1.svalue=[4294967293, 4294967298]", "r1.uvalue=r1.svalue"]
 ---
 test-case: "assume 32-bit s> with left straddling 2^32 keeps the branch live"
 pre: ["r1.type=number", "r1.uvalue=[4294967293, 4294967298]"]
 code:
   <start>: assume w1 s> 0
-post: ["r1.type=number", "r1.uvalue=[4294967293, 4294967298]"]
+post: ["r1.type=number", "r1.svalue=[4294967293, 4294967298]", "r1.uvalue=r1.svalue"]
+---
+# The result of an operation narrower than a register is zero-extended, so it is in the range of that width whatever
+# the operands were.
+test-case: 32-bit addition of unknown numbers is a 32-bit number
+
+pre: ["r1.type=number", "r2.type=number"]
+
+code:
+  <start>: |
+    w1 += w2
+
+post:
+  - "r1.svalue=[0, 4294967295]"
+  - "r1.type=number"
+  - "r1.uvalue=r1.svalue"
+  - "r2.type=number"
+---
+test-case: 32-bit left shift of an unknown number is a 32-bit number
+
+pre: ["r1.type=number"]
+
+code:
+  <start>: |
+    w1 <<= 3
+
+post:
+  - "r1.svalue=[0, 4294967288]"
+  - "r1.type=number"
+  - "r1.uvalue=r1.svalue"
+---
+test-case: 32-bit arithmetic shift by an unknown count is a 32-bit number
+
+pre: ["r1.type=number", "r2.type=number"]
+
+code:
+  <start>: |
+    w1 s>>= w2
+
+post:
+  - "r1.svalue=[0, 4294967295]"
+  - "r1.type=number"
+  - "r1.uvalue=r1.svalue"
+  - "r2.type=number"
+---
+# A 64-bit result has no such range.
+test-case: 64-bit arithmetic shift by an unknown count is any number
+
+pre: ["r1.type=number", "r2.type=number"]
+
+code:
+  <start>: |
+    r1 s>>= r2
+
+post:
+  - "r1.type=number"
+  - "r2.type=number"
+---
+test-case: sign extension to 32 bits is zero-extended to the register
+
+pre: ["r1.type=number"]
+
+code:
+  <start>: |
+    w1 s8= w1
+
+post:
+  - "r1.svalue=[0, 4294967295]"
+  - "r1.type=number"
+  - "r1.uvalue=r1.svalue"
+---
+test-case: sign extension to 64 bits may be negative
+
+pre: ["r1.type=number"]
+
+code:
+  <start>: |
+    r1 s8= r1
+
+post:
+  - "r1.svalue=[-128, 127]"
+  - "r1.type=number"
+---
+# The bytes were copied from an unknown number, of which the cell keeps the low 32 bits.
+test-case: number of four bytes on the stack is a 32-bit number
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=number"]
+
+code:
+  <start>: |
+    *(u32 *)(r10 - 8) = r1
+    r2 = *(u32 *)(r10 - 8)
+
+post:
+  - "r1.type=number"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r2.svalue=[0, 4294967295]"
+  - "r2.type=number"
+  - "r2.uvalue=r2.svalue"
+  - "s[504...507].svalue=r2.svalue"
+  - "s[504...507].type=number"
+  - "s[504...507].uvalue=r2.svalue"
+---
+test-case: load of four bytes of a stored number is a 32-bit number
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=number"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = r1
+    r2 = *(u32 *)(r10 - 8)
+
+post:
+  - "r1.type=number"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r2.svalue=[0, 4294967295]"
+  - "r2.type=number"
+  - "r2.uvalue=r2.svalue"
+  - "s[504...507].svalue=r2.svalue"
+  - "s[504...507].uvalue=r2.svalue"
+  - "s[504...511].svalue=r1.svalue"
+  - "s[504...511].type=number"
+  - "s[504...511].uvalue=r1.uvalue"
+---
+test-case: sign-extending load of four bytes of a stored number may be negative
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=number"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = r1
+    r2 = *(s32 *)(r10 - 8)
+
+post:
+  - "r1.type=number"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r2.svalue=[-2147483648, 2147483647]"
+  - "r2.type=number"
+  - "s[504...507].svalue=[0, 4294967295]"
+  - "s[504...507].uvalue=s[504...507].svalue"
+  - "s[504...511].svalue=r1.svalue"
+  - "s[504...511].type=number"
+  - "s[504...511].uvalue=r1.uvalue"
+---
+# Only one branch loads the bytes, so only it names the cell. The other branch says nothing of the cell's value.
+test-case: load of bytes that one branch loaded before is a 32-bit number
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512", "r1.type=number", "s[504...511].type=number"]
+
+code:
+  <start>: |
+    if r1 == 0 goto <end>
+    r2 = *(u32 *)(r10 - 8)
+  <end>: |
+    r3 = *(u32 *)(r10 - 8)
+
+post:
+  - "r1.type=number"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r3.svalue=[0, 4294967295]"
+  - "r3.type=number"
+  - "r3.uvalue=r3.svalue"
+  - "s[504...507].svalue=r3.svalue"
+  - "s[504...507].uvalue=r3.svalue"
+  - "s[504...511].type=number"
+---
+# A program checks the upper bound of a size that it loaded: the lower bound is 0, since the number is not negative.
+test-case: size loaded as four bytes needs only an upper bound
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "r1.type=stack", "r1.stack_offset=448", "r1.stack_frame_top=512",
+      "r3.type=number", "s[504...511].type=number"]
+
+code:
+  <start>: |
+    r2 = *(u32 *)(r10 - 8)
+    if r2 <= 56 goto <read>
+    r2 = 56
+  <read>: |
+    call 4 ; bpf_probe_read
+
+post:
+  - "r0.type=number"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "s[504...507].svalue=[0, 4294967295]"
+  - "s[504...507].uvalue=s[504...507].svalue"
+  - "s[504...511].type=number"
