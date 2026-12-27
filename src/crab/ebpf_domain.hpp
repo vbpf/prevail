@@ -32,6 +32,13 @@ void ebpf_domain_transform(EbpfDomain& inv, const Instruction& ins, const Analys
 std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
                                                    const Label& where, const AnalysisContext& context);
 
+/// The same check. If the assertion holds, and it is about an access to the context, `required_context_size` is raised
+/// to where the access may end (see AnalysisSummary::required_context_size).
+[[nodiscard]]
+std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
+                                                   const Label& where, const AnalysisContext& context,
+                                                   int& required_context_size);
+
 /// Assumes, one at a time, the constraints that keep `dom` from satisfying `assertion`. Returns whether the
 /// assertion holds afterwards, in a state that is not bottom. This state is within the one before, so whatever
 /// was checked of that one holds too. If the result is false, `dom` is of no use.

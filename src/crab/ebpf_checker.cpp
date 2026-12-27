@@ -106,8 +106,9 @@ bool write_may_touch_readonly_field(const TypeToNumDomain& state, const LinearEx
 
 class EbpfChecker final {
   public:
-    explicit EbpfChecker(const EbpfDomain& dom, Assertion assertion, const AnalysisContext& context)
-        : assertion{std::move(assertion)}, dom(dom), context(context) {}
+    explicit EbpfChecker(const EbpfDomain& dom, Assertion assertion, const AnalysisContext& context,
+                         int& required_context_size)
+        : assertion{std::move(assertion)}, dom(dom), context(context), required_context_size(required_context_size) {}
 
     void visit() { std::visit(*this, assertion); }
 
@@ -182,6 +183,9 @@ class EbpfChecker final {
 
     const EbpfDomain& dom;
     const AnalysisContext& context;
+
+    /// Raised to the end of each access to the context that is admitted.
+    int& required_context_size;
 };
 
 /// The base register of an instruction that accesses memory through one, if it is such an instruction.
@@ -218,11 +222,18 @@ std::optional<VerificationError> ebpf_domain_check_instruction(const TypeSet bas
 
 std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
                                                    const Label& where, const AnalysisContext& context) {
+    int unused{};
+    return ebpf_domain_check(dom, assertion, where, context, unused);
+}
+
+std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const Assertion& assertion,
+                                                   const Label& where, const AnalysisContext& context,
+                                                   int& required_context_size) {
     if (dom.is_bottom()) {
         return {};
     }
     try {
-        EbpfChecker{dom, assertion, context}.visit();
+        EbpfChecker{dom, assertion, context, required_context_size}.visit();
     } catch (const VerificationFailureSignal& signal) {
         VerificationError error(signal.what());
         error.where = where;
@@ -234,9 +245,10 @@ std::optional<VerificationError> ebpf_domain_check(const EbpfDomain& dom, const 
 bool ebpf_domain_assume(EbpfDomain& dom, const Assertion& assertion, const AnalysisContext& context) {
     // Each round makes the state entail one more of the constraints that the assertion requires. No round loses one
     // that the state has entailed before, and an assertion requires finitely many, so this ends.
+    int unused{};
     while (!dom.is_bottom()) {
         try {
-            EbpfChecker{dom, assertion, context}.visit();
+            EbpfChecker{dom, assertion, context, unused}.visit();
             return true;
         } catch (const VerificationFailureSignal& signal) {
             if (!signal.missing) {
@@ -389,7 +401,7 @@ void EbpfChecker::operator()(const FuncConstraint& s) const {
             }
             for (const Assertion& sub_assertion : get_assertions(call, context.program_info(), context.runtime(), {})) {
                 // TODO: create explicit sub assertions elsewhere
-                EbpfChecker{dom, sub_assertion, context}.visit();
+                EbpfChecker{dom, sub_assertion, context, required_context_size}.visit();
             }
             return;
         }
@@ -620,9 +632,15 @@ void EbpfChecker::require_ctx_access(const ValidAccess& s, const RegionExtent& r
     }
     // T_CTX: no null test. The context may be null (see may_be_address_zero() in
     // ebpf_transformer.cpp), but the access is still sound under the runtime contract:
-    // a program is started without a context only if it accesses none of it (Linux
+    // a program is started only on a context of at least required_context_size bytes (Linux
     // refuses the run unless ctx_size_in >= max_ctx_offset), so an access here
     // never executes with a null base.
+    //
+    // This is the only place that admits an access to the context, so none is missed. That the
+    // access ends within the region was checked above, whether or not the bounds of `ub` show it.
+    const auto end = dom.state.eval_interval(ub).ub().number();
+    const bool is_known = end && *end >= 0 && *end <= desc->size;
+    required_context_size = std::max(required_context_size, is_known ? end->narrow<int>() : desc->size);
 }
 
 void EbpfChecker::operator()(const ValidAccess& s) const {

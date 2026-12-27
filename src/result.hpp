@@ -149,6 +149,18 @@ struct AnalysisSummary {
     /// Upper bound on the loop iterations of a whole run, all loops taken together.
     int max_loop_count{};
     int max_call_depth{};
+    /// How many bytes the context must have: the program accesses none at or after this offset, in any run. If the
+    /// program has failed, this is 0 and says nothing.
+    ///
+    /// The checks hold an access to `EbpfProgramType::ctx_descriptor->size`. For some program types that is the most
+    /// that any attach point has, and the one at hand may have less: a program on `fentry/f` has as many words as `f`
+    /// has arguments. The analysis does not know `f`. So whoever attaches or runs the program compares this number with
+    /// the size of the context that the program will get, as Linux does with `max_ctx_offset`. In particular, a program
+    /// may be started without a context (`r1` is 0) only if the number is 0.
+    ///
+    /// It counts the accesses of the program and not those of the runtime, such as a helper that is given the context.
+    /// The target of a tail call runs on the same context, and has a number of its own.
+    int required_context_size{};
     Interval exit_value = Interval::top();
     /// The largest number of states that the analysis held at a time, not counting those of unreachable points.
     size_t peak_states_held{};

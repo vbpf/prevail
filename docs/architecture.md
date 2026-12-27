@@ -132,12 +132,43 @@ Verifies safety properties by checking domain entailment:
 │  │   failed: bool                                          │    │
 │  │   first_error: VerificationError                        │    │
 │  │   max_loop_count: int                                   │    │
+│  │   required_context_size: int                            │    │
 │  │   exit_value: Interval                                  │    │
 │  ├─────────────────────────────────────────────────────────┤    │
 │  │ invariants: Map<Label, {pre, error, post}>              │    │
 │  └─────────────────────────────────────────────────────────┘    │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+### How much context a program needs
+
+A context access is checked against the size of the context that the program type has. For some program types this size
+depends on what the program is attached to, which the analysis does not know. A program on `fentry/f` gets one 8-byte
+word for each argument of `f`, and the program type only says that there are at most twelve. So both of these programs
+are accepted:
+
+```asm
+r0 = *(u64 *)(r1 + 0)       ; the first argument
+r0 = *(u64 *)(r1 + 88)      ; the twelfth argument
+```
+
+The second one reads past the end of its context if `f` has fewer than twelve arguments. The result says which of the
+two it is: `required_context_size` is 8 for the first and 96 for the second. No run of the program accesses a byte of the
+context at or after this offset. Whoever attaches the program, or runs it on a context of their own, has to compare the
+number with the size of the context that it will get. `bin/prevail` prints it when a program passes:
+
+```text
+PASS: fentry/f/prog (needs 96 bytes of context)
+```
+
+Linux does the same with the number that it calls `max_ctx_offset`. It also refuses to run a program without a context
+unless the number is 0, and PREVAIL relies on that: a context access is accepted even where `r1` is known to be 0.
+
+- The number covers the accesses that the program itself makes, with all its subprograms and callbacks. What the runtime
+  reads is not in it, for example when a helper is given the context.
+- A tail call leads to another program that runs on the same context. That program has a number of its own.
+- Where the runtime rewrites context accesses, as Linux does for a `struct __sk_buff`, the offsets are those that the
+  program uses, and not those in the object of the kernel.
 
 ### Which states are kept
 

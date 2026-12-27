@@ -516,8 +516,8 @@ std::string conclusions(const AnalysisSummary& summary) {
     if (summary.first_error) {
         os << ", " << to_string(*summary.first_error);
     }
-    os << ", loop count " << summary.max_loop_count << ", call depth " << summary.max_call_depth << ", exit value "
-       << summary.exit_value;
+    os << ", loop count " << summary.max_loop_count << ", call depth " << summary.max_call_depth << ", context size "
+       << summary.required_context_size << ", exit value " << summary.exit_value;
     return os.str();
 }
 

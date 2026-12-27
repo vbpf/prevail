@@ -251,15 +251,20 @@ namespace {
 
 // A program that first runs `guard`, which tests the context pointer against null and jumps to
 // <out> (the final `r0 = 0`) when it is non-null, so `behind` runs only on the null edge.
-bool accepts_behind_null_context(const std::string& section, const std::vector<std::string>& guard,
-                                 const std::string& behind) {
+AnalysisSummary summarize_behind_null_context(const std::string& section, const std::vector<std::string>& guard,
+                                              const std::string& behind) {
     std::vector<std::string> lines = guard;
     lines.emplace_back("r2 = 0x41414141");
     lines.emplace_back(behind);
     const std::map<std::string, Label> labels{{"<out>", Label{static_cast<int>(lines.size())}}};
     lines.emplace_back("r0 = 0");
     lines.emplace_back("exit");
-    return !analyze(context_program(g_ebpf_platform_linux, lines, section, labels)).failed;
+    return summarize(context_program(g_ebpf_platform_linux, lines, section, labels));
+}
+
+bool accepts_behind_null_context(const std::string& section, const std::vector<std::string>& guard,
+                                 const std::string& behind) {
+    return !summarize_behind_null_context(section, guard, behind).failed;
 }
 
 } // namespace
@@ -293,7 +298,90 @@ TEST_CASE("Context accesses behind a null test rely on the runtime contract", "[
     // reliance, so that changing it is a deliberate decision.
     for (const std::string section : {"syscall/", "raw_tp/"}) {
         CAPTURE(section);
-        CHECK(accepts_behind_null_context(section, {"if r1 != 0 goto <out>"}, "r3 = *(u64 *)(r1 + 0)"));
+        const std::vector<std::string> guard{"if r1 != 0 goto <out>"};
+        const AnalysisSummary access = summarize_behind_null_context(section, guard, "r3 = *(u64 *)(r1 + 0)");
+        CHECK_FALSE(access.failed);
+        // The result tells the runtime which programs these are.
+        CHECK(access.required_context_size == 8);
+        const AnalysisSummary no_access = summarize_behind_null_context(section, guard, "*(u64 *)(r10 - 16) = r2");
+        CHECK_FALSE(no_access.failed);
+        CHECK(no_access.required_context_size == 0);
+    }
+}
+
+namespace {
+
+// The size of the context that a program needs, which consists of `lines` and then returns 0.
+int required_context_size(const std::string& section, std::vector<std::string> lines,
+                          const ebpf_platform_t& platform = g_ebpf_platform_linux) {
+    lines.emplace_back("r0 = 0");
+    lines.emplace_back("exit");
+    const AnalysisSummary summary = summarize(context_program(platform, lines, section));
+    REQUIRE_FALSE(summary.failed);
+    return summary.required_context_size;
+}
+
+} // namespace
+
+TEST_CASE("The analysis reports how much context a program needs", "[context][platform]") {
+    SECTION("the end of the access, not its start") {
+        CHECK(required_context_size("fentry/f", {"r2 = *(u64 *)(r1 + 8)"}) == 16);
+        CHECK(required_context_size("fentry/f", {"r2 = *(u32 *)(r1 + 8)"}) == 12);
+        CHECK(required_context_size("classifier", {"*(u32 *)(r1 + 8) = 0"}) == 12);
+    }
+    SECTION("the last one of several") {
+        CHECK(required_context_size("fentry/f", {"r2 = *(u64 *)(r1 + 24)", "r2 = *(u64 *)(r1 + 0)"}) == 32);
+        CHECK(required_context_size("fentry/f", {"r2 = *(u64 *)(r1 + 0)", "r2 = *(u64 *)(r1 + 24)"}) == 32);
+    }
+    SECTION("up to the most that the checks admit") {
+        // The number is what tells apart a program that is safe on every function from one that is safe on few.
+        CHECK(required_context_size("fentry/f", {"r2 = *(u64 *)(r1 + 88)"}) == 96);
+        CHECK(required_context_size("tracepoint/sched/sched_switch", {"r2 = *(u64 *)(r1 + 2040)"}) == 2048);
+    }
+    SECTION("on any path") {
+        CHECK(required_context_size("fentry/f", {"r2 = *(u64 *)(r1 + 0)", "if r2 == 0 goto <skip>",
+                                                 "r2 = *(u64 *)(r1 + 40)", "<skip>:", "r3 = *(u64 *)(r1 + 8)"}) == 48);
+    }
+    SECTION("but not on a path that no run takes") {
+        CHECK(required_context_size("fentry/f", {"r2 = 0", "if r2 == 0 goto <skip>", "r2 = *(u64 *)(r1 + 40)",
+                                                 "<skip>:", "r3 = *(u64 *)(r1 + 8)"}) == 16);
+    }
+    SECTION("through a copy that was moved") {
+        CHECK(required_context_size("xdp", {"r2 = r1", "r2 += 8", "r2 -= 8", "r3 = *(u32 *)(r2 + 8)"}) == 12);
+    }
+    SECTION("in a subprogram") {
+        const AnalysisSummary summary =
+            summarize(context_program(g_ebpf_platform_linux, load_in_subprogram(true, true)));
+        CHECK_FALSE(summary.failed);
+        CHECK(summary.required_context_size == 16);
+    }
+    SECTION("nothing, if the program only compares the pointer or passes it on") {
+        CHECK(required_context_size("fentry/f", {}) == 0);
+        CHECK(required_context_size("fentry/f", {"if r1 == 0 goto <out>", "r2 = 1", "<out>:"}) == 0);
+        CHECK(required_context_size("fentry/f", {"call 173"}) == 0); // bpf_get_func_ip(ctx)
+    }
+}
+
+TEST_CASE("The context that a program needs covers every offset of an access", "[context][platform]") {
+    // A runtime with a flat context and no layout admits an access whose offset is not a constant.
+    auto flat = g_ebpf_platform_linux;
+    flat.runs_ctx_access_as_written = true;
+    flat.get_program_type = [](const std::string& section, const std::string& path) {
+        EbpfProgramType type = g_ebpf_platform_linux.get_program_type(section, path);
+        type.ctx_layout = nullptr;
+        return type;
+    };
+    SECTION("unknown offset") {
+        CHECK(required_context_size("fentry/f", {"r6 = r1", "call 7", "r0 &= 15", "r6 += r0", "r2 = *(u8 *)(r6 + 4)"},
+                                    flat) == 20);
+    }
+    SECTION("in a loop") {
+        // The analysis tries wider ranges of r6 before it finds that r6 is at most 9. The first test keeps the access
+        // within the context even then. Only what the analysis finds in the end is reported.
+        CHECK(required_context_size("fentry/f",
+                                    {"r6 = 0", "<loop>:", "if r6 > 50 goto <out>", "r2 = r1", "r2 += r6",
+                                     "r3 = *(u8 *)(r2 + 0)", "r6 += 1", "if r6 < 10 goto <loop>", "<out>:"},
+                                    flat) == 10);
     }
 }
 

@@ -81,6 +81,8 @@ class InterleavedFwdFixpointIterator final {
         /// incremented here exceeds its bound, if it does.
         TypeSet memory_base_types;
         std::optional<VerificationError> loop_bound_error;
+        /// Where the accesses to the context end that are admitted in the last pre-state.
+        int required_context_size{};
         /// Of the last post-state: the upper bound of the sum of all loop counters.
         ExtendedNumber loop_count{0};
     };
@@ -170,9 +172,10 @@ class InterleavedFwdFixpointIterator final {
 
         // Only the last evaluation counts: the states of the earlier ones are not in the result.
         node.error.reset();
+        node.required_context_size = 0;
         if (!std::holds_alternative<IncrementLoopCounter>(ins)) {
             for (const auto& assertion : _prog.assertions_at(label)) {
-                if (auto error = ebpf_domain_check(pre, assertion, label, context)) {
+                if (auto error = ebpf_domain_check(pre, assertion, label, context, node.required_context_size)) {
                     if (!node.error) {
                         node.error = std::move(error);
                     }
@@ -284,6 +287,17 @@ class InterleavedFwdFixpointIterator final {
             return m->cast_to<int32_t>();
         }
         return std::numeric_limits<int>::max();
+    }
+
+    /// If no instruction has failed, the last pre-states contain all states of the program, so this is a bound for all
+    /// its runs.
+    [[nodiscard]]
+    int required_context_size() const {
+        int result = 0;
+        for (const Node& node : _nodes | std::views::values) {
+            result = std::max(result, node.required_context_size);
+        }
+        return result;
     }
 
     [[nodiscard]]
@@ -515,6 +529,9 @@ AnalysisSummary InterleavedFwdFixpointIterator::run() {
         }
     }
     summary.failed = failed();
+    if (!summary.failed) {
+        summary.required_context_size = required_context_size();
+    }
     summary.first_error = first_error();
     summary.max_call_depth = max_call_depth();
     // Nothing follows the exit, so the state after it is never released.
