@@ -186,7 +186,7 @@ TEST_CASE("failure slice for badmapptr.o", "[failure_slice][integration]") {
     REQUIRE(slices[0].relevance.size() == 2); // Labels 2 and 4
     REQUIRE(slices[0].relevance.contains(slices[0].failing_label));
 
-    // The failure is about r1 type (map_fd is not in {number, ctx, stack, packet, shared})
+    // The failure is about r1 type (map_fd is not in {number, ctx, stack, packet, shared, alloc_mem})
     auto& failing_relevance = slices[0].relevance.at(slices[0].failing_label);
     REQUIRE(failing_relevance.registers.size() == 1);
     REQUIRE(failing_relevance.registers.contains(Reg{1}));

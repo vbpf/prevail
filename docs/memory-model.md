@@ -165,7 +165,7 @@ r1 = *(u32 *)(r0 + 0)
 
 | Operation | Result |
 |-----------|--------|
-| context, stack, packet or shared pointer ± number | a pointer into the same region, with the offset changed by the number |
+| context, stack, packet, shared or allocated memory pointer ± number | a pointer into the same region, with the offset changed by the number |
 | number + pointer | the same |
 | pointer - pointer, into the same one of context, stack and packet | a number |
 | anything else | refused |

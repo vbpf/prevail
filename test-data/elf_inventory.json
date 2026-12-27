@@ -106,8 +106,8 @@
                 "status": "expected_failure"
               },
               "kretprobe/vfs_unlink": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
+                "kind": "VerifierBoundsTracking",
+                "reason": "interval/bounds refinement loses precision for this memory-access proof",
                 "status": "expected_failure"
               }
             }
@@ -125,15 +125,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "kprobe/oom_kill_process": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "tcpconnect.bpf.o": {
@@ -4885,15 +4876,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "kprobe/sys_execve": {
-                "kind": "VerifierTypeTracking",
-                "reason": "register type refinement is too imprecise in this control-flow pattern",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "tcprtt_bpf_bpfel.o": {
@@ -6305,13 +6287,8 @@
           "test_overrides": {
             "sections": {
               "tp/sched/sched_process_exec": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              },
-              "tp/sched/sched_process_exit": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
+                "kind": "VerifierTypeTracking",
+                "reason": "register type refinement is too imprecise in this control-flow pattern",
                 "status": "expected_failure"
               }
             }
@@ -6502,15 +6479,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "perf_event": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "sockfilter.bpf.o": {
@@ -6525,15 +6493,6 @@
                 "reject_load": false
               }
             ]
-          },
-          "test_overrides": {
-            "sections": {
-              "socket": {
-                "kind": "VerifierBoundsTracking",
-                "reason": "interval/bounds refinement loses precision for this memory-access proof",
-                "status": "expected_failure"
-              }
-            }
           }
         },
         "task_iter.bpf.o": {

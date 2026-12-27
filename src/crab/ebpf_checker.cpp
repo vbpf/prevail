@@ -126,7 +126,7 @@ class EbpfChecker final {
     void operator()(const ValidArgZero&) const;
     void operator()(const ValidReturnValue&) const;
     void operator()(const ValidStore&) const;
-    void operator()(const ZeroCtxOffset&) const;
+    void operator()(const ZeroOffset&) const;
 
   private:
     /// `cst` must hold wherever its variables have a meaning.
@@ -482,8 +482,8 @@ void EbpfChecker::operator()(const ValidMapKeyValue& s) const {
     }
 
     for (const TypeEncoding type : dom.state.iterate_types(s.access_reg)) {
-        if (type != T_STACK && type != T_PACKET && type != T_SHARED) {
-            throw_fail("Only stack, packet, or shared can be used as a parameter");
+        if (!TS_MEM.contains(type)) {
+            throw_fail("Only memory can be used as a parameter");
         }
         // The helper reads or writes all `width` bytes through the pointer, so the whole range
         // must lie inside the region, as for a direct dereference.
@@ -700,23 +700,20 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
     }
 }
 
-void EbpfChecker::operator()(const ZeroCtxOffset& s) const {
+void EbpfChecker::operator()(const ZeroOffset& s) const {
     using namespace dsl_syntax;
-    const auto reg = reg_pack(s.reg);
     // A field is only meaningful on the paths where the register has that type:
     // after a join of ctx and number, ctx_offset says nothing about the number paths and
     // svalue nothing about the ctx paths. So, as in ValidAccess, every possible type is
-    // checked against its own variable rather than relying on ctx_offset alone.
+    // checked against its own variable rather than relying on the offset alone.
     for (const auto type : dom.state.iterate_types(s.reg)) {
-        switch (type) {
-        case T_CTX: require(reg.ctx_offset == 0, "Nonzero context offset"); break;
-        case T_NUM:
-            if (!s.or_null) {
-                throw_fail("Invalid type");
-            }
-            require(reg.svalue == 0, "Non-null number");
-            break;
-        default: throw_fail("Invalid type");
+        if (type == s.type) {
+            require(position_of(s.reg, type) == 0,
+                    type == T_CTX ? "Nonzero context offset" : "Not the start of the allocated memory");
+        } else if (type == T_NUM && s.or_null) {
+            require(reg_pack(s.reg).svalue == 0, "Non-null number");
+        } else {
+            throw_fail("Invalid type");
         }
     }
 }

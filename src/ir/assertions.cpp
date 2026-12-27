@@ -26,7 +26,7 @@ class AssertExtractor {
     static vector<Assertion> zero_offset_ctx(const Reg reg, const bool or_null) {
         vector<Assertion> res;
         res.emplace_back(TypeConstraint{reg, or_null ? TypeGroup::ctx_or_num : TypeGroup::ctx});
-        res.emplace_back(ZeroCtxOffset{reg, or_null});
+        res.emplace_back(ZeroOffset{reg, T_CTX, or_null});
         return res;
     }
 
@@ -101,8 +101,8 @@ class AssertExtractor {
         // (e.g. bpf_skb_store_bytes makes the packet writable before reading its source), so a packet
         // pointer passed to it is as stale as one used after the call and must not be accepted here.
         const bool reallocates = resolved.contract.reallocate_packet;
-        const TypeGroup mem = reallocates ? TypeGroup::stack_or_shared : TypeGroup::mem;
-        const TypeGroup mem_or_num = reallocates ? TypeGroup::stack_or_shared_or_num : TypeGroup::mem_or_num;
+        const TypeGroup mem = reallocates ? TypeGroup::non_packet_mem : TypeGroup::mem;
+        const TypeGroup mem_or_num = reallocates ? TypeGroup::non_packet_mem_or_num : TypeGroup::mem_or_num;
         vector<Assertion> res;
         std::optional<Reg> map_fd_reg;
         for (ArgSingle arg : resolved.contract.singles) {
@@ -162,7 +162,9 @@ class AssertExtractor {
             case ArgSingle::Kind::PTR_TO_SOCKET: res.emplace_back(TypeConstraint{arg.reg, TypeGroup::socket}); break;
             case ArgSingle::Kind::PTR_TO_BTF_ID: res.emplace_back(TypeConstraint{arg.reg, TypeGroup::btf_id}); break;
             case ArgSingle::Kind::PTR_TO_ALLOC_MEM:
+                // The helper finds what it needs of the allocation in front of it, so it needs the start.
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::alloc_mem});
+                res.emplace_back(ZeroOffset{arg.reg, T_ALLOC_MEM});
                 break;
             case ArgSingle::Kind::PTR_TO_SPIN_LOCK:
                 // A struct bpf_spin_lock (4 bytes) lives only inside a map value, and the helper
@@ -337,7 +339,7 @@ class AssertExtractor {
             // A runtime that lowers context accesses rewrites plain loads and stores only. An atomic
             // executes as written, on the object the context register really points to, whose layout
             // is not the one the context descriptor describes: it must not target the context.
-            res.emplace_back(TypeConstraint{ins.access.basereg, TypeGroup::plain_mem});
+            res.emplace_back(TypeConstraint{ins.access.basereg, TypeGroup::mem});
         }
         if (ins.op == Atomic::Op::CMPXCHG) {
             // R0 is an implicit operand: compared with the old value, then replaced by it.

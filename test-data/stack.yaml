@@ -1623,7 +1623,7 @@ post:
   - "_|_"
 
 messages:
-  - "11: Invalid type (r2.type in {number, ctx, stack, packet, shared})"
+  - "11: Invalid type (r2.type in {number, ctx, stack, packet, shared, alloc_mem})"
 ---
 test-case: the bytes beside a partial overwrite keep their value
 

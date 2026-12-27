@@ -410,7 +410,7 @@ post:
   - "_|_"
 
 messages:
-  - "8: Only numbers can be added to pointers (r2.type in {ctx, stack, packet, shared} -> r3.type == number)"
+  - "8: Only numbers can be added to pointers (r2.type in {ctx, stack, packet, shared, alloc_mem} -> r3.type == number)"
 ---
 test-case: multiple types compare
 
@@ -656,7 +656,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r1.type in {number, ctx, stack, packet, shared})"
+  - "0: Invalid type (r1.type in {number, ctx, stack, packet, shared, alloc_mem})"
 
 # # Test cases for special case of comparison of not a number against a number when immediate is 0
 ---

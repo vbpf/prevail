@@ -242,7 +242,7 @@ static bool offsets_decide_pointer_comparison(const TypeToNumDomain& state, cons
 /// zero), so a comparison that the checker lets through is decided here. The question is asked again because the
 /// checker requires nothing of a privileged program's comparisons: this is what keeps the transformer sound on its own.
 ///
-/// Only arithmetic moves a pointer, and arithmetic is admitted on four types alone (TS_POINTER: the type constraints of
+/// Only arithmetic moves a pointer, and arithmetic is admitted on five types alone (TS_POINTER: the type constraints of
 /// Bin, which every program gets). A pointer of any other type is where the runtime put it.
 static bool is_within_region(const TypeToNumDomain& state, const AnalysisContext& context, const Reg& reg,
                              const TypeEncoding type) {
@@ -600,7 +600,6 @@ void EbpfTransformer::do_load(const Mem& b, const Reg& target) {
         case T_ALLOC_MEM:
         case T_SOCKET:
             // The contents are not tracked. Only numbers are ever stored there (ValidStore).
-            // T_ALLOC_MEM remains a TODO for proper load semantics (offset-tracked content).
             assign_loaded_number(state, target, width, b.is_signed);
             break;
         case T_UNINIT:
@@ -742,9 +741,11 @@ void EbpfTransformer::operator()(const Call& call) {
     // path and yield T_NUM on r0 with no diagnostic.
     assert(resolved.is_supported && "unsupported Call reached transformer; cfg_builder should have rejected it");
     std::optional<Reg> maybe_fd_reg{};
+    bool takes_back_allocation = false;
     for (ArgSingle param : resolved.contract.singles) {
         switch (param.kind) {
         case ArgSingle::Kind::MAP_FD: maybe_fd_reg = param.reg; break;
+        case ArgSingle::Kind::PTR_TO_ALLOC_MEM: takes_back_allocation = true; break;
         case ArgSingle::Kind::ANYTHING:
         case ArgSingle::Kind::MAP_FD_PROGRAMS:
         case ArgSingle::Kind::PTR_TO_MAP_KEY:
@@ -753,7 +754,6 @@ void EbpfTransformer::operator()(const Call& call) {
         case ArgSingle::Kind::PTR_TO_CTX:
         case ArgSingle::Kind::PTR_TO_SOCKET:
         case ArgSingle::Kind::PTR_TO_BTF_ID:
-        case ArgSingle::Kind::PTR_TO_ALLOC_MEM:
         case ArgSingle::Kind::PTR_TO_SPIN_LOCK:
         case ArgSingle::Kind::PTR_TO_TIMER:
         case ArgSingle::Kind::CONST_SIZE_OR_ZERO:
@@ -844,6 +844,12 @@ void EbpfTransformer::operator()(const Call& call) {
     scratch_caller_saved_registers();
     if (resolved.contract.reallocate_packet) {
         forget_packet_pointers();
+    }
+    if (takes_back_allocation) {
+        // The memory is no longer the program's, through no copy of the pointer. The state does not tell which pointers
+        // are copies of this one, and equal offsets and sizes do not mean the same allocation, so none remains usable:
+        // neither one to another allocation, in a register, on the stack, or kept aside for a caller.
+        dom.state.havoc_all_locations_having_type(T_ALLOC_MEM);
     }
 }
 

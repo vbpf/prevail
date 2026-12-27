@@ -182,13 +182,12 @@ enum class TypeGroup {
     stack_or_num,    ///< pointer to the stack or a null
     shared,          ///< pointer to shared memory
     map_fd_programs, ///< reg == T_MAP_PROGRAMS
-    mem,             ///< shared | stack | packet
+    mem,             ///< shared | stack | packet | alloc_mem: memory that the program works on as it likes
     mem_or_num,      ///< mem | number
-    stack_or_shared, ///< shared | stack: mem that stays valid when the packet is reallocated
-    stack_or_shared_or_num,
+    non_packet_mem,  ///< shared | stack | alloc_mem: mem that stays valid when the packet is reallocated
+    non_packet_mem_or_num,
     dereferenceable, ///< types whose direct load/store access is modeled
-    plain_mem,       ///< mem | alloc_mem: dereferenceable memory that no runtime lowers (unlike ctx)
-    pointer,         ///< region pointers with modeled arithmetic (ctx | packet | stack | shared)
+    pointer,         ///< region pointers with modeled arithmetic (ctx | mem)
     ptr_or_num,      ///< pointer | number
     stack_or_packet, ///< stack | packet
     singleton_ptr,   ///< ctx | packet | stack: uniquely identifiable regions. Unrelated to is_singleton_type.

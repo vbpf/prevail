@@ -301,7 +301,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Possible null argument (r2.type in {stack, packet, shared})"
+  - "0: Possible null argument (r2.type in {stack, packet, shared, alloc_mem})"
 
 ---
 test-case: bpf_map_lookup_elem shared key - too small
@@ -492,7 +492,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Possible null argument (r3.type in {stack, packet, shared})"
+  - "0: Possible null argument (r3.type in {stack, packet, shared, alloc_mem})"
 
 ---
 test-case: bpf_map_update_elem with packet value
@@ -641,7 +641,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r3.type in {stack, packet, shared})"
+  - "0: Invalid type (r3.type in {stack, packet, shared, alloc_mem})"
 ---
 # The value argument of map_pop_elem/map_peek_elem is an output: the helper overwrites value_size
 # (4 here) bytes, so the old contents of the covered stack cell must not survive the call.
@@ -811,7 +811,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r2.type in {stack, packet, shared})"
+  - "0: Invalid type (r2.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: bpf_get_stack simple
 
@@ -847,7 +847,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r2.type in {stack, packet, shared})"
+  - "0: Invalid type (r2.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: bpf_get_stack writing into shared memory
 
