@@ -490,13 +490,19 @@ code:
   <end>: |
     exit
 
-post: ["meta_offset=0",
-       "packet_size-r1.packet_offset<=65480",
-       "packet_size=36",
-       "r0.svalue=0", "r0.type=number", "r0.uvalue=0",
-       "r1.packet_offset-packet_size<=18", "r1.packet_offset=54", "r1.type=packet",
-       "r2.packet_offset=packet_size", "r2.type=packet",
-       "r4.svalue=1", "r4.type=number", "r4.uvalue=r4.svalue"]
+post:
+  - meta_offset=0
+  - packet_size-r1.packet_offset<=65480
+  - packet_size=36
+  - r0.type=number
+  - r1.packet_offset-packet_size<=18
+  - r1.packet_offset=54
+  - r1.type=packet
+  - r2.packet_offset=packet_size
+  - r2.type=packet
+  - r4.type=number
+  - r4.uvalue=r4.svalue
+  - r4.svalue=[0, 1]
 
 messages:
   - "7: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
@@ -1404,13 +1410,11 @@ post:
   - r2.svalue=packet_size
   - r2.uvalue=packet_size
   - r3.type=number
-  - r3.svalue=14
-  - r3.uvalue=14
-  - r3.svalue-packet_size<=14
   - r7.type in {number, packet}
   - r7.packet_offset=0
   - r7.svalue=0
   - r7.uvalue=0
+  - r7.packet_offset-packet_size<=0
 
 messages:
   - "4: Upper bound must be at most packet_size (valid_access(r7.offset+60000, width=8) for read)"

@@ -64,7 +64,7 @@ post: ["meta_offset=0", "packet_size=20",
 | `pre` | yes | The state before the first instruction. What it leaves out is unknown |
 | `code` | yes | Blocks of instructions, each under a label |
 | `post` | yes | The exact state at the exit |
-| `messages` | no | The exact error messages. Without this key, or with an empty list, there must be none |
+| `messages` | no | The exact error messages. Without this key, or with an empty list, there must be none. This is also the expected verdict: a program that is rejected without an error, or accepted with one, fails the case |
 | `options` | no | See [Options](#options) |
 | `observe` | no | Checks of the states inside the program, see [Observations](#observations) |
 | `expected-exception` | no | The error that reading the case must end with |

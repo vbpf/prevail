@@ -98,7 +98,14 @@ code:
 
 
 post:
-  - "_|_"
+  - r0.shared_offset=0
+  - r0.shared_region_size=4
+  - r0.svalue=0
+  - r0.type in {number, shared}
+  - r0.uvalue=0
+  - r8.svalue=1
+  - r8.type=number
+  - r8.uvalue=1
 
 messages:
   - "0: Upper bound must be at most r2.shared_region_size (within(r2:key_size(r1)))"
@@ -299,7 +306,14 @@ code:
 
 
 post:
-  - "_|_"
+  - r0.type=number
+  - r10.stack_frame_top=512
+  - r10.stack_offset=512
+  - r10.type=stack
+  - r8.svalue=2
+  - r8.type=number
+  - r8.uvalue=2
+  - s[496...511].type=number
 
 messages:
   - "0: Upper bound must be at most r3.shared_region_size (within(r3:value_size(r1)))"

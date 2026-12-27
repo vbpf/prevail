@@ -103,7 +103,11 @@ code:
     r2 = *(u64 *)(r1 + 0)
     *(u64 *)(r1 + 0) = 0
 
-post: ["_|_"]
+post:
+  - r1.shared_offset=0
+  - r1.shared_region_size=8
+  - r1.type=shared
+  - r2.type=number
 
 messages:
   - "1: Shared memory is read-only (valid_access(r1.offset, width=8) for write)"

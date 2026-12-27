@@ -140,6 +140,24 @@ void wto_for_each_loop_head(const Range& top_level, F&& f) {
 }
 } // namespace detail
 
+/// Call `f` with each label of `component` once, those of the cycles inside it included.
+void for_each_label(const CycleOrLabel& component, auto&& f) {
+    // Iterative, as in wto_for_each_loop_head.
+    std::vector<const CycleOrLabel*> stack{&component};
+    while (!stack.empty()) {
+        const CycleOrLabel* const current = stack.back();
+        stack.pop_back();
+        if (const auto label = std::get_if<Label>(current)) {
+            f(*label);
+            continue;
+        }
+        // The head is one of the components.
+        for (const CycleOrLabel& inner : *std::get<std::shared_ptr<WtoCycle>>(*current)) {
+            stack.push_back(&inner);
+        }
+    }
+}
+
 // Check if node is a member of the wto component.
 bool is_component_member(const Label& label, const CycleOrLabel& component);
 

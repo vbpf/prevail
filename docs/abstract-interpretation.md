@@ -155,6 +155,34 @@ This enables:
 - Widening only at loop heads
 - Controlled iteration of nested loops
 
+## Errors in Loops
+
+Before each instruction its assertions are checked (see [Assertion Checking](#assertion-checking)). If one fails, the
+analysis reports it, and goes on with the runs in which it holds. This matters most in loops. Narrowing recovers what
+widening has lost, so the states of the first passes over a loop are wider than those that remain in the end, and an
+instruction may fail in such a state although it is safe:
+
+```c
+r6 = 0
+loop:
+r1 = r10
+r1 += r6
+*(u8 *)(r1 - 16) = 0       // after widening r6 is in [0, +oo], and this may be above the stack
+r6 += 1
+if r6 < 10 goto loop       // so in the end, r6 is in [0, 9] at the head
+```
+
+In the runs in which the store is within the stack, `r6` is at most 15, and the condition of the loop then leads back to
+the head with `[1, 9]`. The next pass has no error. Two rules make this sound (`InterleavedFwdFixpointIterator::solve`
+in `src/fwd_analyzer.cpp`):
+
+1. **Only the last pass counts.** Each pass over the body checks every instruction again, and replaces what the pass
+   before it has found.
+2. **A pass with an error proves nothing.** It has left out the runs that fail. A loop is accepted only if a pass over
+   its body has no error and leads back to a state within the one that it started from. Such a pass has left out no run,
+   so the state that it started from is an invariant, whatever led to it. After that pass, the loop may be refined
+   further as usual, as long as there is no error. If there is no such pass, the last error stands.
+
 ## Domain Operations
 
 ### Lattice Structure
@@ -263,6 +291,21 @@ void EbpfChecker::operator()(const ValidAccess& va) {
 }
 ```
 
+### After a Failure
+
+A program with an assertion that fails is rejected, whatever follows. The analysis still goes on, with the runs in which
+the assertion holds (`ebpf_domain_assume`), so that it finds the errors that do not merely follow from the first one:
+
+```c
+r2 = *(u32 *)(r1 + 0)      // fails if fewer than 4 bytes of the packet are known to be there
+r3 = *(u32 *)(r1 + 0)      // no second error: in the runs that get here, the 4 bytes are there
+```
+
+This takes an assertion that can be expressed as constraints, such as the bounds of an access. If a register may have a
+wrong type, for example, the analysis does not go on after the instruction. It does not go on either if the domain loses
+something when it assumes the constraint, as it may for a register with several possible types: the instruction relies on
+all of its assertions, so those that were checked before must still hold.
+
 ### Entailment
 
 `domain.entails(constraint)` returns true if all concrete states in the domain satisfy the constraint:
@@ -280,7 +323,7 @@ The analysis is guaranteed to terminate because:
 
 1. **Finite height or widening**: Abstract domains have finite ascending chains, or widening enforces termination for infinite-height domains
 2. **Widening**: Jumps to stable approximations after bounded iterations
-3. **Iteration limits**: The ascending and the descending sequence of a loop take at most 32 steps each by default (`--max-widening-iterations`, `--max-narrowing-iterations`). Widening bounds how often one constraint changes, not how many steps pass before the last constraint changes for the first time: a loop that hands a value from each stack cell to the next changes one more cell per step, for as many cells as the program has written. A loop whose invariant is still growing after 32 widening steps is rejected (`Loop is too complex to analyze`), because none of the states reached is an invariant. A descending sequence simply stops after 32 refinements: each of its states is an invariant, so stopping costs precision only. The loops of the sample programs need at most 5 and 2 steps
+3. **Iteration limits**: The ascending and the descending sequence of a loop take at most 32 steps each by default (`--max-widening-iterations`, `--max-narrowing-iterations`). Widening bounds how often one constraint changes, not how many steps pass before the last constraint changes for the first time: a loop that hands a value from each stack cell to the next changes one more cell per step, for as many cells as the program has written. A loop whose invariant is still growing after 32 widening steps is rejected (`Loop is too complex to analyze`), because none of the states reached is an invariant. A descending sequence simply stops after 32 refinements. This costs precision only: each of its states is an invariant, or, if an assertion has failed on the way, the loop is accepted only after a pass that proves it (see [Errors in Loops](#errors-in-loops)). The loops of the sample programs need at most 5 and 2 steps
 
 ## Example Analysis
 

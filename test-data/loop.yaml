@@ -453,9 +453,9 @@ messages: []
 
 ---
 # The load at <loop> passes in the first pass, where r1 points to the stack, and fails in the second, where r1 may be
-# null. <after> comes first in the order of labels, would fail too, and is reached only through that load. A failing
-# instruction passes nothing on, not even the state that an earlier evaluation left behind it: the first error is that
-# of the load.
+# null. <after> comes first in the order of labels, would fail too, and is reached only through that load. The analysis
+# does not go on after a wrong type, not even with the state that an earlier evaluation left behind: the first error is
+# that of the load.
 test-case: instruction that fails in a later pass passes nothing on
 pre: ["r7.type=number", "r10.type=stack", "r10.stack_offset=4096", "r10.stack_frame_top=4096"]
 code:
@@ -750,7 +750,36 @@ code:
     r0 = 0
     exit
 
-post: ["_|_"]
+post:
+  - r0.svalue=0
+  - r0.type=number
+  - r0.uvalue=0
+  - r1.ctx_offset=0
+  - r1.type=ctx
+  - r10.stack_frame_top=4096
+  - r10.stack_offset=4096
+  - r10.type=stack
+  - r2.svalue-r4.uvalue<=-8
+  - r2.svalue=10
+  - r2.type=number
+  - r2.uvalue=r2.svalue
+  - r3.ctx_offset=0
+  - r3.svalue=4104
+  - r3.type in {number, ctx}
+  - r3.uvalue=4104
+  - r4.svalue=[-4096, 8]
+  - r4.type=number
+  - r4.uvalue-r2.svalue<=18446744073709547519
+  - r4.uvalue=[18, 18446744073709547520]
+  - r5.stack_frame_top=4096
+  - r5.stack_numeric_size=8
+  - r5.stack_offset=4088
+  - r5.type=stack
+  - r6.ctx_offset=0
+  - r6.type=ctx
+  - s[4088...4095].svalue=10
+  - s[4088...4095].type=number
+  - s[4088...4095].uvalue=10
 
 messages:
   - "4:8: Code becomes unreachable (assume r2 > 100)"

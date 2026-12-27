@@ -255,7 +255,13 @@ code:
     lock *(u32 *)(r2 + 4) += r1
 
 post:
-  - "_|_"
+  - r1.svalue=2
+  - r1.type=number
+  - r1.uvalue=2
+  - r2.shared_offset-r2.shared_region_size<=-8
+  - r2.shared_offset=4
+  - r2.shared_region_size=12
+  - r2.type=shared
 
 messages:
   - "0: Upper bound must be at most r2.shared_region_size (valid_access(r2.offset+4, width=4) for write)"
