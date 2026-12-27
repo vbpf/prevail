@@ -277,6 +277,39 @@ A zone abstract domain backed by a Split DBM. Provides a Variable-level interfac
 - Maps `Variable` to graph vertices (`VertId`) via `vert_map_` / `rev_map_`
 - Translates linear expressions into difference constraints
 - Delegates graph operations (closure, join, widen, meet) to `splitdbm::SplitDBM`
+- Limits the number of stack cells that have relations
+
+### Limit on Related Stack Cells
+
+The graph is kept closed: a bound on a difference that follows from two others is an edge of its own. So variables that
+are all equal to one variable are related to each other as well, and `n` of them have `n * (n - 1)` edges. The program
+chooses `n`:
+
+```asm
+call 7                    ; an unknown number
+r0 &= 127
+*(u8 *)(r10 - 1) = r0
+*(u8 *)(r10 - 2) = r0     ; ... and so on, for every byte of the stack
+```
+
+Each byte is a cell with a signed and an unsigned value, so filling a frame of 512 bytes would relate 1024 variables to
+each other with a million edges. A join can do the same without any relation in its operands: if one branch stores 0 into
+all these bytes and the other stores 1, then in both of them all the bytes are equal.
+
+A state therefore holds relations of at most `ZoneDomain::MAX_RELATED_CELL_VARIABLES` (128) variables of stack cells.
+After an operation that may have added relations (an assignment, a constraint, a join or a meet), the cells beyond the
+limit lose their relations and keep their bounds. In the example, every byte is known to be between 0 and 127, but only
+64 of them are known to be equal to `r0`.
+
+- **Soundness.** Each relation is a constraint on the runs that a state describes. Without it the state describes the
+  same runs and possibly more.
+- **What stays precise.** Registers do not count towards the limit, and relations between them, such as the one between a
+  packet pointer and the end of the packet, are never left out. What a program can lose is a relation of a value that it
+  has spilled, if the stack holds 64 other numbers that have relations too.
+- **Termination.** Widening the state of a loop head only removes edges from it. Leaving out more edges cannot keep the
+  analysis of the loop from converging.
+
+Loop counters, which exist with `--termination` only, are not limited.
 
 ## splitdbm::SplitDBM (Split Difference Bound Matrix)
 

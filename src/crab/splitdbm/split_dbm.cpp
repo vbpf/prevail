@@ -82,6 +82,11 @@ VertId SplitDBM::new_vertex() {
 
 void SplitDBM::forget(const VertId v) { g_.forget(v); }
 
+bool SplitDBM::has_relations(const VertId v) const {
+    const size_t bounds = (g_.elem(v, 0) ? 1 : 0) + (g_.elem(0, v) ? 1 : 0);
+    return g_.succs(v).size() + g_.preds(v).size() > bounds;
+}
+
 const Graph& SplitDBM::graph() const { return g_; }
 
 bool SplitDBM::repair_potential(const VertId src, const VertId dest) {
@@ -282,7 +287,7 @@ bool SplitDBM::is_subsumed_by(const SplitDBM& left, const SplitDBM& right, const
     return true;
 }
 
-SplitDBM SplitDBM::join(const AlignedPair& aligned) {
+SplitDBM SplitDBM::join(const AlignedPair& aligned, const VertSet& bounds_only) {
     const auto& perm_x = aligned.left_perm;
     const auto& perm_y = aligned.right_perm;
     const auto& left = aligned.left;
@@ -317,6 +322,9 @@ SplitDBM SplitDBM::join(const AlignedPair& aligned) {
     SubGraph gx_excl(gx, 0);
     std::vector<VertId> lb_up, lb_down, ub_up, ub_down;
     for (VertId v : gx_excl.verts()) {
+        if (bounds_only.contains(v)) {
+            continue;
+        }
         if (auto wx = gx.lookup(0, v)) {
             if (auto wy = gy.lookup(0, v)) {
                 if (*wx < *wy) {
