@@ -1928,11 +1928,16 @@ TEST_CASE("ELF loader rejects a second relocation of an lddw", "[elf][hardening]
                             multiple_relocations);
     }
 
+    const auto lddw_continuation = Catch::Matchers::ContainsSubstring("targets LDDW continuation slot");
+
     SECTION("an entry for the second slot of the lddw") {
         REQUIRE_THROWS_WITH(load({{.slot = 0, .against_arr = true}, {.slot = 1, .against_arr = false}}),
-                            multiple_relocations);
+                            lddw_continuation);
         REQUIRE_THROWS_WITH(load({{.slot = 1, .against_arr = false}, {.slot = 0, .against_arr = true}}),
-                            multiple_relocations);
+                            lddw_continuation);
+        // A standalone __config_* relocation targeting the LDDW continuation slot must be rejected
+        // rather than silently zeroing the high 32 bits of the 64-bit immediate.
+        REQUIRE_THROWS_WITH(load({{.slot = 1, .against_arr = false}}), lddw_continuation);
     }
 }
 
@@ -3444,6 +3449,43 @@ std::vector<RawProgram> read_test_object(const std::string& object, const std::s
     return read_elf(in_stream, "memory", section, "", VerifierOptions{}, &g_ebpf_platform_linux);
 }
 } // namespace
+
+// The value of a symbol is known only if the loader knows the section that defines it. No name is an exception:
+// `__config_*` used to be loaded as 0, so for a function of that name, whose address is never 0, the branch that runs
+// was taken to be unreachable, and the store out of bounds in it was not checked.
+TEST_CASE("ELF loader does not load a symbol as 0 because of its name", "[elf][hardening]") {
+    constexpr uint8_t JEQ64_IMM = INST_CLS_JMP | 0x10;
+    constexpr uint8_t STDW = INST_CLS_ST | INST_MODE_MEM | INST_SIZE_DW;
+    TestObjectBuilder builder{
+        .sections = {{.name = "xdp",
+                      // r1 = symbol ll; if r1 == 0 goto +1; *(u64 *)(r10 + 512) = 0; r0 = 0; exit
+                      .insts = {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1}, EbpfInst{},
+                                EbpfInst{.opcode = JEQ64_IMM, .dst = 1, .offset = 1},
+                                EbpfInst{.opcode = STDW, .dst = 10, .offset = 512}, test_mov_r0_0, test_exit}},
+                     {.name = ".text", .insts = {test_mov_r0_0, test_exit}}},
+        .symbols = {{.name = "prog", .section = 0}, {.name = "f", .section = 1}},
+        .relocations = {{.section = 0, .instruction = 0, .symbol = 1, .type = R_BPF_64_64_TYPE}},
+    };
+    builder.symbols[1].name = GENERATE("f", "__config_f");
+    REQUIRE_THROWS_WITH(read_test_object(builder.build(), "xdp"),
+                        Catch::Matchers::ContainsSubstring("Unresolved symbols"));
+}
+
+// The second slot of an lddw holds the upper half of its number. Its opcode is 0, which is also the class of the load
+// instructions, so a relocation of that slot alone used to be applied: it replaced 0x100000000 by 0.
+TEST_CASE("ELF loader rejects a relocation of only the second slot of an lddw", "[elf][hardening]") {
+    const auto type = GENERATE(R_BPF_64_64_TYPE, R_BPF_64_32_TYPE);
+    const std::string symbol = GENERATE("x", "__config_x");
+    const TestObjectBuilder builder{
+        .sections = {{.name = "xdp",
+                      .insts = {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1}, EbpfInst{.imm = 1}, test_mov_r0_0,
+                                test_exit}}},
+        .symbols = {{.name = "prog", .section = 0}, {.name = symbol}},
+        .relocations = {{.section = 0, .instruction = 1, .symbol = 1, .type = type}},
+    };
+    REQUIRE_THROWS_WITH(read_test_object(builder.build(), "xdp"),
+                        Catch::Matchers::ContainsSubstring("targets LDDW continuation slot at location 1"));
+}
 
 // A subprogram is linked into its callers from any section, so an unresolved relocation in it must fail the load of
 // every caller, not only of its own section; otherwise the caller is verified with the code as the file encodes it.

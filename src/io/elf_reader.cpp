@@ -1188,7 +1188,7 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
         return false;
     }
 
-    if ((instruction_to_relocate.opcode & INST_CLS_MASK) != INST_CLS_LD) {
+    if (instruction_to_relocate.opcode != INST_OP_LDDW_IMM) {
         return false;
     }
 
@@ -1208,11 +1208,8 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
         return true;
     }
 
-    if (symbol_name.rfind("__config_", 0) == 0) {
-        instruction_to_relocate.imm = 0;
-        return true;
-    }
-
+    // The symbol is in a section that this loader does not know, or in none. Whatever its name is, the loader that
+    // resolves it may write any value here, so no number stands for it, and the program is rejected.
     return false;
 }
 
@@ -1220,6 +1217,15 @@ void ProgramReader::process_relocations(std::vector<EbpfInst>& instructions, con
                                         const std::string& section_name, const ELFIO::Elf_Xword program_offset,
                                         const size_t program_size) {
     const auto layout = relocation_section_layout(reader, reloc, section_name);
+    // Mark second slots of two-slot LDDW instructions so a relocation targeting a continuation slot
+    // is rejected before any symbol dispatch (mirroring apply_core_relocation).
+    std::vector<bool> is_lddw_continuation(instructions.size(), false);
+    for (size_t pc = 0; pc < instructions.size(); ++pc) {
+        if (instructions[pc].opcode == INST_OP_LDDW_IMM && pc + 1 < instructions.size()) {
+            is_lddw_continuation[pc + 1] = true;
+            ++pc;
+        }
+    }
     std::set<size_t> relocated_slots;
     for (ELFIO::Elf_Xword i = 0; i < layout.entries_num; i++) {
         const auto entry = read_relocation_entry(reloc, i, layout);
@@ -1247,6 +1253,10 @@ void ProgramReader::process_relocations(std::vector<EbpfInst>& instructions, con
         const auto loc = o / sizeof(EbpfInst);
         if (loc >= instructions.size()) {
             throw UnmarshalError("Invalid relocation");
+        }
+        if (is_lddw_continuation[loc]) {
+            throw UnmarshalError("Relocation in section " + section_name +
+                                 " targets LDDW continuation slot at location " + std::to_string(loc));
         }
         // An entry is resolved against the instruction as the file stores it: a SHT_REL entry keeps its
         // addend in the immediate, which applying a relocation overwrites (in an lddw, with a map fd).
