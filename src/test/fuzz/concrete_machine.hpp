@@ -90,6 +90,9 @@ struct ConcreteState {
     int64_t packet_size{};
     int64_t meta_offset{};
     int64_t data_meta_offset{};
+    /// How often the run has come to the head of a loop, by the name that the analysis gives to this number. One that
+    /// is not in the map is 0.
+    std::map<std::string, int64_t> loop_counters;
 
     /// How many consecutive bytes of the stack, from `offset` upwards, hold numbers.
     [[nodiscard]]
@@ -130,6 +133,7 @@ class ConcreteMachine final {
     ConcreteMachine(const AnalysisContext& context, Random& random) : context{context}, random{random} {}
 
     /// Executes `ins`. Returns whether the run gets past it: it does not get past an `assume` that is false.
+    /// Jumps are not instructions of the machine. It has the conditions that they are replaced by.
     /// Throws UnsafeOperation or NotModelled.
     bool step(ConcreteState& state, const Instruction& ins);
 

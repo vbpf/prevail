@@ -15,6 +15,7 @@
 #include "platform.hpp"
 #include "test/fuzz/concrete_machine.hpp"
 #include "test/fuzz/containment.hpp"
+#include "test/fuzz/program_check.hpp"
 #include "test/parse.hpp"
 #include "verifier.hpp"
 
@@ -38,6 +39,23 @@ static AnalysisContext make_context() {
                            .type = g_ebpf_platform_linux.get_program_type("xdp", "")};
     const InstructionSeq only_exit{{Label{0}, Exit{}, std::nullopt}};
     return AnalysisContext{Program::from_sequence(only_exit, info, options), options};
+}
+
+/// Calls `check` with `count` seeds, and prints what it finds. Returns how often the analysis was wrong.
+template <typename Check>
+static int check_seeds(const uint64_t first_seed, const uint64_t count, const Check& check) {
+    int failures = 0;
+    for (uint64_t seed = first_seed; seed - first_seed < count; seed++) {
+        try {
+            check(seed);
+        } catch (const Disagreement& e) {
+            std::cout << "seed " << seed << ": " << e.what();
+            if (++failures == 5) {
+                break;
+            }
+        }
+    }
+    return failures;
 }
 
 /// Writes instructions, in the notation of the YAML tests.
@@ -278,11 +296,6 @@ struct Statistics {
     uint64_t widenings{};
     uint64_t meets{};
     uint64_t narrowings{};
-};
-
-/// The analysis is wrong about a run.
-struct Disagreement final : std::runtime_error {
-    using std::runtime_error::runtime_error;
 };
 
 /// Two branches of a program, and what became of a few runs through each. All of it follows from the seed.
@@ -549,27 +562,36 @@ int main(const int argc, char** argv) {
     app.add_option("--seed", first_seed, "The first seed")->capture_default_str();
 
     uint64_t count = 1;
-    app.add_option("--count", count, "How many seeds to try, each a scenario of its own")->capture_default_str();
+    app.add_option("--count", count, "How many seeds to try, each a scenario or a program of its own")
+        ->capture_default_str();
+
+    bool programs = false;
+    app.add_flag("--programs", programs, "Analyze and run whole programs, instead of single instructions");
 
     bool verbose = false;
-    app.add_flag("-v", verbose, "Print every step, and the state after it");
+    app.add_flag("-v", verbose, "Print every step, and the state after it; or every program, and the verdict");
 
     CLI11_PARSE(app, argc, argv);
 
     const ThreadLocalGuard clear_thread_local_state;
     const AnalysisContext context = make_context();
-    Statistics statistics;
-    int failures = 0;
-    for (uint64_t seed = first_seed; seed - first_seed < count; seed++) {
-        try {
-            Scenario{seed, context, statistics, verbose}.run();
-        } catch (const Disagreement& e) {
-            std::cout << "seed " << seed << ": " << e.what();
-            if (++failures == 5) {
-                break;
-            }
-        }
+    if (programs) {
+        ProgramStatistics statistics;
+        const int failures = check_seeds(first_seed, count, [&](const uint64_t seed) {
+            check_random_program(seed, context.program_info(), statistics, verbose);
+        });
+        std::cout << statistics.accepted << " programs accepted, " << statistics.rejected << " rejected ("
+                  << statistics.seen_unsafe << " of them seen to be unsafe), " << statistics.states
+                  << " states compared, " << statistics.iterations << " iterations of loops, " << failures
+                  << " failures\n"
+                  << statistics.runs << " runs, " << statistics.runs_not_modelled
+                  << " of them ended at an instruction that is not modelled, " << statistics.runs_cut_off
+                  << " after too many steps\n";
+        return failures ? 1 : 0;
     }
+    Statistics statistics;
+    const int failures = check_seeds(first_seed, count,
+                                     [&](const uint64_t seed) { Scenario{seed, context, statistics, verbose}.run(); });
     for (const auto& [kind, verdicts] : statistics.instructions) {
         std::cout << kind << ": " << verdicts.accepted << " accepted, " << verdicts.rejected << " rejected\n";
     }
