@@ -345,7 +345,13 @@ Interval Interval::bitwise_or(const Interval& x) const {
     if (lb() >= 0 && x.lb() >= 0) {
         if (const auto left_ub = ub().number()) {
             if (const auto right_ub = x.ub().number()) {
-                return Interval{0, std::max(*left_ub, *right_ub).fill_ones()};
+                // Zone closure can derive finite non-negative bounds above UINT64_MAX (up to 2^65),
+                // whereas Number::fill_ones() requires a 64-bit value (bits <= 64). Falling back to
+                // [0, +oo] is a sound over-approximation for non-negative operands.
+                const Number max_ub = std::max(*left_ub, *right_ub);
+                if (max_ub.fits<uint64_t>()) {
+                    return Interval{0, max_ub.fill_ones()};
+                }
             }
         }
         return Interval{0, PLUS_INFINITY};
