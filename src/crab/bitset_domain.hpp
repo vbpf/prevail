@@ -137,9 +137,9 @@ class BitsetDomain final {
         if (lb == ub) {
             return true;
         }
-        lb = std::max(lb, 0);
-        ub = std::min(ub, gsl::narrow_cast<int32_t>(non_numerical_bytes.size()));
-        assert(lb <= ub);
+        if (lb > ub || lb < 0 || ub > gsl::narrow_cast<int32_t>(non_numerical_bytes.size())) {
+            return false;
+        }
 
         for (int i = lb; i < ub; i++) {
             if (non_numerical_bytes[i]) {
