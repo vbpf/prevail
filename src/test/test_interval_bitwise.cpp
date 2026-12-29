@@ -236,3 +236,153 @@ TEST_CASE("finite domain left shift widens when high operand bits differ", "[fin
     REQUIRE(domain.eval_interval(r2.uvalue) == Interval{0, std::numeric_limits<uint64_t>::max() - 1});
     REQUIRE(domain.eval_interval(r2.svalue) == Interval::top());
 }
+
+TEST_CASE("ashr rounds toward negative infinity on negative intervals", "[interval][bitwise]") {
+    // Regression test: arithmetic right shift floors toward -infinity (x >> k = floor(x / 2^k)),
+    // whereas signed division truncates toward zero and would exclude concrete negative results.
+    REQUIRE(Interval{-1, -1}.ashr(Interval{1}) == Interval{-1, -1});
+    REQUIRE(Interval{-3, -1}.ashr(Interval{1}) == Interval{-2, -1});
+    REQUIRE(Interval{-1, 0}.ashr(Interval{1}) == Interval{-1, 0});
+    REQUIRE(Interval{-5, -1}.ashr(Interval{2}) == Interval{-2, -1});
+
+    // Infinite bounds are preserved while finite bounds are shifted monotonically.
+    REQUIRE(Interval{MINUS_INFINITY, -1}.ashr(Interval{1}) == Interval{MINUS_INFINITY, -1});
+    REQUIRE(Interval{-1, PLUS_INFINITY}.ashr(Interval{1}) == Interval{-1, PLUS_INFINITY});
+    REQUIRE(Interval::top().ashr(Interval{1}) == Interval::top());
+
+    // Boundary shift counts: k = 0 is identity, k = 126 is the largest exact shift,
+    // and k = 127 (or negative shifts) widen to top.
+    REQUIRE(Interval{-3, -1}.ashr(Interval{0}) == Interval{-3, -1});
+    REQUIRE(Interval{-1, -1}.ashr(Interval{126}) == Interval{-1, -1});
+    REQUIRE(Interval{-1, -1}.ashr(Interval{127}) == Interval::top());
+    REQUIRE(Interval{-3, -1}.ashr(Interval{-1}) == Interval::top());
+    REQUIRE(Interval{1}.ashr(Interval{126}) == Interval{0});
+    REQUIRE(Interval{1}.ashr(Interval{127}) == Interval::top());
+}
+
+TEST_CASE("finite domain apply ASHR rounds toward negative infinity", "[finite_domain][bitwise]") {
+    FiniteDomain::clear_thread_local_state();
+    const auto r1 = reg_pack(1);
+    const auto r2 = reg_pack(2);
+    const auto r3 = reg_pack(3);
+    FiniteDomain domain;
+    domain.set(r1.svalue, Interval{-3, -1});
+    domain.set(r3.svalue, Interval{2});
+
+    domain.apply(BitwiseBinOp::ASHR, r2.svalue, r1.svalue, Number{1}, 64);
+    REQUIRE(domain.eval_interval(r2.svalue) == Interval{-2, -1});
+
+    domain.apply(BitwiseBinOp::ASHR, r2.svalue, r1.svalue, r3.svalue, 64);
+    REQUIRE(domain.eval_interval(r2.svalue) == Interval{-1, -1});
+}
+
+TEST_CASE("unsigned remainder with infinite divisor preserves dividend upper bound", "[interval][arithmetic]") {
+    // Regression test: when divisor > dividend, d % b == d, so the dividend upper bound
+    // itself is reachable (e.g. 5 % 6 == 5, 20 % 21 == 20).
+    const Interval singleton_res = Interval{5, 5}.urem(Interval{1, PLUS_INFINITY});
+    REQUIRE(singleton_res.contains(5));
+    REQUIRE(singleton_res == Interval{0, 5});
+
+    REQUIRE(Interval{10, 20}.urem(Interval{1, PLUS_INFINITY}) == Interval{0, 20});
+
+    // A negative dividend with an infinite divisor still widens to top.
+    REQUIRE(Interval{-10, -5}.urem(Interval{1, PLUS_INFINITY}) == Interval::top());
+    REQUIRE(Interval{MINUS_INFINITY, -1}.urem(Interval{1, PLUS_INFINITY}) == Interval::top());
+
+    // Exact fast-path when dividend upper bound is strictly less than finite divisor lower bound.
+    REQUIRE(Interval{1, 4}.urem(Interval{5, 10}) == Interval{1, 4});
+}
+
+TEST_CASE("unsigned remainder handles bounds outside 64-bit range without throwing", "[interval][arithmetic]") {
+    const Number uint64_max{std::numeric_limits<uint64_t>::max()};
+    const Number int64_min{std::numeric_limits<int64_t>::min()};
+
+    // Dividend upper bound exceeding UINT64_MAX skips the dividend < divisor fast-path
+    // and falls back to [0, max_divisor - 1] without throwing CRAB_ERROR.
+    REQUIRE(Interval{1, uint64_max + 10}.urem(Interval{2, 5}) == Interval{0, 4});
+    REQUIRE(Interval{int64_min - 10, int64_min - 1}.urem(Interval{2, 5}) == Interval{0, 4});
+
+    // Divisor bounds outside [INT64_MIN, UINT64_MAX] widen to top without throwing CRAB_ERROR.
+    REQUIRE(Interval{1, 10}.urem(Interval{2, uint64_max + 10}) == Interval::top());
+    REQUIRE(Interval{1, 10}.urem(Interval{int64_min - 10, -1}) == Interval::top());
+}
+
+TEST_CASE("Interval::udiv handles zero-crossing negative out-of-range and infinite operands soundly",
+          "[interval][arithmetic]") {
+    const Interval r2 = Interval{-10, 10}.udiv(Interval{2});
+    REQUIRE_FALSE(r2.is_bottom());
+    REQUIRE(r2.contains(0));
+    REQUIRE(r2.contains(5));
+    REQUIRE(r2.contains(Number{static_cast<uint64_t>(-10LL) / 2ULL}));
+
+    const Interval r1 = Interval{-10, 10}.udiv(Interval{1});
+    REQUIRE(r1.contains(0));
+    REQUIRE(r1.contains(10));
+    REQUIRE(r1.contains(Number{static_cast<uint64_t>(-10LL)}));
+
+    const Interval neg = Interval{-1, -1}.udiv(Interval{3, 4});
+    REQUIRE(neg.contains(Number{std::numeric_limits<uint64_t>::max() / 4ULL}));
+    REQUIRE(neg.contains(Number{std::numeric_limits<uint64_t>::max() / 3ULL}));
+
+    const Number i64min{std::numeric_limits<int64_t>::min()};
+    const Interval min_div = Interval{i64min, i64min}.udiv(Interval{2, 4});
+    REQUIRE(min_div.contains(Number{static_cast<uint64_t>(std::numeric_limits<int64_t>::min()) / 2ULL}));
+    REQUIRE(Interval{MINUS_INFINITY, Bound{-64}}.udiv(Interval{2, 10}).contains(0));
+    REQUIRE(Interval{1, PLUS_INFINITY}.udiv(Interval{1, PLUS_INFINITY}) == Interval{0, PLUS_INFINITY});
+    REQUIRE(Interval::top().udiv(Interval::top()).contains(0));
+}
+
+TEST_CASE("FiniteDomain::apply UDIV does not abort on zero-crossing intervals", "[finite_domain][arithmetic]") {
+    FiniteDomain::clear_thread_local_state();
+    const auto r1 = reg_pack(1);
+    FiniteDomain domain;
+    domain.set(r1.svalue, Interval{-10, 10});
+    domain.apply(SignedArithBinOp::UDIV, r1.svalue, r1.svalue, Number{2}, 64);
+    const Interval res = domain.eval_interval(r1.svalue);
+    REQUIRE_FALSE(res.is_bottom());
+    REQUIRE(res.contains(0));
+    REQUIRE(res.contains(5));
+    REQUIRE(res.contains(Number{static_cast<uint64_t>(-10LL) / 2ULL}));
+}
+
+TEST_CASE("Interval::sdiv singleton fast path is monotone for large unsigned divisors", "[interval][arithmetic]") {
+    const Number umax{std::numeric_limits<uint64_t>::max()};
+    const Interval r_small = Interval{10, 10}.sdiv(Interval{umax, umax});
+    const Interval r_big = Interval{10, 10}.sdiv(Interval{umax - 1, umax});
+    REQUIRE(r_small <= r_big);
+    REQUIRE(r_small == Interval{0, 0});
+}
+
+TEST_CASE("Interval::operator/ and sdiv handle unbounded dividend and divisor without throwing",
+          "[interval][arithmetic]") {
+    REQUIRE((Interval{1, PLUS_INFINITY} / Interval{1, PLUS_INFINITY}) == Interval{0, PLUS_INFINITY});
+    REQUIRE((Interval{1, PLUS_INFINITY} / Interval{MINUS_INFINITY, -1}) == Interval{MINUS_INFINITY, 0});
+    REQUIRE((Interval{MINUS_INFINITY, -1} / Interval{1, PLUS_INFINITY}) == Interval{MINUS_INFINITY, 0});
+    REQUIRE((Interval{MINUS_INFINITY, -1} / Interval{MINUS_INFINITY, -1}) == Interval{0, PLUS_INFINITY});
+    REQUIRE((Interval::top() / Interval::top()) == Interval::top());
+    REQUIRE(Interval{1, PLUS_INFINITY}.sdiv(Interval{1, PLUS_INFINITY}) == Interval{0, PLUS_INFINITY});
+    REQUIRE(Interval{1, PLUS_INFINITY}.sdiv(Interval{MINUS_INFINITY, -1}) == Interval{MINUS_INFINITY, 0});
+    REQUIRE(Interval::top().sdiv(Interval::top()) == Interval::top());
+}
+
+TEST_CASE("Interval::lshr widens to top on shift counts >= 128 without throwing", "[interval][bitwise]") {
+    REQUIRE(Interval{0, 100}.lshr(Interval{127}) == Interval{0, 0});
+    REQUIRE(Interval{0, 100}.lshr(Interval{128}) == Interval::top());
+    REQUIRE(Interval{0, 1000}.lshr(Interval{1000000}) == Interval::top());
+}
+
+TEST_CASE("FiniteDomain::lshr truncates 32-bit operands modulo 2^32 without throwing", "[finite_domain][bitwise]") {
+    FiniteDomain::clear_thread_local_state();
+    const auto r1 = reg_pack(1);
+    FiniteDomain domain;
+    domain.set(r1.uvalue, Interval{Number{0x100000000ULL}, Number{0x100000005ULL}});
+    domain.set(r1.svalue, Interval{Number{0x100000000ULL}, Number{0x100000005ULL}});
+    domain.lshr(r1.svalue, r1.uvalue, 1, 32);
+    REQUIRE(domain.eval_interval(r1.uvalue) == Interval{0, 2});
+
+    domain.set(r1.uvalue, Interval{Number{0xffffffffULL}, Number{0x100000001ULL}});
+    domain.lshr(r1.svalue, r1.uvalue, 1, 32);
+    const Interval wrapped = domain.eval_interval(r1.uvalue);
+    REQUIRE(wrapped.contains(0));
+    REQUIRE(wrapped.contains(0x7fffffffULL));
+}

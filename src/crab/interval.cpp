@@ -7,20 +7,6 @@
 
 namespace prevail {
 
-// Unsigned division (udiv) operand-box adjustment. Only udiv relies on this;
-// signed division (sdiv / operator/) divides the original corners directly,
-// because truncated signed division is monotone per argument on a
-// sign-consistent box.
-static Interval make_dividend_when_both_nonzero(const Interval& dividend, const Interval& divisor) {
-    if (dividend.ub() >= 0) {
-        return dividend;
-    }
-    if (divisor.ub() < 0) {
-        return dividend + divisor + Interval{1};
-    }
-    return dividend + Interval{1} - divisor;
-}
-
 static ExtendedNumber divide_bound_by_negative_singleton(const ExtendedNumber& bound, const Number& divisor) {
     assert(divisor < 0);
     return bound.is_infinite() ? -bound : bound / divisor;
@@ -75,6 +61,9 @@ Interval Interval::operator/(const Interval& x) const {
         // truncates toward zero (matching Number::operator/), and truncated
         // division is monotone in each argument on a sign-consistent box, so the
         // extreme quotients are attained at the corners of the operand box.
+        if ((_lb.is_infinite() || _ub.is_infinite()) && (x._lb.is_infinite() || x._ub.is_infinite())) {
+            return (_lb > 0) == (x._lb > 0) ? Interval{0, PLUS_INFINITY} : Interval{MINUS_INFINITY, 0};
+        }
         const auto [clb, cub] = std::minmax({
             _lb / x._lb,
             _lb / x._ub,
@@ -91,21 +80,19 @@ Interval Interval::sdiv(const Interval& x) const {
         return bottom();
     }
     if (const auto n = x.singleton()) {
-        if (n->fits_cast_to<int64_t>()) {
-            // Divisor is a singleton:
-            //   the linear interval solver can perform many divisions where
-            //   the divisor is a singleton interval. We optimize for this case.
-            const Number c{n->cast_to<int64_t>()};
-            if (c == 1) {
-                return *this;
-            } else if (c > 0) {
-                return Interval{_lb / c, _ub / c};
-            } else if (c < 0) {
-                return Interval{divide_bound_by_negative_singleton(_ub, c), divide_bound_by_negative_singleton(_lb, c)};
-            } else {
-                // The eBPF ISA defines division by 0 as resulting in 0.
-                return Interval{0};
-            }
+        // Divisor is a singleton:
+        //   the linear interval solver can perform many divisions where
+        //   the divisor is a singleton interval. We optimize for this case.
+        const Number c = *n;
+        if (c == 1) {
+            return *this;
+        } else if (c > 0) {
+            return Interval{_lb / c, _ub / c};
+        } else if (c < 0) {
+            return Interval{divide_bound_by_negative_singleton(_ub, c), divide_bound_by_negative_singleton(_lb, c)};
+        } else {
+            // The eBPF ISA defines division by 0 as resulting in 0.
+            return Interval{0};
         }
     }
     if (x.contains(0)) {
@@ -123,6 +110,9 @@ Interval Interval::sdiv(const Interval& x) const {
         // truncates toward zero (matching Number::operator/), and truncated
         // division is monotone in each argument on a sign-consistent box, so the
         // extreme quotients are attained at the corners of the operand box.
+        if ((_lb.is_infinite() || _ub.is_infinite()) && (x._lb.is_infinite() || x._ub.is_infinite())) {
+            return (_lb > 0) == (x._lb > 0) ? Interval{0, PLUS_INFINITY} : Interval{MINUS_INFINITY, 0};
+        }
         const auto [clb, cub] = std::minmax({
             _lb / x._lb,
             _lb / x._ub,
@@ -138,24 +128,12 @@ Interval Interval::udiv(const Interval& x) const {
     if (is_bottom() || x.is_bottom()) {
         return bottom();
     }
-    if (const auto n = x.singleton()) {
-        if (n->fits_cast_to<int64_t>()) {
-            // Divisor is a singleton:
-            //   the linear interval solver can perform many divisions where
-            //   the divisor is a singleton interval. We optimize for this case.
-            const Number c{n->cast_to<uint64_t>()};
-            if (c == 1) {
-                return *this;
-            } else if (c > 0) {
-                return Interval{_lb.udiv(c), _ub.udiv(c)};
-            } else {
-                // The eBPF ISA defines division by 0 as resulting in 0.
-                return Interval{0};
-            }
-        }
-    }
     if (x.contains(0)) {
         // The divisor contains 0.
+        if (x == Interval{0}) {
+            // The eBPF ISA defines division by 0 as resulting in 0.
+            return Interval{0};
+        }
         const Interval l{x._lb, -1};
         const Interval u{1, x._ub};
         return udiv(l) | udiv(u) | Interval{0};
@@ -166,13 +144,34 @@ Interval Interval::udiv(const Interval& x) const {
         const Interval u{1, _ub};
         return l.udiv(x) | u.udiv(x) | Interval{0};
     }
-    // Neither the dividend nor the divisor contains 0
-    const Interval a = make_dividend_when_both_nonzero(*this, x);
+    // Neither the dividend nor the divisor contains 0, so both have consistent signs.
+    // ExtendedNumber::udiv casts negative bounds via cast_to<uint64_t>(), which requires
+    // bounds in [INT64_MIN, -1]; widen out-of-range negative bounds (and -oo) soundly.
+    const auto is_valid_udiv_operand = [](const Interval& itv) {
+        return itv._lb >= 0 || (itv._lb.is_finite() && itv._lb.number()->fits_cast_to<uint64_t>());
+    };
+    if (!is_valid_udiv_operand(*this) || !is_valid_udiv_operand(x)) {
+        return Interval{0, PLUS_INFINITY};
+    }
+    if ((_lb.is_infinite() || _ub.is_infinite()) && (x._lb.is_infinite() || x._ub.is_infinite())) {
+        return Interval{0, PLUS_INFINITY};
+    }
+    if (const auto n = x.singleton()) {
+        if (n->fits_cast_to<uint64_t>()) {
+            const Number c{n->cast_to<uint64_t>()};
+            if (c == 1 && _lb >= 0) {
+                return *this;
+            }
+            return Interval{_lb.udiv(c), _ub.udiv(c)};
+        }
+    }
+    // On a sign-consistent non-zero box with representable negative bounds, unsigned
+    // division is monotone per argument, so the extreme quotients occur at the corners.
     const auto [clb, cub] = std::minmax({
-        a._lb.udiv(x._lb),
-        a._lb.udiv(x._ub),
-        a._ub.udiv(x._lb),
-        a._ub.udiv(x._ub),
+        _lb.udiv(x._lb),
+        _lb.udiv(x._ub),
+        _ub.udiv(x._lb),
+        _ub.udiv(x._ub),
     });
     return Interval{clb, cub};
 }
@@ -252,10 +251,13 @@ Interval Interval::urem(const Interval& x) const {
         // Neither the dividend nor the divisor contains 0
         if (x._lb.is_infinite() || x._ub.is_infinite()) {
             // Divisor is infinite. A "negative" dividend could result in anything except
-            // a value between the upper bound and 0, so set to top.  A "positive" dividend
-            // could result in anything between 0 and the dividend - 1.
-            return _ub < 0 ? top() : (*this - Interval{1}) | Interval{0};
-        } else if (_ub.is_finite() && _ub.number()->cast_to<uint64_t>() < x._lb.number()->cast_to<uint64_t>()) {
+            // a value between the upper bound and 0, so set to top. A "positive" dividend
+            // could result in anything between 0 and the dividend itself (when divisor > dividend).
+            return _ub < 0 ? top() : (*this | Interval{0});
+        } else if (!x._lb.number()->fits_cast_to<uint64_t>() || !x._ub.number()->fits_cast_to<uint64_t>()) {
+            return top();
+        } else if (_ub.is_finite() && _ub.number()->fits_cast_to<uint64_t>() &&
+                   _ub.number()->cast_to<uint64_t>() < x._lb.number()->cast_to<uint64_t>()) {
             // Dividend lower than divisor, so the dividend is the remainder.
             return *this;
         } else {
@@ -402,15 +404,15 @@ Interval Interval::ashr(const Interval& x) const {
         if (k < 0) {
             return top();
         }
-        // Some crazy linux drivers generate ashr instructions with huge shifts.
-        // We limit the number of times the loop is run to avoid wasting too much time on it,
-        // and to keep the factor within the checked 128-bit Number.
+        // Shift amount must fit Number::operator>> ([0, 127]); preserve the k < 127
+        // ceiling so extreme shifts widen to top. Arithmetic right shift rounds toward
+        // -infinity (x >> k = floor(x / 2^k)), which is monotone in x, so shifting the
+        // finite endpoints directly is sound and exact (unlike operator/, which truncates
+        // toward zero).
         if (k < 127) {
-            Number factor = 1;
-            for (int i = 0; k > i; i++) {
-                factor *= 2;
-            }
-            return this->operator/(Interval{factor});
+            const Bound lb = _lb.is_infinite() ? _lb : Bound{*_lb.number() >> k};
+            const Bound ub = _ub.is_infinite() ? _ub : Bound{*_ub.number() >> k};
+            return Interval{lb, ub};
         }
     }
     return top();
@@ -421,7 +423,7 @@ Interval Interval::lshr(const Interval& x) const {
         return bottom();
     }
     if (const auto shift = x.singleton()) {
-        if (*shift > 0 && lb() >= 0 && ub().is_finite()) {
+        if (*shift > 0 && *shift < 128 && lb() >= 0 && ub().is_finite()) {
             const auto [lb, ub] = this->pair_number();
             return Interval{lb >> *shift, ub >> *shift};
         }
@@ -432,6 +434,9 @@ Interval Interval::lshr(const Interval& x) const {
 Interval Interval::sign_extend(const int width) const {
     if (width <= 0) {
         CRAB_ERROR("Invalid width ", width);
+    }
+    if (is_bottom()) {
+        return bottom();
     }
 
     const Interval full_range = signed_int(width);
@@ -448,6 +453,9 @@ Interval Interval::sign_extend(const int width) const {
 Interval Interval::zero_extend(const int width) const {
     if (width <= 0) {
         CRAB_ERROR("Invalid width ", width);
+    }
+    if (is_bottom()) {
+        return bottom();
     }
 
     const Interval full_range = unsigned_int(width);
