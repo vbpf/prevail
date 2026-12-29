@@ -1062,22 +1062,18 @@ void FiniteDomain::shl(const Variable svalue, const Variable uvalue, const int i
 void FiniteDomain::lshr(const Variable svalue, const Variable uvalue, const int imm, const int finite_width) {
     const auto uinterval = eval_interval(uvalue);
     if (uinterval.finite_size()) {
-        // See shl(): a finite stored bound need not be representable as a uint64_t.
-        auto [lb_n, ub_n] = uinterval.truncate_to<uint64_t>().pair_number();
+        // See shl(): a finite stored bound need not fit in finite_width bits.
         if (finite_width == 64) {
+            auto [lb_n, ub_n] = uinterval.truncate_to<uint64_t>().pair_number();
             lb_n = lb_n.cast_to<uint64_t>() >> imm;
             ub_n = ub_n.cast_to<uint64_t>() >> imm;
+            set(uvalue, Interval{lb_n, ub_n});
         } else {
-            const Number lb_w = lb_n.cast_to_sint(finite_width);
-            const Number ub_w = ub_n.cast_to_sint(finite_width);
-            lb_n = lb_w.cast_to<uint32_t>() >> imm;
-            ub_n = ub_w.cast_to<uint32_t>() >> imm;
-
-            // The interval must be valid since a signed range crossing 0
-            // was earlier converted to a full unsigned range.
-            assert(lb_n <= ub_n);
+            auto [lb_n, ub_n] = uinterval.zero_extend(finite_width).pair_number();
+            lb_n = lb_n.cast_to<uint32_t>() >> imm;
+            ub_n = ub_n.cast_to<uint32_t>() >> imm;
+            set(uvalue, Interval{lb_n, ub_n});
         }
-        set(uvalue, Interval{lb_n, ub_n});
     } else {
         set(uvalue, Interval{0, std::numeric_limits<uint64_t>::max() >> imm});
     }

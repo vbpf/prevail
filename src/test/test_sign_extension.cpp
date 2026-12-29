@@ -114,3 +114,10 @@ TEST_CASE("sign_extend 3 bits positive-negative", "[sign_extension]") {
     REQUIRE(Interval{0b0'011, 0b0'110}.sign_extend(3) == Interval{-4, 3});
     REQUIRE(Interval{0b0'011, 0b0'111}.sign_extend(3) == Interval{-4, 3});
 }
+
+TEST_CASE("sign_extend and zero_extend preserve bottom", "[sign_extension]") {
+    for (const int width : {8, 16, 32, 64}) {
+        REQUIRE(Interval::bottom().sign_extend(width).is_bottom());
+        REQUIRE(Interval::bottom().zero_extend(width).is_bottom());
+    }
+}
