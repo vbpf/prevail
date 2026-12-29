@@ -614,6 +614,37 @@ static void validate_section_header_table_bounds(std::istream& input_stream, con
     }
 }
 
+/// Validates 4-byte alignment of .BTF and .BTF.ext header lengths and subsection offsets before handing raw section
+/// bytes to libbtf, which reads 4-byte-aligned records via reinterpret_cast.
+static void validate_btf_section_alignment(const ELFIO::section& section, const std::string& path, const bool is_ext) {
+    constexpr uint16_t btf_magic_native = 0xeb9fU;
+    constexpr uint16_t btf_magic_swapped = 0x9febU;
+    constexpr size_t btf_hdr_min_size = 24;
+    if (!section.get_data() || section.get_size() < btf_hdr_min_size) {
+        return;
+    }
+    const char* raw = section.get_data();
+    uint16_t magic{};
+    std::memcpy(&magic, raw, sizeof(magic));
+    if (magic != btf_magic_native && magic != btf_magic_swapped) {
+        return;
+    }
+    const bool swap = (magic == btf_magic_swapped);
+    const auto read_u32 = [&](const size_t off) {
+        uint32_t v{};
+        std::memcpy(&v, raw + off, sizeof(v));
+        return swap ? std::byteswap(v) : v;
+    };
+    const uint32_t hdr_len = read_u32(4);
+    const uint32_t off1 = read_u32(8);
+    const uint32_t len1 = read_u32(12);
+    const uint32_t off2 = read_u32(16);
+    if (hdr_len % 4 != 0 || off1 % 4 != 0 || (!is_ext && len1 % 4 != 0) || (is_ext && off2 % 4 != 0)) {
+        throw UnmarshalError("Section " + section.get_name() + " of ELF file " + path +
+                             " has misaligned 4-byte BTF header or subsection offsets");
+    }
+}
+
 /// Checks the sections that the loader finds by their name: .BTF, .BTF.ext and .maps. Every lookup of the form
 /// `reader.sections["name"]` uses one of these names, and relies on this check.
 ///
@@ -646,6 +677,9 @@ static void validate_sections_found_by_name(const ELFIO::elfio& reader, const st
             found = true;
             if (must_be_progbits && section->get_type() != ELFIO::SHT_PROGBITS) {
                 throw UnmarshalError("Section " + name + " of ELF file " + path + " is not of type SHT_PROGBITS");
+            }
+            if (must_be_progbits) {
+                validate_btf_section_alignment(*section, path, name == ".BTF.ext");
             }
         }
     }

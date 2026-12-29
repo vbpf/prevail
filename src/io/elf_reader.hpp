@@ -115,7 +115,10 @@ std::vector<T> vector_of(const char* data, const ELFIO::Elf_Xword size) {
     }
     const size_t n = size / sizeof(T);
     std::vector<T> v(n);
-    std::memcpy(v.data(), data, n * sizeof(T));
+    // std::vector(0).data() may be nullptr, and std::memcpy(nullptr, ..., 0) is UB in C/C++.
+    if (n > 0) {
+        std::memcpy(v.data(), data, n * sizeof(T));
+    }
     return v;
 }
 
