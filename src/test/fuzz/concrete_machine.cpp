@@ -95,6 +95,9 @@ std::string to_string(const ConcreteState& state) {
     }
     ss << "packet_size=" << state.packet_size << " meta_offset=" << state.meta_offset
        << " data_meta_offset=" << state.data_meta_offset;
+    for (const auto& [name, count] : state.loop_counters) {
+        ss << " " << name << "=" << count;
+    }
     for (auto it = state.stack.begin(); it != state.stack.end();) {
         const auto [offset, byte] = *it;
         if (const auto value = state.cell(offset, 8); value && offset % 8 == 0) {
@@ -442,6 +445,8 @@ bool ConcreteMachine::step(ConcreteState& state, const Instruction& ins) {
         run(state, *call);
     } else if (const auto* load_map = std::get_if<LoadMapFd>(&ins)) {
         state.registers.at(load_map->dst.v) = ConcreteValue::pointer(T_MAP, load_map->mapfd);
+    } else if (const auto* counter = std::get_if<IncrementLoopCounter>(&ins)) {
+        state.loop_counters["pc[" + to_string(counter->name) + "]"]++;
     } else {
         throw NotModelled{};
     }

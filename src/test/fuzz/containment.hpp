@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,11 @@
 #include "test/fuzz/concrete_machine.hpp"
 
 namespace prevail::fuzz {
+
+/// The analysis is wrong about a run.
+struct Disagreement final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 /// An abstract state that contains `state` and says all that it can of it.
 EbpfDomain describe(const ConcreteState& state, const AnalysisContext& context);

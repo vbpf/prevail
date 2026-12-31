@@ -7,6 +7,7 @@ is false.
 ```bash
 ./bin/soundness_fuzzer --count 100000           # the scenarios of seeds 1 to 100000
 ./bin/soundness_fuzzer --seed 4711 -v           # one scenario, with every state
+./bin/soundness_fuzzer --programs --count 1000  # whole programs, see below
 ```
 
 `ctest` runs a short, fixed range of seeds, so that it gives the same result on every run. To look for new
@@ -33,6 +34,40 @@ executes a few instructions on one of the branches, or combines the two.
 
 An instruction that the checks refuse is left out, and the scenario goes on without it. Refusing too much is never
 reported: the fuzzer says nothing about precision.
+
+## Whole programs
+
+The scenarios test the steps of the analysis, but not how it puts them together: the control-flow graph, the order in
+which the instructions are visited, the iteration over loops, and the rules by which an error in a loop counts. With
+`--programs`, each seed is a program with branches and loops. The fuzzer analyzes it as `prevail` would, runs it 24 times
+on packets of different sizes, and compares:
+
+1. **An accepted program is safe.** No run does anything that the verifier must not accept.
+2. **The states contain every run.** Before each instruction that a run comes to, everything that the state there says
+   must be true of the run.
+3. **The bounds hold.** The return value is in the range that the analysis gives. In a third of the programs, the
+   analysis must also prove termination; then no run takes more iterations of loops than it says.
+4. **The control-flow graph is right.** After a jump, exactly one of the two conditions that replace it holds.
+5. **Both ways to run the analysis agree**, the one that keeps the states and the one that does not (see
+   [Which states are kept](architecture.md#which-states-are-kept)): on the verdict and the first error, the range of the
+   return value, the bound of the loops, the depth of calls and the size of the context.
+
+Nothing is claimed about the states of a program that is rejected, since they leave out the runs that fail.
+
+Instructions chosen blindly would give programs that are all rejected. So the generator
+(`src/test/fuzz/random_program.cpp`) writes what compilers write: it checks the size of the packet or whether a map
+lookup has found something, may note the result in a register or on the stack, and makes the access if the check allows
+it; and it goes over arrays and over the packet in loops. Now and then one of these steps is wrong. The end of the output
+tells whether the mixture is good:
+
+```
+63 programs accepted, 137 rejected (60 of them seen to be unsafe), 58285 states compared, 9384 iterations of loops, 0 failures
+4800 runs, 0 of them ended at an instruction that is not modelled, 0 after too many steps
+```
+
+There should be many accepted programs, because only those are tested, and many rejected ones that were seen to be
+unsafe, because a mistake in the analysis would accept some of them. A run that ends early is compared only up to that
+point, so there should be few of those.
 
 ## Why its verdict can be trusted
 
@@ -87,8 +122,8 @@ YAML test keeps them from coming back: a change of the generator gives every see
 
 ## What it does not cover
 
-- **Programs.** There is no control flow graph, no fixpoint iteration, and no loop counter. Widening is applied, but
-  nothing checks that it ends.
+- **Widening in single steps.** The scenarios apply it, but nothing checks that it ends. With `--programs` it must end,
+  since the analysis runs as a whole.
 - **Calls between functions of a program**, and with them stack frames other than the first one.
 - **Helpers** other than `bpf_map_lookup_elem`, `bpf_get_prandom_u32`, `bpf_xdp_load_bytes` and `bpf_map_pop_elem`. They
   stand for four kinds of effect: a result that may be null, a number, a write to memory through an argument, and one
@@ -140,6 +175,21 @@ scenarios that it tries:
 
 Other parts of the analysis may still rely on these rules. Unit tests in `test_array_domain.cpp` and
 `test_type_to_num.cpp` fail when they are broken.
+
+The same was done with `--programs`, and mistakes in how the analysis goes over a program. The scenarios find none of
+these, because they do not run that code.
+
+| Mistake | Found by seed |
+|---------|---------------|
+| The negation of `>` is taken to be `<` | 1 |
+| An error is forgotten if the analysis can go on after it | 1 |
+| The state that comes back to the head of a loop is ignored | 12 |
+| A loop that is still changing in the fourth round is taken to be stable | 17 |
+| Where three or more paths meet, the last one is left out | 56 |
+| The bound on the iterations counts only the first loop | 534 |
+| A loop is accepted if its last pass has no error, even if no pass without one has proved the state at its head | not in 1500 seeds |
+
+Two YAML suites, `loop.yaml` and `loop-errors.yaml`, fail with the last one.
 
 When you change the fuzzer, or add a rule to the analysis that it should cover, break a rule on purpose and see that it
 is found.

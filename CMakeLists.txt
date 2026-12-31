@@ -347,10 +347,12 @@ if (prevail_ENABLE_TESTS)
 
   target_link_libraries(run_yaml PRIVATE prevail ebpf_yaml_lib)
 
-  # Random instructions on concrete and abstract states side by side: docs/soundness-fuzzing.md
+  # Random instructions and programs, on concrete and abstract states side by side: docs/soundness-fuzzing.md
   add_executable(soundness_fuzzer
     "${prevail_source_dir}/src/test/fuzz/concrete_machine.cpp"
     "${prevail_source_dir}/src/test/fuzz/containment.cpp"
+    "${prevail_source_dir}/src/test/fuzz/program_check.cpp"
+    "${prevail_source_dir}/src/test/fuzz/random_program.cpp"
     "${prevail_source_dir}/src/test/fuzz/soundness_fuzzer.cpp"
   )
   target_link_libraries(soundness_fuzzer PRIVATE prevail ebpf_yaml_lib)
@@ -405,6 +407,7 @@ if (prevail_ENABLE_TESTS)
   add_test(NAME "unit" COMMAND tests "~[samples]" WORKING_DIRECTORY "${prevail_source_dir}")
   # A fixed range of seeds, so that the result depends on nothing but the code.
   add_test(NAME "soundness-fuzzing" COMMAND soundness_fuzzer --seed 1 --count 1000)
+  add_test(NAME "soundness-fuzzing-programs" COMMAND soundness_fuzzer --programs --seed 1 --count 200)
 endif ()
 
 # Installation

@@ -235,6 +235,10 @@ static std::optional<Number> value_of(const ConcreteState& run, const std::strin
     if (variable == "data_meta_offset") {
         return Number{run.data_meta_offset};
     }
+    if (variable.starts_with("pc[")) {
+        const auto it = run.loop_counters.find(variable);
+        return Number{it == run.loop_counters.end() ? 0 : it->second};
+    }
     const size_t dot = variable.rfind('.');
     return field_of(run, value_at(run, variable.substr(0, dot)), regkind(variable.substr(dot + 1)));
 }
