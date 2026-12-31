@@ -37,7 +37,7 @@ Return types that are classified and propagated into register state:
 - [x] `PTR_TO_ALLOC_MEM` — used by `ringbuf_submit`, `ringbuf_discard`; enforces `T_ALLOC_MEM` type
 - [x] `CONST_ALLOC_SIZE_OR_ZERO` — used by `ringbuf_reserve`; enforces numeric type
 - [x] `PTR_TO_LONG` — used by `strtol`, `strtoul`; verified as writable 8-byte stack pointer
-- [x] `PTR_TO_INT` — used by `check_mtu`; verified as writable 4-byte stack pointer
+- [x] `PTR_TO_INT` — used by `check_mtu`, which reads and writes it; verified as a pointer to 4 bytes that may be read, hold a number, and may be written
 - [x] `PTR_TO_SOCKET` — enforces `T_SOCKET` type
 - [x] `PTR_TO_BTF_ID` — enforces `T_BTF_ID` type (argument-side check only; no BTF type-ID compatibility checking)
 
