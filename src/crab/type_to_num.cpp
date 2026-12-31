@@ -316,14 +316,18 @@ void TypeToNumDomain::assign_number(const Location& location) {
 }
 
 void TypeToNumDomain::assign_pointer(const Location& location, const TypeEncoding type, const bool maybe_null) {
-    assert(type != T_NUM && type != T_UNINIT);
+    assign_pointer(location, TypeSet{type}, maybe_null);
+}
+
+void TypeToNumDomain::assign_pointer(const Location& location, const TypeSet types, const bool maybe_null) {
+    assert(!types.is_empty() && !types.contains(T_NUM) && !types.contains(T_UNINIT));
     forget_fields(location, TypeSet::all());
     if (maybe_null) {
-        types_.assign_type(location, TypeSet{T_NUM, type});
+        types_.assign_type(location, types | TypeSet{T_NUM});
         values_.assign(location[DataKind::svalues], 0);
         values_.assign(location[DataKind::uvalues], 0);
     } else {
-        types_.assign_type(location, type);
+        types_.assign_type(location, types);
     }
 }
 

@@ -796,6 +796,12 @@ void EbpfTransformer::operator()(const Call& call) {
         dom.state.assign_pointer(r0_reg, T_SHARED, true);
         dom.state.assign(r0_pack.shared_offset, 0);
     };
+    // r0 is null or the result of a lookup in a map that the state does not determine: a pointer of one of `types`.
+    // Every type that the pointer may really have must be there. A more precise state, which a loop reaches when its
+    // invariant is refined, gives the same pointer one of these types, and the meet of the two keeps only the types
+    // that both have: with none in common, the pointer would vanish, and the code that uses it with it.
+    auto assign_unresolved_lookup_result = [&](const TypeSet types) { dom.state.assign_pointer(r0_reg, types, true); };
+    const TypeSet inner_map_types{T_MAP, T_MAP_PROGRAMS};
     if (resolved.contract.is_map_lookup) {
         const auto attribute = [&](const auto member) {
             return maybe_fd_reg ? dom.map_attribute(*maybe_fd_reg, context, member) : Interval::top();
@@ -804,20 +810,22 @@ void EbpfTransformer::operator()(const Call& call) {
         const auto map_type = attribute(&EbpfMapDescriptor::type).singleton();
         if (map_type &&
             context.platform().get_map_type(map_type->cast_to<uint32_t>()).value_type == EbpfMapValueType::MAP) {
-            // Map-of-maps: r0 is an inner map fd if known, otherwise an opaque shared pointer.
+            // Map-of-maps: r0 is an inner map, which one if known.
             const auto inner_map_fd = attribute(&EbpfMapDescriptor::inner_map_fd).singleton();
             if (inner_map_fd && *inner_map_fd != NO_INNER_MAP_FD) {
                 do_load_mapfd(r0_reg, inner_map_fd->cast_to<int32_t>(), true);
             } else {
-                assign_unknown_shared_value();
+                assign_unresolved_lookup_result(inner_map_types);
             }
         } else {
             const Interval value_size = attribute(&EbpfMapDescriptor::value_size);
             const Interval access = attribute(&EbpfMapDescriptor::program_access);
-            assign_unknown_shared_value();
             if (map_type) {
+                assign_unknown_shared_value();
                 dom.state.set(r0_pack.shared_region_size, value_size);
                 dom.state.set(r0_pack.shared_access, access);
+            } else {
+                assign_unresolved_lookup_result(inner_map_types | TypeSet{T_SHARED});
             }
         }
     } else if (resolved.contract.return_arg.has_value()) {
