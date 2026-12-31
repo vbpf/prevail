@@ -1012,8 +1012,8 @@ int32_t ProgramReader::compute_lddw_reloc_offset_imm(const std::optional<ELFIO::
     return gsl::narrow<int32_t>(static_cast<int64_t>(sym.value + addend));
 }
 
-void ProgramReader::build_ksym_function_resolution_cache() {
-    ksym_function_resolution_cache.clear();
+void ProgramReader::build_extern_resolution_cache() {
+    extern_resolution_cache.clear();
     const auto* btf_sec = reader.sections[".BTF"];
     if (!btf_sec || !btf_sec->get_data()) {
         return;
@@ -1021,60 +1021,61 @@ void ProgramReader::build_ksym_function_resolution_cache() {
 
     const libbtf::btf_type_data btf_data{vector_of<std::byte>(*btf_sec)};
 
-    const auto ksyms_id = btf_data.get_id(".ksyms");
-    if (ksyms_id == 0) {
-        return;
-    }
-
-    libbtf::btf_kind_data_section ksyms;
-    try {
-        ksyms = btf_data.get_kind_type<libbtf::btf_kind_data_section>(ksyms_id);
-    } catch (const std::exception& e) {
-        throw UnmarshalError(std::string("Unsupported or invalid BTF .ksyms section (id ") + std::to_string(ksyms_id) +
-                             "): " + e.what());
-    }
-
-    for (const auto& member : ksyms.members) {
-        if (btf_data.get_kind_index(member.type) != libbtf::BTF_KIND_FUNCTION) {
+    // The names that the object declares in its two sections of externs. libbpf binds an extern by the BTF section that
+    // lists it, so the name of one never stands for a helper or a builtin. An extern that the platform does not resolve
+    // stays without a value: it is unknown, and neither absent nor harmless. Only a function of .ksyms is resolved,
+    // and only if nothing else has its name.
+    for (const char* section_name : {".ksyms", ".kconfig"}) {
+        const auto section_id = btf_data.get_id(section_name);
+        if (section_id == 0) {
             continue;
         }
-        libbtf::btf_kind_function function;
+        libbtf::btf_kind_data_section section;
         try {
-            function = btf_data.get_kind_type<libbtf::btf_kind_function>(member.type);
+            section = btf_data.get_kind_type<libbtf::btf_kind_data_section>(section_id);
         } catch (const std::exception& e) {
-            throw UnmarshalError(std::string("Unsupported or invalid BTF .ksyms function (type ") +
-                                 std::to_string(member.type) + "): " + e.what());
+            throw UnmarshalError(std::string("Unsupported or invalid BTF ") + section_name + " section (id " +
+                                 std::to_string(section_id) + "): " + e.what());
         }
-        if (function.name.empty() || ksym_function_resolution_cache.contains(function.name)) {
-            continue;
+        for (const auto& member : section.members) {
+            const auto kind = btf_data.get_kind_index(member.type);
+            std::string name;
+            try {
+                if (kind == libbtf::BTF_KIND_FUNCTION) {
+                    name = btf_data.get_kind_type<libbtf::btf_kind_function>(member.type).name;
+                } else if (kind == libbtf::BTF_KIND_VAR) {
+                    name = btf_data.get_kind_type<libbtf::btf_kind_var>(member.type).name;
+                }
+            } catch (const std::exception& e) {
+                throw UnmarshalError(std::string("Unsupported or invalid BTF ") + section_name + " member (type " +
+                                     std::to_string(member.type) + "): " + e.what());
+            }
+            if (name.empty()) {
+                continue;
+            }
+            std::optional<KsymBtfId> resolved;
+            if (kind == libbtf::BTF_KIND_FUNCTION && std::string_view{section_name} == ".ksyms" &&
+                parse_params.platform && parse_params.platform->resolve_ksym_btf_id) {
+                resolved = parse_params.platform->resolve_ksym_btf_id(name);
+            }
+            if (const auto [it, is_new] = extern_resolution_cache.try_emplace(name, resolved); !is_new) {
+                it->second.reset();
+            }
         }
-
-        std::optional<KsymBtfId> resolved;
-        if (parse_params.platform && parse_params.platform->resolve_ksym_btf_id) {
-            resolved = parse_params.platform->resolve_ksym_btf_id(function.name);
-        }
-        ksym_function_resolution_cache.emplace(function.name, resolved);
     }
-}
-
-bool ProgramReader::is_absent_weak_kfunc(const std::string& symbol_name, const unsigned char symbol_bind) const {
-    if (symbol_bind != ELFIO::STB_WEAK) {
-        return false;
-    }
-    const auto it = ksym_function_resolution_cache.find(symbol_name);
-    return it != ksym_function_resolution_cache.end() && !it->second.has_value();
 }
 
 bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_Half symbol_section_index,
-                              const unsigned char symbol_type, const unsigned char symbol_bind,
-                              std::vector<EbpfInst>& instructions, const size_t location, const ELFIO::Elf_Word index,
+                              const unsigned char symbol_type, std::vector<EbpfInst>& instructions,
+                              const size_t location, const ELFIO::Elf_Word index,
                               const std::optional<ELFIO::Elf_Sxword> explicit_addend) {
     EbpfInst& instruction_to_relocate = instructions[location];
 
     if (symbol_section_index == ELFIO::SHN_UNDEF) {
         // The loader that resolves the extern writes its address into the lddw, so the zero written
-        // here is a placeholder, and the lddw is marked as loading an unknown number. Only a weak
-        // kernel function that the platform reports absent has the address 0, as libbpf gives it.
+        // here is a placeholder, and the lddw is marked as loading an unknown number. That includes a
+        // weak extern that the platform does not resolve: the loader may know it, and only gives it the
+        // address 0 if it does not.
         if (const auto value = resolve_known_linux_extern_symbol(symbol_name)) {
             if (rewrite_extern_constant_load(instructions, location, *value, jump_targets_for_current_program)) {
                 extern_address_offsets_for_current_program.insert(location);
@@ -1082,9 +1083,7 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
             }
         }
         if (rewrite_extern_address_load_to_zero(instructions, location)) {
-            if (!is_absent_weak_kfunc(symbol_name, symbol_bind)) {
-                extern_address_offsets_for_current_program.insert(location);
-            }
+            extern_address_offsets_for_current_program.insert(location);
             return true;
         }
     }
@@ -1092,8 +1091,7 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
     // Handle local function calls - queue for post-processing.
     if (instruction_to_relocate.opcode == INST_OP_CALL && instruction_to_relocate.src == INST_CALL_LOCAL) {
         if (symbol_section_index == ELFIO::SHN_UNDEF) {
-            if (const auto it = ksym_function_resolution_cache.find(symbol_name);
-                it != ksym_function_resolution_cache.end()) {
+            if (const auto it = extern_resolution_cache.find(symbol_name); it != extern_resolution_cache.end()) {
                 if (it->second.has_value()) {
                     if (!rewrite_extern_kfunc_call(instruction_to_relocate, *it->second)) {
                         throw UnmarshalError("Invalid kfunc call rewrite for symbol " + symbol_name +
@@ -1101,9 +1099,9 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
                     }
                     return true;
                 }
-                if (symbol_bind != ELFIO::STB_WEAK) {
-                    return false;
-                }
+                // Nothing is known of what the call runs. A weak binding does not change that: it only tells the
+                // loader to go on without the function, where that is missing.
+                return false;
             }
         }
         if (symbol_section_index == ELFIO::SHN_UNDEF && parse_params.platform->resolve_builtin_call) {
@@ -1272,8 +1270,7 @@ void ProgramReader::process_relocations(std::vector<EbpfInst>& instructions, con
         }
         auto sym = get_symbol_details(symbols, idx);
 
-        if (!try_reloc(sym.name, sym.section_index, sym.type, sym.bind, instructions, loc, idx,
-                       entry.explicit_addend)) {
+        if (!try_reloc(sym.name, sym.section_index, sym.type, instructions, loc, idx, entry.explicit_addend)) {
             // raw_programs.size() is the index the program gets when read_programs appends it.
             unresolved_relocations.push_back(
                 UnresolvedRelocation{.prog_index = raw_programs.size(), .location = loc, .symbol_index = idx});
@@ -1320,7 +1317,7 @@ void ProgramReader::read_programs() { read_programs(false); }
 void ProgramReader::read_all_programs() { read_programs(true); }
 
 void ProgramReader::read_programs(const bool all_sections) {
-    build_ksym_function_resolution_cache();
+    build_extern_resolution_cache();
     build_relocation_section_cache();
 
     // .BTF.ext attributes CO-RE relocations and line info to a section by name alone, so two program sections sharing

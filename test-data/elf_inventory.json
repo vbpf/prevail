@@ -3540,28 +3540,31 @@
               {
                 "function": "poisoned_double",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: invalid_kfunc"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "poisoned_kfunc",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: invalid_kfunc"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "poisoned_single",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: invalid_kfunc"
+                "reject_load_reason": "Unresolved symbols found."
               }
             ]
           },
           "test_overrides": {
             "programs": {
               "socket": {
+                "poisoned_double": {
+                  "status": "reject_load"
+                },
                 "poisoned_kfunc": {
-                  "status": "reject"
+                  "status": "reject_load"
                 },
                 "poisoned_single": {
-                  "status": "reject"
+                  "status": "reject_load"
                 }
               }
             }
@@ -3629,14 +3632,14 @@
               {
                 "function": "call_fwd",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: fwd"
+                "reject_load_reason": "Unresolved symbols found."
               }
             ]
           },
           "test_overrides": {
             "sections": {
               "socket": {
-                "status": "reject"
+                "status": "reject_load"
               }
             }
           }
@@ -3771,7 +3774,10 @@
             "programs": {
               "tp_btf/task_newtask": {
                 "call_weak_kfunc": {
-                  "status": "reject"
+                  "status": "reject_load"
+                },
+                "weak_kfunc_missing": {
+                  "status": "reject_load"
                 }
               }
             },
@@ -3921,30 +3927,39 @@
               {
                 "function": "entry_l1_s",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l2"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_l1_w",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l2"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_l2",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l2"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_ww",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l2"
+                "reject_load_reason": "Unresolved symbols found."
               }
             ]
           },
           "test_overrides": {
             "programs": {
               "socket": {
+                "entry_l1_s": {
+                  "status": "reject_load"
+                },
+                "entry_l1_w": {
+                  "status": "reject_load"
+                },
                 "entry_l2": {
-                  "status": "reject"
+                  "status": "reject_load"
+                },
+                "entry_ww": {
+                  "status": "reject_load"
                 }
               }
             }
@@ -3978,22 +3993,22 @@
               {
                 "function": "entry_l1",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l1"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_l1_s",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l1"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_l1_w",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l1"
+                "reject_load_reason": "Unresolved symbols found."
               },
               {
                 "function": "entry_ww",
                 "reject_load": true,
-                "reject_load_reason": "Subprogram not found: l1"
+                "reject_load_reason": "Unresolved symbols found."
               }
             ]
           },
@@ -4001,7 +4016,16 @@
             "programs": {
               "socket": {
                 "entry_l1": {
-                  "status": "reject"
+                  "status": "reject_load"
+                },
+                "entry_l1_s": {
+                  "status": "reject_load"
+                },
+                "entry_l1_w": {
+                  "status": "reject_load"
+                },
+                "entry_ww": {
+                  "status": "reject_load"
                 }
               }
             }

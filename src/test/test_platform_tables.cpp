@@ -870,11 +870,8 @@ TEST_CASE("linux builtin relocation resolver maps known libc builtins", "[platfo
     REQUIRE(memcpy_call->contract.return_arg == Reg{1});
     REQUIRE(memmove_call->contract.return_arg == Reg{1});
     REQUIRE_FALSE(memcmp_call->contract.return_arg.has_value());
-    const auto unknown_id = resolve("__does_not_exist");
-    REQUIRE(unknown_id.has_value());
-    const auto unknown_call = get_builtin_call(*unknown_id);
-    REQUIRE(unknown_call.has_value());
-    REQUIRE(unknown_call->name == "extern_unspecified");
+    // Nothing is known of any other function, so there is no contract to check a call to it against.
+    REQUIRE_FALSE(resolve("__does_not_exist").has_value());
     REQUIRE_FALSE(get_builtin_call(-999999).has_value());
 }
 

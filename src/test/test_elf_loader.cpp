@@ -665,21 +665,23 @@ FAIL_LOAD_ELF("invalid", "badsymsize.o", "xdp_redirect_map")
 // definitions can't be decoded. There is no fallback to the .maps section bytes: the load fails.
 FAIL_LOAD_ELF_SECTION("build", "badrelo.o", ".text")
 
+// Calls of functions that the object only declares, some of them weak: nothing is known of what they would run.
+FAIL_LOAD_ELF_SECTION("cilium-ebpf", "errors-el.elf", "socket")
+FAIL_LOAD_ELF_SECTION("cilium-ebpf", "fwd_decl-el.elf", "socket")
+FAIL_LOAD_ELF_SECTION("cilium-ebpf", "kfunc-el.elf", "tp_btf/task_newtask")
+FAIL_LOAD_ELF_SECTION("cilium-ebpf", "linked1-el.elf", "socket")
+FAIL_LOAD_ELF_SECTION("cilium-ebpf", "linked2-el.elf", "socket")
+
 // Sections that used to be loader failures and now load successfully (verification may still reject later).
 LOAD_ELF_SECTION("linux-selftests", "bpf_cubic.o", "struct_ops")
 LOAD_ELF_SECTION("linux-selftests", "bpf_dctcp.o", "struct_ops")
 LOAD_ELF_SECTION("linux-selftests", "map_ptr_kern.o", "cgroup_skb/egress")
-LOAD_ELF_SECTION("cilium-ebpf", "errors-el.elf", "socket")
-LOAD_ELF_SECTION("cilium-ebpf", "fwd_decl-el.elf", "socket")
 LOAD_ELF_SECTION("cilium-ebpf", "invalid-kfunc-el.elf", "tc")
 LOAD_ELF_SECTION("cilium-ebpf", "kfunc-el.elf", "tc")
 LOAD_ELF_SECTION("cilium-ebpf", "kfunc-el.elf", "fentry/bpf_fentry_test2")
-LOAD_ELF_SECTION("cilium-ebpf", "kfunc-el.elf", "tp_btf/task_newtask")
 LOAD_ELF_SECTION("cilium-ebpf", "kfunc-kmod-el.elf", "tc")
 LOAD_ELF_SECTION("cilium-ebpf", "ksym-el.elf", "socket")
 LOAD_ELF_SECTION("cilium-ebpf", "linked-el.elf", "socket")
-LOAD_ELF_SECTION("cilium-ebpf", "linked1-el.elf", "socket")
-LOAD_ELF_SECTION("cilium-ebpf", "linked2-el.elf", "socket")
 LOAD_ELF_SECTION("cilium-ebpf", "loader-el.elf", "xdp")
 LOAD_ELF_SECTION("cilium-ebpf", "loader-el.elf", "socket/2")
 LOAD_ELF_SECTION("cilium-ebpf", "loader-clang-14-el.elf", "xdp")
@@ -1253,31 +1255,26 @@ TEST_CASE("ELF loader reads the file once for all sections", "[elf][hardening]")
 // fails to load does not take the other sections of the object with it.
 TEST_CASE("ELF loader keeps load errors local to their section", "[elf]") {
 
-    ebpf_platform_t platform = g_ebpf_platform_linux;
-    platform.resolve_ksym_btf_id = resolve_no_ksym_symbols;
-
-    // "tc" and "fentry/bpf_fentry_test2" call kfuncs that the resolver above does not know;
-    // "tp_btf/task_newtask" only calls weak ones.
-    ElfObject elf{"ebpf-samples/cilium-ebpf/kfunc-el.elf", {}, &platform};
+    // The programs in "socket" call a function that the object only declares; those in ".text" are complete.
+    ElfObject elf{"ebpf-samples/cilium-ebpf/linked1-el.elf", {}, &g_ebpf_platform_linux};
     for (const ElfProgramInfo& program : elf.list_programs()) {
         INFO("section=" << program.section_name << " function=" << program.function_name);
-        if (program.section_name == "tp_btf/task_newtask") {
+        if (program.section_name == ".text") {
             REQUIRE_FALSE(program.reject_load);
         } else {
             REQUIRE(program.reject_load);
             REQUIRE(program.reject_load_reason == "Unresolved symbols found.");
         }
     }
-    REQUIRE_THROWS_WITH(elf.get_programs("tc"), Catch::Matchers::ContainsSubstring("Unresolved symbols found."));
-    REQUIRE_THROWS_WITH(elf.get_programs("fentry/bpf_fentry_test2"),
-                        Catch::Matchers::ContainsSubstring("Unresolved symbols found."));
-    REQUIRE(elf.get_programs("tp_btf/task_newtask").size() == 2);
+    REQUIRE_THROWS_WITH(elf.get_programs("socket"), Catch::Matchers::ContainsSubstring("Unresolved symbols found."));
+    REQUIRE(elf.get_programs(".text").size() == 4);
     // Without a section, a program of a section that loaded can still be selected by name, but a section that failed
     // is not skipped: it fails a request for all programs, and one for a program it holds.
-    REQUIRE(elf.get_programs("", "call_weak_kfunc").size() == 1);
-    REQUIRE_THROWS_WITH(elf.get_programs("", "call_kfunc"),
-                        Catch::Matchers::ContainsSubstring("Section 'tc' failed to load: Unresolved symbols found."));
-    REQUIRE_THROWS_WITH(elf.get_programs(), Catch::Matchers::ContainsSubstring("Section 'tc' failed to load"));
+    REQUIRE(elf.get_programs("", "l1").size() == 1);
+    REQUIRE_THROWS_WITH(
+        elf.get_programs("", "entry_l2"),
+        Catch::Matchers::ContainsSubstring("Section 'socket' failed to load: Unresolved symbols found."));
+    REQUIRE_THROWS_WITH(elf.get_programs(), Catch::Matchers::ContainsSubstring("Section 'socket' failed to load"));
 }
 
 TEST_CASE("ELF loader gives BTF maps declared with the same type distinct fds", "[elf]") {
@@ -3358,13 +3355,15 @@ namespace {
 struct TestObjectBuilder {
     struct Section {
         std::string name;
-        std::vector<EbpfInst> insts;
+        std::vector<EbpfInst> insts{};
+        std::string data{}; ///< The bytes of a section that holds no code, instead of insts.
     };
     struct Symbol {
         std::string name;
         std::optional<size_t> section; ///< Index into sections; undefined when empty.
         ELFIO::Elf64_Addr value{};
         std::optional<ELFIO::Elf_Xword> size{}; ///< st_size; to the end of the section when empty.
+        bool weak{};
     };
     struct Relocation {
         size_t section;     ///< Index into sections of the relocated section.
@@ -3391,7 +3390,13 @@ struct TestObjectBuilder {
             sec->set_type(ELFIO::SHT_PROGBITS);
             sec->set_flags(ELFIO::SHF_ALLOC | ELFIO::SHF_EXECINSTR);
             sec->set_addr_align(8);
-            sec->set_data(reinterpret_cast<const char*>(section.insts.data()), section.insts.size() * sizeof(EbpfInst));
+            if (section.data.empty()) {
+                sec->set_data(reinterpret_cast<const char*>(section.insts.data()),
+                              section.insts.size() * sizeof(EbpfInst));
+            } else {
+                sec->set_flags(ELFIO::SHF_ALLOC);
+                sec->set_data(section.data);
+            }
             elf_sections.push_back(sec);
         }
 
@@ -3407,13 +3412,15 @@ struct TestObjectBuilder {
         ELFIO::symbol_section_accessor sym_writer(writer, sym_sec);
         std::vector<ELFIO::Elf_Word> symbol_indices;
         for (const Symbol& symbol : symbols) {
+            const unsigned char bind = symbol.weak ? ELFIO::STB_WEAK : ELFIO::STB_GLOBAL;
             if (symbol.section) {
                 const ELFIO::section* sec = elf_sections.at(*symbol.section);
-                symbol_indices.push_back(sym_writer.add_symbol(
-                    str_writer, symbol.name.c_str(), symbol.value, symbol.size.value_or(sec->get_size() - symbol.value),
-                    ELFIO::STB_GLOBAL, ELFIO::STT_FUNC, 0, sec->get_index()));
+                const unsigned char type = sections[*symbol.section].data.empty() ? ELFIO::STT_FUNC : ELFIO::STT_OBJECT;
+                symbol_indices.push_back(sym_writer.add_symbol(str_writer, symbol.name.c_str(), symbol.value,
+                                                               symbol.size.value_or(sec->get_size() - symbol.value),
+                                                               bind, type, 0, sec->get_index()));
             } else {
-                symbol_indices.push_back(sym_writer.add_symbol(str_writer, symbol.name.c_str(), 0, 0, ELFIO::STB_GLOBAL,
+                symbol_indices.push_back(sym_writer.add_symbol(str_writer, symbol.name.c_str(), 0, 0, bind,
                                                                ELFIO::STT_NOTYPE, 0, ELFIO::SHN_UNDEF));
             }
         }
@@ -3890,10 +3897,81 @@ TEST_CASE("ELF loader finds the symbol and relocation tables by their headers", 
                         Catch::Matchers::ContainsSubstring("Multiple relocation sections for section xdp"));
 }
 
+namespace {
+/// BTF that declares functions in .ksyms and variables in .kconfig.
+std::string btf_of_externs(const std::vector<std::string>& ksyms_functions,
+                           const std::vector<std::string>& kconfig_variables) {
+    libbtf::btf_type_data btf;
+    const auto int_id = btf.append(libbtf::btf_kind_int{.name = "int",
+                                                        .size_in_bytes = 4,
+                                                        .offset_from_start_in_bits = 0,
+                                                        .field_width_in_bits = 32,
+                                                        .is_signed = true});
+    const auto prototype = btf.append(libbtf::btf_kind_function_prototype{.return_type = int_id});
+    std::vector<libbtf::btf_kind_data_member> ksyms;
+    for (const std::string& name : ksyms_functions) {
+        const auto type = btf.append(
+            libbtf::btf_kind_function{.name = name, .linkage = libbtf::BTF_LINKAGE_EXTERN, .type = prototype});
+        ksyms.push_back({.type = type, .offset = 0, .size = 0});
+    }
+    std::vector<libbtf::btf_kind_data_member> kconfig;
+    for (const std::string& name : kconfig_variables) {
+        const auto type =
+            btf.append(libbtf::btf_kind_var{.name = name, .type = int_id, .linkage = libbtf::BTF_LINKAGE_EXTERN});
+        kconfig.push_back({.type = type, .offset = 0, .size = 4});
+    }
+    if (!ksyms.empty()) {
+        btf.append(libbtf::btf_kind_data_section{.name = ".ksyms", .members = ksyms, .size = 0});
+    }
+    if (!kconfig.empty()) {
+        btf.append(libbtf::btf_kind_data_section{.name = ".kconfig", .members = kconfig, .size = 0});
+    }
+    const auto bytes = btf.to_bytes();
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+} // namespace
+
+// Nothing is known of what a call of an unresolved extern runs. In particular it may dereference its arguments, so no
+// contract can stand for it, and a weak binding only says that the loader goes on if the function is missing. libbpf
+// finds an extern by the BTF section that lists it, whatever its name is, so its name must not select a helper.
+TEST_CASE("ELF loader rejects a call of an extern that the platform does not resolve", "[elf][hardening]") {
+    const auto load_call = [](const std::string& name, const bool weak, const std::string& btf) {
+        TestObjectBuilder builder{
+            .sections = {{.name = "xdp",
+                          .insts = {EbpfInst{.opcode = INST_OP_CALL, .src = INST_CALL_LOCAL, .imm = -1}, test_mov_r0_0,
+                                    test_exit}}},
+            .symbols = {{.name = "prog", .section = 0}, {.name = name, .weak = weak}},
+            .relocations = {{.section = 0, .instruction = 0, .symbol = 1, .type = R_BPF_64_32_TYPE}},
+        };
+        if (!btf.empty()) {
+            builder.sections.push_back({.name = ".BTF", .data = btf});
+        }
+        return read_test_object(builder.build(), "xdp");
+    };
+    const auto unresolved = Catch::Matchers::ContainsSubstring("Unresolved symbols found");
+    const bool weak = GENERATE(false, true);
+    CAPTURE(weak);
+
+    REQUIRE_THROWS_WITH(load_call("mystery", weak, ""), unresolved);
+    REQUIRE_THROWS_WITH(load_call("mystery", weak, btf_of_externs({"mystery"}, {})), unresolved);
+    // libbpf ignores the suffix after ___, so this is a function that the platform may well know.
+    REQUIRE_THROWS_WITH(
+        load_call("bpf_map_sum_elem_count___x", weak, btf_of_externs({"bpf_map_sum_elem_count___x"}, {})), unresolved);
+    REQUIRE_THROWS_WITH(load_call("bpf_ktime_get_ns", weak, btf_of_externs({"bpf_ktime_get_ns"}, {})), unresolved);
+    REQUIRE_THROWS_WITH(load_call("bpf_ktime_get_ns", weak, btf_of_externs({}, {"bpf_ktime_get_ns"})), unresolved);
+    // Two externs of one name: which one the loader takes is not known.
+    REQUIRE_THROWS_WITH(load_call("bpf_map_sum_elem_count", weak,
+                                  btf_of_externs({"bpf_map_sum_elem_count"}, {"bpf_map_sum_elem_count"})),
+                        unresolved);
+
+    REQUIRE(load_call("bpf_map_sum_elem_count", weak, btf_of_externs({"bpf_map_sum_elem_count"}, {})).size() == 1);
+    REQUIRE(load_call("bpf_ktime_get_ns", weak, "").size() == 1);
+}
+
 // The loader that resolves an extern symbol writes its address into the lddw that loads it, so the analysis may not
 // take the placeholder the ELF loader writes there as its value; otherwise a test of the address prunes the code it
-// guards, which is then never verified. Only a weak kernel function that the platform reports absent has the address
-// 0, as libbpf gives it.
+// guards, which is then never verified. That goes for a weak extern that the platform does not resolve, too: the loader
+// may know it.
 TEST_CASE("ELF loader treats the address of an unresolved extern as an unknown number", "[elf][hardening]") {
     SECTION("code guarded by a test of the address is verified") {
         // r6 = r1; r1 = &ksym_var ll; if r1 == 0 goto +3; r0 = *(u64 *)(r6 + 4096); *(u64 *)(r10 + 8) = r0; exit;
@@ -3945,13 +4023,18 @@ TEST_CASE("ELF loader treats the address of an unresolved extern as an unknown n
         REQUIRE_FALSE(ksym_missing_test[0].info.extern_address_offsets.empty());
     }
 
-    SECTION("a weak kernel function that the platform reports absent has the address 0") {
-        ElfObject elf{"ebpf-samples/cilium-ebpf/kfunc-el.elf", {}, &g_ebpf_platform_linux};
-        const auto& programs = elf.get_programs("tp_btf/task_newtask", "weak_kfunc_missing");
+    SECTION("a weak kernel function that the platform does not resolve") {
+        const TestObjectBuilder builder{
+            .sections = {{.name = "xdp",
+                          .insts = {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1}, EbpfInst{}, test_mov_r0_0,
+                                    test_exit}},
+                         {.name = ".BTF", .data = btf_of_externs({"mystery"}, {})}},
+            .symbols = {{.name = "prog", .section = 0}, {.name = "mystery", .weak = true}},
+            .relocations = {{.section = 0, .instruction = 0, .symbol = 1, .type = R_BPF_64_64_TYPE}},
+        };
+        const auto programs = read_test_object(builder.build(), "xdp");
         REQUIRE(programs.size() == 1);
-        REQUIRE(programs[0].prog.at(1).opcode == INST_OP_LDDW_IMM);
-        REQUIRE(programs[0].prog.at(1).imm == 0);
-        REQUIRE(programs[0].info.extern_address_offsets.empty());
+        REQUIRE(programs[0].info.extern_address_offsets == std::set<size_t>{0});
     }
 
     SECTION("the load of a folded configuration constant still loads the extern's address") {
