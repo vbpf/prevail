@@ -24,7 +24,10 @@ inline constexpr Weight derived_weight_limit{static_cast<prevail::Int128>(1) << 
 // The weight to store for an edge derived as a sum of other weights, or nothing if the edge is not worth storing.
 // A weight of 2^65 or more holds for all 64-bit values. A weight below -2^65 holds for none, and neither does -2^65.
 // Dropping an edge and raising its weight only weaken the constraints (and keep the potentials a valid model),
-// so this is sound for any values.
+// so this is sound for any values, also for a pointer offset, which is not limited to 64 bits. But the graph is then
+// not closed: a path through the vertex of such an offset may imply an edge that is not stored. An operation that
+// must not weaken its operand, as the right side of an inclusion test, has to add those edges before it forgets a
+// vertex (SplitDBM::close_over_vertex).
 inline std::optional<Weight> derived_weight(const Weight& sum) {
     if (sum >= derived_weight_limit) {
         return std::nullopt;

@@ -523,6 +523,13 @@ void ZoneDomain::havoc(const Variable v) {
     }
 }
 
+void ZoneDomain::project_out(const Variable v) {
+    if (const auto vert = try_at(vert_map_, v)) {
+        core_->close_over_vertex(*vert);
+        havoc(v);
+    }
+}
+
 // return false if it becomes bottom
 bool ZoneDomain::add_constraint(const LinearConstraint& cst) {
     if (cst.is_tautology()) {

@@ -82,6 +82,25 @@ VertId SplitDBM::new_vertex() {
 
 void SplitDBM::forget(const VertId v) { g_.forget(v); }
 
+void SplitDBM::close_over_vertex(const VertId v) {
+    // Copied first: adding an edge may move the adjacency lists that the views walk over.
+    std::vector<std::pair<VertId, Weight>> preds;
+    std::vector<std::pair<VertId, Weight>> succs;
+    for (const auto& edge : g_.e_preds(v)) {
+        preds.emplace_back(edge.vert, edge.val);
+    }
+    for (const auto& edge : g_.e_succs(v)) {
+        succs.emplace_back(edge.vert, edge.val);
+    }
+    for (const auto& [s, to_v] : preds) {
+        for (const auto& [d, from_v] : succs) {
+            if (s != d) {
+                g_.update_edge(s, to_v + from_v, d);
+            }
+        }
+    }
+}
+
 bool SplitDBM::has_relations(const VertId v) const {
     const size_t bounds = (g_.elem(v, 0) ? 1 : 0) + (g_.elem(0, v) ? 1 : 0);
     return g_.succs(v).size() + g_.preds(v).size() > bounds;

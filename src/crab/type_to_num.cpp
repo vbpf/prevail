@@ -93,11 +93,19 @@ bool TypeToNumDomain::operator<=(const TypeToNumDomain& other) const {
     }
     // For example, {r1.type=number} <= {r1.type in {number, packet}, r1.packet_offset=5}. The numeric domain takes
     // r1.packet_offset to be unconstrained on the left, where it does not exist, so ignore it on the right.
-    NumAbsDomain values = other.values_;
+    //
+    // Ignoring it must not weaken the right side in any other way: this comparison decides when the iteration over a
+    // loop stops, and a state wrongly found to be covered leaves the code that it reaches unchecked. A zone need not be
+    // closed (see derived_weight() and widening), so a constraint between two other variables may be implied only by a
+    // path through the ignored one, and havoc would lose it. Hence the exact projection. The left side is projected
+    // too: that only weakens it, which is sound here, and it keeps an unclosed state below itself.
+    NumAbsDomain left = values_;
+    NumAbsDomain right = other.values_;
     for (const Variable& v : undefined_fields()) {
-        values.havoc(v);
+        left.project_out(v);
+        right.project_out(v);
     }
-    return values_ <= values;
+    return left <= right;
 }
 
 std::vector<std::pair<Variable, Interval>>
