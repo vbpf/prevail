@@ -289,6 +289,11 @@ TEST_CASE("Linux __sk_buff contexts admit the loads of their program type", "[co
         CHECK(accepts_load(section, 4, 112) == socket_fields);
         CHECK(accepts_load(section, 4, 128) == socket_fields);
         CHECK(accepts_load(section, 2, 136) == socket_fields);
+        // remote_port is read whole or by the byte: a 2-byte load may yield the port shifted left by 16.
+        CHECK(accepts_load(section, 4, 132) == socket_fields);
+        CHECK(accepts_load(section, 1, 135) == socket_fields);
+        CHECK_FALSE(accepts_load(section, 2, 132));
+        CHECK_FALSE(accepts_load(section, 2, 134));
         CHECK_FALSE(accepts_load(section, 2, 92));
         CHECK_FALSE(accepts_load(section, 1, 100));
         CHECK_FALSE(accepts_load(section, 8, 104));
@@ -324,6 +329,9 @@ TEST_CASE("Linux socket pointer admits a narrow load at the start of a field onl
     CHECK(accepts_socket_load("r1 = *(u8 *)(r0 + 72)")); // state
     CHECK_FALSE(accepts_socket_load("r1 = *(u16 *)(r0 + 6)"));
     CHECK_FALSE(accepts_socket_load("r1 = *(u8 *)(r0 + 5)"));
+    CHECK(accepts_socket_load("r1 = *(u32 *)(r0 + 76)")); // rx_queue_mapping
+    CHECK(accepts_socket_load("r1 = *(u8 *)(r0 + 76)"));
+    CHECK_FALSE(accepts_socket_load("r1 = *(u16 *)(r0 + 76)"));
 }
 
 TEST_CASE("Linux cgroup_sock context admits what a socket being created has", "[context][platform]") {
@@ -337,12 +345,13 @@ TEST_CASE("Linux cgroup_sock context admits what a socket being created has", "[
             CHECK_FALSE(accepts_store(section, 2, offset));
             CHECK_FALSE(accepts_load(section, 2, offset));
         }
-        // family, type, protocol, state and rx_queue_mapping are read only, narrowed at their start.
+        // family, type, protocol, state and rx_queue_mapping are read only, narrowed at their start. The 16 bits of
+        // rx_queue_mapping are not to be had: Linux yields a 64-bit -1 for them if no queue is recorded.
         for (const int offset : {4, 8, 12, 72, 76}) {
             CAPTURE(offset);
             CHECK_FALSE(accepts_store(section, 4, offset));
             CHECK(accepts_load(section, 4, offset));
-            CHECK(accepts_load(section, 2, offset));
+            CHECK(accepts_load(section, 2, offset) == (offset != 76));
             CHECK(accepts_load(section, 1, offset));
             CHECK_FALSE(accepts_load(section, 2, offset + 2));
             CHECK_FALSE(accepts_load(section, 1, offset + 1));
@@ -721,13 +730,29 @@ TEST_CASE("Linux cgroup_device context admits access_type narrowed, major and mi
     CHECK(admits_no_store("cgroup/dev", size));
 }
 
+// If no queue is recorded, Linux yields -1 for rx_queue_mapping, with 64 bits before commit 4a4852376e3a.
+TEST_CASE("the whole word of rx_queue_mapping may be a 64-bit -1", "[context][platform]") {
+    const ProgramInfo info{.platform = &g_ebpf_platform_linux,
+                           .type = g_ebpf_platform_linux.get_program_type("cgroup/sock_create", "")};
+    InstructionSeq instructions;
+    int index = 0;
+    for (const std::string line : {"r3 = *(u32 *)(r1 + 76)", "r0 = 1", "exit"}) {
+        instructions.emplace_back(Label{index++}, parse_instruction(line, {}, info.type), std::nullopt);
+    }
+    const AnalysisResult result = analyze({Program::from_sequence(instructions, info, {}), {}});
+    REQUIRE_FALSE(result.failed);
+    const TypeToNumDomain& after_load = result.invariants.at(Label{1}).pre.state;
+    CHECK(after_load.eval_interval(reg_pack(3).svalue).contains(-1));
+    CHECK(after_load.eval_interval(reg_pack(3).uvalue).contains(Number{std::numeric_limits<uint64_t>::max()}));
+}
+
 TEST_CASE("Linux cgroup_sock context admits what a bound socket has at post_bind", "[context][platform]") {
     constexpr int size = 80;
-    // family, type and protocol; src_port; dst_port as 16 or 32 bits; dst_ip4 and dst_ip6; state and
-    // rx_queue_mapping. Not bound_dev_if, mark and priority, which only the hooks that may set them see.
+    // family, type and protocol; src_port; dst_port as 16 or 32 bits; dst_ip4 and dst_ip6; state; rx_queue_mapping,
+    // but not its 16 bits. Not bound_dev_if, mark and priority, which only the hooks that may set them see.
     const auto of_any_family = all_of({
         whole(4, {4, 8, 12, 44, 72, 76}),
-        whole(2, {4, 8, 12, 44, 72, 76}),
+        whole(2, {4, 8, 12, 44, 72}),
         whole(1, {4, 8, 12, 44, 72, 76}),
         aligned_loads(48, 50, 2),
         whole(4, {48}),
