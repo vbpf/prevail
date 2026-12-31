@@ -429,13 +429,15 @@ void ProgramReader::apply_core_relocation(RawProgram& prog, const bpf_core_relo&
     // The loader's own rewrites are done by now, and their soundness was argued for the code they left: a known
     // extern's load is folded into a constant, and jump targets were collected to decide that. A CO-RE relocation
     // applied on top of a rewritten instruction would patch something other than what the file relocates.
+    // The lddw of a function address may look as it does in the file, but has already decided which function is linked.
     const bool is_lddw = inst.opcode == INST_OP_LDDW_IMM;
     const size_t section_idx = relo.insn_off / sizeof(EbpfInst);
     if (is_lddw && inst_idx + 1 >= prog.prog.size()) {
         reject("incomplete LDDW");
     }
     if (section_idx + (is_lddw ? 1 : 0) >= section_code.size() || inst != section_code[section_idx] ||
-        (is_lddw && prog.prog[inst_idx + 1] != section_code[section_idx + 1])) {
+        (is_lddw && prog.prog[inst_idx + 1] != section_code[section_idx + 1]) ||
+        prog.info.func_address_offsets.contains(inst_idx)) {
         reject("an instruction that another relocation rewrote");
     }
 

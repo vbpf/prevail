@@ -66,6 +66,8 @@ struct FunctionRelocation {
     std::optional<size_t> target_prog_index;
     /// Instruction index of `target` within that program: 0 unless the call lands on code that no FUNC symbol starts.
     size_t target_entry{};
+    /// The instruction loads the address of the function, and does not call it.
+    bool is_address{};
 };
 
 /// The named STT_FUNC symbols of one section, as indices into the symbol table.

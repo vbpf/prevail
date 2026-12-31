@@ -811,7 +811,10 @@ void ProgramReader::enqueue_synthetic_local_calls(const std::vector<EbpfInst>& i
 
     for (size_t loc = 0; loc < instructions.size(); ++loc) {
         const EbpfInst& inst = instructions[loc];
-        if (!(inst.opcode == INST_OP_CALL && inst.src == INST_CALL_LOCAL)) {
+        // An lddw that holds a code address without a relocation names its target as such a call does, relative to the
+        // next slot.
+        const bool is_address = inst.opcode == INST_OP_LDDW_IMM && inst.src == INST_LD_MODE_CODE_ADDR;
+        if (!is_address && !(inst.opcode == INST_OP_CALL && inst.src == INST_CALL_LOCAL)) {
             continue;
         }
         if (has_function_relocation(raw_programs.size(), loc)) {
@@ -823,7 +826,8 @@ void ProgramReader::enqueue_synthetic_local_calls(const std::vector<EbpfInst>& i
             continue;
         }
         if (target < 0 || target >= section_insn_count) {
-            throw UnmarshalError("Local call target out of section bounds");
+            throw UnmarshalError(is_address ? "Code address out of section bounds"
+                                            : "Local call target out of section bounds");
         }
 
         // The target need not start a FUNC symbol: a call into the code of a function lands in
@@ -835,6 +839,7 @@ void ProgramReader::enqueue_synthetic_local_calls(const std::vector<EbpfInst>& i
             .relocation_entry_index = std::nullopt,
             .target = {.section_index = section_index, .offset = target_offset},
             .target_function_name = function_containing(*section, target_offset).value_or(section->get_name()),
+            .is_address = is_address,
         });
     }
 }
@@ -878,19 +883,28 @@ void ProgramReader::resolve_function_relocation_targets() {
 /// Link `prog`, a copy of raw_programs[prog_index], against raw_programs, which stay unlinked:
 /// every function in the transitive call graph of `prog` is appended exactly once, however many
 /// callers share it, so the linked program is never larger than all programs together.
-/// (Appending each callee together with its own, already appended, callees duplicates a shared
-/// callee at every call level, which is exponential in the number of functions.)
+/// A function whose address is loaded is appended like one that is called. Nothing in the program runs it (a helper
+/// that takes a callback is rejected), but the program that a loader installs contains it, so the checks over the whole
+/// text of a program, such as the one of the maps it refers to, must see it. (Appending each callee together with its
+/// own, already appended, callees duplicates a shared callee at every call level, which is exponential in the number of
+/// functions.)
 std::string ProgramReader::append_subprograms(RawProgram& prog, const size_t prog_index) const {
     // Depth-first walk of the call graph, with an explicit stack rather than recursion: the call
     // depth is only bounded later, by the CFG builder.
     enum class Visit : uint8_t { unvisited, in_progress, done };
     std::vector<Visit> visit(raw_programs.size(), Visit::unvisited);
-    std::vector<std::pair<size_t, std::span<const FunctionRelocation>>> path;
+    struct Step {
+        size_t function;
+        std::span<const FunctionRelocation> pending;
+        /// The function was reached by its address, and not by a call.
+        bool by_address;
+    };
+    std::vector<Step> path;
     std::vector<size_t> postorder;
     visit[prog_index] = Visit::in_progress;
-    path.emplace_back(prog_index, function_relocations_of(prog_index));
+    path.push_back({prog_index, function_relocations_of(prog_index), false});
     while (!path.empty()) {
-        auto& [caller, pending] = path.back();
+        auto& [caller, pending, _] = path.back();
         if (pending.empty()) {
             visit[caller] = Visit::done;
             postorder.push_back(caller);
@@ -904,11 +918,20 @@ std::string ProgramReader::append_subprograms(RawProgram& prog, const size_t pro
             return "Subprogram not found: " + reloc.target_function_name;
         }
         const size_t callee = *reloc.target_prog_index;
+        if (reloc.is_address && visit[callee] == Visit::in_progress) {
+            continue; // Loading the address of a function that is being visited is not recursion.
+        }
         if (callee == caller) {
             throw UnmarshalError("Recursive subprogram call");
         }
         if (visit[callee] == Visit::in_progress) {
-            throw UnmarshalError("Mutual recursion in subprogram calls");
+            // The path from the callee to here is a chain of calls unless an address is loaded on the way. A cycle of
+            // calls that is first visited along such a path is not reported here. If the program can run it, expanding
+            // the calls exceeds max_call_stack_frames, and the program is rejected for that.
+            const auto start = std::ranges::find(path, callee, &Step::function);
+            if (std::ranges::none_of(std::next(start), path.end(), &Step::by_address)) {
+                throw UnmarshalError("Mutual recursion in subprogram calls");
+            }
         }
         if (visit[callee] == Visit::unvisited) {
             // Its own section reports the relocations themselves; a caller must not take in its unrelocated code.
@@ -919,13 +942,13 @@ std::string ProgramReader::append_subprograms(RawProgram& prog, const size_t pro
                 return unloadable->second;
             }
             visit[callee] = Visit::in_progress;
-            path.emplace_back(callee, function_relocations_of(callee));
+            path.push_back({callee, function_relocations_of(callee), reloc.is_address});
         }
     }
 
-    // Place the callees in reversed postorder, which puts every caller before all of its
-    // callees. The CFG builder relies on that: it inlines call sites in instruction order and
-    // has to clone a callee before the calls in the callee's own body are expanded in place.
+    // Place the callees in reversed postorder: near their callers, and siblings in call order. This puts a caller
+    // before its callees, except where a function loads the address of one that calls it. Nothing depends on the order:
+    // the CFG builder clones the body of a callee from the graph as it was before any call was expanded.
     std::vector<size_t> subprogram_offsets(raw_programs.size(), 0);
     for (const size_t sub_index : postorder | std::views::reverse | std::views::drop(1)) {
         const RawProgram& sub = raw_programs[sub_index];
@@ -949,13 +972,16 @@ std::string ProgramReader::append_subprograms(RawProgram& prog, const size_t pro
         }
     }
 
-    // Patch every relocated call, in `prog` itself and in each placed callee.
+    // Patch every relocated call and code address, in `prog` itself and in each placed callee.
     for (const size_t caller : postorder) {
         const auto base = gsl::narrow<int64_t>(subprogram_offsets[caller]);
         for (const auto& reloc : function_relocations_of(caller)) {
             const auto target_offset =
                 gsl::narrow<int64_t>(subprogram_offsets[*reloc.target_prog_index] + reloc.target_entry);
             const auto source_offset = base + gsl::narrow<int64_t>(reloc.source_offset);
+            if (prog.info.func_address_offsets.contains(gsl::narrow<size_t>(source_offset))) {
+                continue; // The address of some function: which one is deliberately left unknown (try_reloc).
+            }
             prog.prog[source_offset].imm = gsl::narrow<int32_t>(target_offset - source_offset - 1);
         }
     }
@@ -1150,6 +1176,45 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
         return false;
     }
 
+    // The address of code, as when a program takes the address of a static function to pass it as a
+    // callback. The loader that resolves it writes a function's address into the lddw, so the immediate
+    // the file holds, usually 0, is a placeholder: analyzing it as that number would make a test of the
+    // address against null prune the branch that runs, and would let the address leave the program as a
+    // number. The lddw is marked as loading a function pointer instead: not null, and not a number.
+    // Which function it points to is deliberately not resolved. The body of a callback is not analyzed
+    // (docs/parity/call-model.md), so a pointer with a known target would let a helper run code that was
+    // never checked, where one with an unknown target fails the helper's callback check. The function is linked
+    // into the program all the same (append_subprograms).
+    // This is decided before any case that goes by the name of a section: code is code in a section called .data, too.
+    if (const ELFIO::section* target_section = reader.sections[symbol_section_index];
+        target_section != nullptr && (target_section->get_flags() & ELFIO::SHF_EXECINSTR) != 0) {
+        if (!symbol_name.empty() || instruction_to_relocate.opcode != INST_OP_LDDW_IMM ||
+            instruction_to_relocate.src != INST_LD_MODE_IMM) {
+            return false;
+        }
+        auto [lo_inst, hi_inst] = validate_and_get_lddw_pair(instructions, location, "code address");
+        // The addend is that of a data address, in bytes, where a call counts instructions.
+        const int64_t addend = explicit_addend.value_or(lo_inst.get().imm);
+        const ELFIO::Elf_Xword symbol_value = get_symbol_details(symbols, index).value;
+        const ELFIO::Elf_Xword target_offset = symbol_value + to_unsigned(addend);
+        if ((target_offset < symbol_value) != (addend < 0) || target_offset % sizeof(EbpfInst) != 0) {
+            return false;
+        }
+        record_function_relocation(FunctionRelocation{
+            .prog_index = raw_programs.size(),
+            .source_offset = location,
+            .relocation_entry_index = index,
+            .target = {.section_index = symbol_section_index, .offset = target_offset},
+            .target_function_name =
+                function_containing(*target_section, target_offset).value_or(target_section->get_name()),
+            .is_address = true,
+        });
+        lo_inst.get().imm = 0;
+        hi_inst.get().imm = 0;
+        func_address_offsets_for_current_program.insert(location);
+        return true;
+    }
+
     // Handle empty symbol names for global variable sections
     if (symbol_name.empty()) {
         if (global.variable_section_indices.contains(symbol_section_index)) {
@@ -1162,23 +1227,6 @@ bool ProgramReader::try_reloc(const std::string& symbol_name, const ELFIO::Elf_H
             hi_inst.get().imm = compute_lddw_reloc_offset_imm(explicit_addend, index, lo_inst);
             lo_inst.get().src = INST_LD_MODE_MAP_VALUE;
             lo_inst.get().imm = relocate_global_variable(symbol_section_index);
-            return true;
-        }
-        // The address of code, as when a program takes the address of a static function to pass it as a
-        // callback. The loader that resolves it writes a function's address into the lddw, so the immediate
-        // the file holds, usually 0, is a placeholder: analyzing it as that number would make a test of the
-        // address against null prune the branch that runs, and would let the address leave the program as a
-        // number. The lddw is marked as loading a function pointer instead: not null, and not a number.
-        // Which function it points to is deliberately not resolved. The body of a callback is not analyzed
-        // (docs/parity/call-model.md), so a pointer with a known target would let a helper run code that was
-        // never checked, where one with an unknown target fails the helper's callback check.
-        if (const ELFIO::section* target_section = reader.sections[symbol_section_index];
-            target_section != nullptr && (target_section->get_flags() & ELFIO::SHF_EXECINSTR) != 0 &&
-            instruction_to_relocate.opcode == INST_OP_LDDW_IMM && instruction_to_relocate.src == INST_LD_MODE_IMM) {
-            auto [lo_inst, hi_inst] = validate_and_get_lddw_pair(instructions, location, "code address");
-            lo_inst.get().imm = 0;
-            hi_inst.get().imm = 0;
-            func_address_offsets_for_current_program.insert(location);
             return true;
         }
         // Any other section symbol, such as a static map referenced through its map section, names data this
