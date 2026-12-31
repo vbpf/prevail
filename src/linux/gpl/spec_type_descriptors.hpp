@@ -70,6 +70,10 @@ constexpr int syscall_regions = 65535;
 // runs as the load of a 64-bit pointer, so Linux admits no sign-extending load of it. A memory_field() is
 // accessed as written.
 //
+// Linux narrows the result of a load only if the load is narrower than the kernel field behind the uapi field,
+// and the analysis takes a 1- or 2-byte load of a context to yield a number of that width. So a uapi field that is
+// computed from a 16-bit kernel field, and need not fit in 16 bits, admits no 2-byte load.
+//
 // A context that Linux does not rewrite accesses to (the pt_regs of a kprobe, a trace record, an array of
 // arguments) is memory, and has a table all the same: its is_valid_access() still says which of its bytes a
 // program may load, and that every access is aligned to its width.
@@ -123,7 +127,9 @@ inline constexpr std::array bpf_sock_fields{
     narrow_field(bpf_sock_field::dst_ip4, 4),
     array_of(narrow_field(bpf_sock_field::dst_ip6, 4), 4),
     narrow_at_start_field(bpf_sock_field::state, 4),
-    narrow_at_start_field(bpf_sock_field::rx_queue_mapping, 4),
+    // Backed by 16 bits, and a 64-bit -1 if no queue is recorded: the whole word, or its first byte.
+    exact_field(bpf_sock_field::rx_queue_mapping, 4),
+    exact_field(bpf_sock_field::rx_queue_mapping, 1),
 };
 
 // bpf_sock_common_is_valid_access(): a socket reached through a pointer, which may be one of several kinds of
@@ -253,7 +259,9 @@ inline constexpr std::array sk_buff_fields{
     exact_field(sk_buff_field::local_ip4, 4),
     array_of(exact_field(sk_buff_field::remote_ip6, 4), 4),
     array_of(exact_field(sk_buff_field::local_ip6, 4), 4),
-    narrow_field(sk_buff_field::remote_port, 4),
+    // Backed by 16 bits, which the load may shift into the upper half of the word: the whole word, or any one byte.
+    exact_field(sk_buff_field::remote_port, 4),
+    array_of(exact_field(sk_buff_field::remote_port, 1), 4),
     narrow_field(sk_buff_field::local_port, 4),
     pointer_field(sk_buff_field::data_meta, 4),
     exact_field(sk_buff_field::tstamp, 8),
