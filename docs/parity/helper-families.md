@@ -7,7 +7,7 @@ when all its members are semantically functional (type-checked, ownership-tracke
 ## Fully functional
 
 - [x] **Scalar parse helpers** — `strtol` (105), `strtoul` (106). `PTR_TO_LONG` verified as writable 8-byte stack pointer.
-- [x] **MTU check** — `check_mtu` (163). `PTR_TO_INT` verified as writable 4-byte stack pointer.
+- [x] **MTU check** — `check_mtu` (163). `PTR_TO_INT` verified as a pointer to 4 bytes that may be read, hold a number, and may be written.
 - [x] **Helpers beyond 0–211 in Linux 6.18** — all helper IDs present in Linux 6.18 beyond 211 have prototype coverage in the verifier tables.
 
 ## Memory-safe but missing ownership tracking

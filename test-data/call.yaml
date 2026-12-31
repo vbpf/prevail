@@ -1204,7 +1204,7 @@ post:
   - r0.type=number
 
 messages:
-  - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=4) for write)"
+  - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=4) for read)"
 ---
 test-case: bpf_spin_lock with lock that may be null
 
@@ -1258,7 +1258,7 @@ post:
   - r0.type=number
 
 messages:
-  - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=16) for write)"
+  - "0: Upper bound must be at most r1.shared_region_size (valid_access(r1.offset, width=16) for read)"
 ---
 test-case: bpf_ringbuf_submit rejects unchecked ringbuf_reserve result
 
@@ -1490,3 +1490,40 @@ post:
 
 messages:
   - "7: Invalid type (r0.type == number)"
+---
+test-case: bpf_check_mtu with a spilled pointer as mtu_len
+
+# The helper compares *mtu_len to the MTU, so its result would reveal the pointer, and on an error it leaves the
+# pointer where it is.
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=number", "r4.type=number", "r5.type=number",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    *(u64 *)(r10 - 8) = r1
+    r3 = r10
+    r3 += -8
+    call 163; bpf_check_mtu
+
+post: ["_|_"]
+
+messages:
+  - "3: Stack content is not numeric (valid_access(r3.offset, width=4) for read)"
+---
+test-case: bpf_check_mtu with a number as mtu_len
+
+pre: ["r1.type=ctx", "r1.ctx_offset=0", "r2.type=number", "r4.type=number", "r5.type=number",
+      "r3.type=stack", "r3.stack_offset=508", "r3.stack_frame_top=512",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
+      "s[508...511].type=number", "s[508...511].svalue=0", "s[508...511].uvalue=0"]
+
+code:
+  <start>: |
+    call 163; bpf_check_mtu
+
+post:
+  - r0.type=number
+  - r10.type=stack
+  - r10.stack_offset=512
+  - r10.stack_frame_top=512
+  - s[508...511].type=number

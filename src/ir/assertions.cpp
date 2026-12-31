@@ -130,16 +130,20 @@ class AssertExtractor {
                 if (!map_fd_reg) {
                     CRAB_ERROR("map key/value argument without a preceding map argument: ", resolved.name);
                 }
-                // The output buffer is held to the input-value precondition (in bounds, numeric bytes):
-                // map_peek_elem reads it on bloom filters, and the transformer relies on it staying numeric.
                 res.emplace_back(TypeConstraint{arg.reg, mem});
-                res.emplace_back(ValidMapKeyValue{
-                    .access_reg = arg.reg,
-                    .map_fd_reg = *map_fd_reg,
-                    .key = arg.kind == ArgSingle::Kind::PTR_TO_MAP_KEY,
-                    .access_type =
-                        arg.kind == ArgSingle::Kind::PTR_TO_WRITABLE_MAP_VALUE ? AccessType::write : AccessType::read,
-                });
+                // The output buffer is an input as well: map_peek_elem reads it on bloom filters, and the transformer
+                // relies on it staying numeric.
+                for (const AccessType access_type : {AccessType::read, AccessType::write}) {
+                    if (access_type == AccessType::write && arg.kind != ArgSingle::Kind::PTR_TO_WRITABLE_MAP_VALUE) {
+                        continue;
+                    }
+                    res.emplace_back(ValidMapKeyValue{
+                        .access_reg = arg.reg,
+                        .map_fd_reg = *map_fd_reg,
+                        .key = arg.kind == ArgSingle::Kind::PTR_TO_MAP_KEY,
+                        .access_type = access_type,
+                    });
+                }
                 break;
             case ArgSingle::Kind::PTR_TO_STACK:
                 res.emplace_back(TypeConstraint{arg.reg, arg.or_null ? TypeGroup::stack_or_num : TypeGroup::stack});
@@ -166,13 +170,15 @@ class AssertExtractor {
                 break;
             case ArgSingle::Kind::PTR_TO_SPIN_LOCK:
                 // A struct bpf_spin_lock (4 bytes) lives only inside a map value, and the helper
-                // writes it: require a non-null map-value pointer with the whole object in bounds.
+                // reads and writes it: require a non-null map-value pointer with the whole object in bounds.
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::shared});
+                res.emplace_back(make_valid_access(arg.reg, 0, Imm{4}, false, AccessType::read));
                 res.emplace_back(make_valid_access(arg.reg, 0, Imm{4}, false, AccessType::write));
                 break;
             case ArgSingle::Kind::PTR_TO_TIMER:
                 // Same for a struct bpf_timer (16 bytes).
                 res.emplace_back(TypeConstraint{arg.reg, TypeGroup::shared});
+                res.emplace_back(make_valid_access(arg.reg, 0, Imm{16}, false, AccessType::read));
                 res.emplace_back(make_valid_access(arg.reg, 0, Imm{16}, false, AccessType::write));
                 break;
             case ArgSingle::Kind::CONST_SIZE_OR_ZERO:
@@ -184,7 +190,10 @@ class AssertExtractor {
                 res.emplace_back(make_valid_access(arg.reg, 0, Imm{8}, false, AccessType::write));
                 break;
             case ArgSingle::Kind::PTR_TO_WRITABLE_INT:
+                // The mtu_len argument of check_mtu, which the helper reads, and leaves as it was on an error. The
+                // read check requires a number there, so there is a number there after the call either way.
                 res.emplace_back(TypeConstraint{arg.reg, mem});
+                res.emplace_back(make_valid_access(arg.reg, 0, Imm{4}, false, AccessType::read));
                 res.emplace_back(make_valid_access(arg.reg, 0, Imm{4}, false, AccessType::write));
                 break;
             }
