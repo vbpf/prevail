@@ -296,6 +296,14 @@ std::optional<Cell> ArrayDomain::exact_cell(const Interval& addr, const Interval
     return Cell{offset->narrow<offset_t>(), size->narrow<unsigned>()};
 }
 
+std::optional<Location> ArrayDomain::find_cell(const Interval& addr, const Interval& width) const {
+    const auto cell = exact_cell(addr, width);
+    if (!cell || !cells_->contains(*cell)) {
+        return {};
+    }
+    return cell->location();
+}
+
 bool ArrayDomain::assign_constant(TypeToNumDomain& state, const Location& target, const Cell& cell,
                                   const bool big_endian) {
     if (!is_load_width(cell.size)) {

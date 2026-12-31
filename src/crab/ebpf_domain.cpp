@@ -253,6 +253,13 @@ bool EbpfDomain::holds_numbers(const Reg& reg, const int offset, const LinearExp
     return offset >= 0 && state.entail(width <= pointer.stack_numeric_size - offset);
 }
 
+bool EbpfDomain::holds_value(const Reg& reg, const int offset, const LinearExpression& width) const {
+    using namespace dsl_syntax;
+    const auto cell =
+        stack->find_cell(state.eval_interval(reg_pack(reg).stack_offset + offset), state.eval_interval(width));
+    return cell && state.is_initialized(*cell);
+}
+
 // If more bytes are known to be numeric from the stack pointer at `location` upwards than its stack_numeric_size says,
 // record that.
 //

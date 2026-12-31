@@ -304,6 +304,7 @@ class AssertExtractor {
             res.emplace_back(TypeConstraint{basereg, TypeGroup::dereferenceable});
             ValidAccess access =
                 make_valid_access(basereg, offset, width, false, ins.is_load ? AccessType::read : AccessType::write);
+            access.is_load = ins.is_load;
             access.sign_extending = ins.is_load && ins.is_signed;
             res.emplace_back(access);
             if (!info.type.is_privileged && !ins.is_load) {
