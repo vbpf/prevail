@@ -80,6 +80,13 @@ class SplitDBM {
     VertId new_vertex();
     void forget(VertId v);
 
+    /// Add the edge s -> d that each path s -> v -> d implies. After this, forget(v) loses only what is known about v
+    /// itself, whether or not the graph was closed. The weights are exact sums, without the limit of
+    /// derived_weight(): the result answers a query, and is not a state for the analysis to continue from.
+    /// They cannot overflow, also if this is done for many vertices in turn: a weight is always that of a simple path
+    /// of the original graph, of at most 2^16 edges of about 2^65 each.
+    void close_over_vertex(VertId v);
+
     // Whether v has an edge to or from a vertex other than 0.
     [[nodiscard]]
     bool has_relations(VertId v) const;

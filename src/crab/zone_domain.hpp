@@ -202,6 +202,11 @@ class ZoneDomain final {
 
     void havoc(Variable v);
 
+    /// Remove v as havoc does, but keep everything that the constraints on v imply about the other variables. On a
+    /// zone that is not closed, havoc loses the part of it that is implied only by a path through v.
+    /// The result is for answering a query only; see SplitDBM::close_over_vertex.
+    void project_out(Variable v);
+
     void apply(ArithBinOp op, Variable x, Variable y, Variable z);
 
     void apply(ArithBinOp op, Variable x, Variable y, const Number& k);

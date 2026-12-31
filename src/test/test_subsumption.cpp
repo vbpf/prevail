@@ -111,6 +111,81 @@ TEST_CASE("Subsumption with present type-specific variables", "[subsumption][lat
     require_not_subsumes(type_general_domain, general_domain, {{r0_type, TypeSet{T_PACKET}}}, {r0.packet_offset == 8});
 }
 
+TEST_CASE("Subsumption keeps what an absent type-specific variable implies", "[subsumption][lattice]") {
+    using namespace dsl_syntax;
+    // A pointer offset does not wrap, and past 2^65 the zone does not store the bound on r1.stack_offset that follows
+    // from r0.svalue. Setting r0.svalue aside, because r0 is no number on the left, must not lose that bound.
+    const Number limit = Number{1} << 65;
+    const TypeRestrictions stack{{r0_type, TypeSet{T_STACK}}, {r1_type, TypeSet{T_STACK}}};
+    const TypeRestrictions number_or_stack{{r0_type, TypeSet{T_NUM, T_STACK}}, {r1_type, TypeSet{T_STACK}}};
+
+    // Implied: r1.stack_offset >= 2^65 + 200.
+    const std::vector lower{r0.svalue >= 1100, r0.svalue - r1.stack_offset <= -(limit - 900)};
+    require_not_subsumes(stack, {r1.stack_offset == limit + 100}, number_or_stack, lower);
+
+    // Implied: r1.stack_offset <= 2^65 + 90.
+    const std::vector upper{r0.svalue <= 300, r1.stack_offset - r0.svalue <= limit - 210};
+    require_not_subsumes(stack, {r1.stack_offset <= limit + 200}, number_or_stack, upper);
+    require_subsumes(stack, {r1.stack_offset <= limit + 90}, number_or_stack, upper);
+
+    // Implied: r1.stack_offset - r2.stack_offset <= 2^65.
+    const RegPack r2 = reg_pack(2);
+    const std::vector relation{r0.svalue - r2.stack_offset <= limit - 1, r1.stack_offset - r0.svalue <= 1};
+    require_not_subsumes(stack, {r1.stack_offset - r2.stack_offset <= limit + 1}, number_or_stack, relation);
+    require_subsumes(stack, {r1.stack_offset - r2.stack_offset <= limit}, number_or_stack, relation);
+
+    // A state that still holds the variable is below itself.
+    require_subsumes(stack, lower, stack, lower);
+    require_subsumes(stack, upper, stack, upper);
+    require_subsumes(stack, relation, stack, relation);
+}
+
+TEST_CASE("Subsumption keeps what a chain of absent type-specific variables implies", "[subsumption][lattice]") {
+    using namespace dsl_syntax;
+    // The only path between the two offsets leads through both numbers. Setting one of them aside adds an edge that
+    // setting the other one aside must use, whichever comes first.
+    const Number limit = Number{1} << 65;
+    const RegPack r2 = reg_pack(2);
+    const RegPack r3 = reg_pack(3);
+    const auto [first, second] = GENERATE_COPY(std::pair{r0.svalue, r1.svalue}, std::pair{r1.svalue, r0.svalue});
+    CAPTURE(first, second);
+    const TypeRestrictions stack{{r0_type, TypeSet{T_STACK}},
+                                 {r1_type, TypeSet{T_STACK}},
+                                 {Reg{2}, TypeSet{T_STACK}},
+                                 {Reg{3}, TypeSet{T_STACK}}};
+    const TypeRestrictions numbers_or_stack{{r0_type, TypeSet{T_NUM, T_STACK}},
+                                            {r1_type, TypeSet{T_NUM, T_STACK}},
+                                            {Reg{2}, TypeSet{T_STACK}},
+                                            {Reg{3}, TypeSet{T_STACK}}};
+
+    // Implied: r3.stack_offset - r2.stack_offset <= 2^66.
+    const std::vector chain{first - r2.stack_offset <= limit - 1, second - first <= 2,
+                            r3.stack_offset - second <= limit - 1};
+    require_subsumes(stack, {r3.stack_offset - r2.stack_offset <= limit + limit}, numbers_or_stack, chain);
+    require_not_subsumes(stack, {r3.stack_offset - r2.stack_offset <= limit + limit + 1}, numbers_or_stack, chain);
+}
+
+TEST_CASE("Subsumption keeps what an absent type-specific variable implies after widening", "[subsumption][lattice]") {
+    using namespace dsl_syntax;
+    const RegPack r2 = reg_pack(2);
+    const TypeRestrictions stack{{r0_type, TypeSet{T_STACK}}};
+    const TypeRestrictions number_or_stack{{r0_type, TypeSet{T_NUM, T_STACK}}};
+    const auto state = [](const TypeRestrictions& types, const std::vector<LinearConstraint>& csts) {
+        return EbpfDomain::from_constraints(types, csts);
+    };
+
+    // Widening leaves a zone unclosed with small weights too. After the join, r2.uvalue - r1.uvalue <= 20 follows from
+    // the bounds and has no edge of its own. Widening drops the bound of r2.uvalue, and then only the path through
+    // r0.svalue implies the relation.
+    EbpfDomain joined = state(number_or_stack, {r1.uvalue == 0, r0.svalue == 5, r2.uvalue == 20});
+    joined |= state(number_or_stack, {r1.uvalue == 10, r0.svalue >= 0, r0.svalue <= 10, r2.uvalue == 0});
+    const EbpfDomain widened =
+        joined.widen(state(number_or_stack, {r1.uvalue >= 0, r1.uvalue <= 10, r0.svalue >= 0, r0.svalue <= 10,
+                                             r2.uvalue >= 0, r0.svalue - r1.uvalue <= 5, r2.uvalue - r0.svalue <= 15}));
+    REQUIRE(state(stack, {r1.uvalue == 0, r2.uvalue == 20}) <= widened);
+    REQUIRE_FALSE(state(stack, {r1.uvalue == 0, r2.uvalue == 25}) <= widened);
+}
+
 TEST_CASE("Edge case subsumption with bottom and mixed types", "[subsumption][lattice]") {
     using namespace dsl_syntax;
     // Bottom is subsumed by anything.

@@ -380,6 +380,8 @@ for k in variables:
 
 Closure and join compute the weight of a derived edge as a sum of stored weights, and a loop-free program can feed each sum into the next one (for example, a join turns the bound `B` of one operand into the relation `x - y <= B`, and closing the next comparison adds that relation to the same bound). The weights would double with every round until the checked 128-bit `Number` overflows. `derived_weight()` therefore keeps derived weights within `[-2^65, 2^65)`, the range of differences between 64-bit values: a wider edge is not stored, and a lower weight is stored as `-2^65`. Both only weaken the constraints, so this is sound for every variable.
 
+The limit does lose constraints, however: a pointer offset is an integer that does not wrap, so a difference of two variables can exceed `2^65`, and the sum of a dropped edge and another one can be back within the limit. A zone is therefore **not always closed**, and it is not closed after widening either: a constraint between `x` and `y` may be implied only by a path through a third variable. `havoc()` of that variable then loses the constraint. That is sound for a state of the analysis, which only becomes weaker, but not for the right side of an inclusion test, which would then hold too often and end the iteration over a loop too early. `TypeToNumDomain::operator<=` has to ignore variables on the right side and uses `project_out()`, which first adds every edge that a path through the variable implies, with its exact weight.
+
 ## ArrayDomain
 
 **File**: `src/crab/array_domain.hpp`

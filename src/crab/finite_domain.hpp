@@ -158,6 +158,9 @@ class FiniteDomain {
     /// Forget everything we know about the value of a variable.
     void havoc(const Variable v) { dom.havoc(v); }
 
+    /// Forget a variable, but keep everything it implies about the others. See ZoneDomain::project_out.
+    void project_out(const Variable v) { dom.project_out(v); }
+
     void rename(const std::vector<std::pair<Variable, Variable>>& renaming) { dom.rename(renaming); }
 
     [[nodiscard]]

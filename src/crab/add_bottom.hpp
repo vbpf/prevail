@@ -164,6 +164,12 @@ class AddBottom final {
         }
     }
 
+    void project_out(const Variable v) {
+        if (dom) {
+            dom->project_out(v);
+        }
+    }
+
     void rename(const std::vector<std::pair<Variable, Variable>>& renaming) {
         if (dom) {
             dom->rename(renaming);
