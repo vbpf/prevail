@@ -598,10 +598,16 @@ void EbpfTransformer::do_load(const Mem& b, const Reg& target) {
         case T_PACKET:
         case T_SHARED:
         case T_ALLOC_MEM:
-        case T_SOCKET:
             // The contents are not tracked. Only numbers are ever stored there (ValidStore).
             // T_ALLOC_MEM remains a TODO for proper load semantics (offset-tracked content).
             assign_loaded_number(state, target, width, b.is_signed);
+            break;
+        case T_SOCKET:
+            // A runtime rewrites this load into one of the kernel field behind the offset, and T_SOCKET does not tell
+            // which structure that is. For a bpf_sock, Linux masks a narrow load to its width; for a bpf_tcp_sock it
+            // loads the whole field and does not, because its own verifier admits no narrow load there. So the width
+            // of the load says nothing about the number. (A sign-extending load is extended by operator()(Mem).)
+            state.assign_number(target);
             break;
         case T_UNINIT:
         case T_MAP:

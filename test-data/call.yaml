@@ -116,6 +116,7 @@ post:
   - s[496...507].type=number
 ---
 test-case: skc_lookup_tcp checked socket can read narrow common fields
+# The pointer may be to a bpf_tcp_sock, whose fields Linux loads whole, so the width does not bound the number.
 
 pre: ["r1.type=ctx", "r1.ctx_offset=0",
       "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
@@ -132,6 +133,7 @@ code:
     r1 = *(u8 *)(r0 + 25)
     r2 = *(u16 *)(r0 + 42)
     r3 = *(u8 *)(r0 + 49)
+    r4 = *(s8 *)(r0 + 25)      ; extended by the program, so this one is bounded
     r0 = 0
     exit
 
@@ -140,14 +142,10 @@ post:
   - r0.svalue=0
   - r0.uvalue=0
   - r1.type=number
-  - r1.svalue=[0, 255]
-  - r1.uvalue=[0, 255]
   - r2.type=number
-  - r2.svalue=[0, 65535]
-  - r2.uvalue=[0, 65535]
   - r3.type=number
-  - r3.svalue=[0, 255]
-  - r3.uvalue=[0, 255]
+  - r4.type=number
+  - r4.svalue=[-128, 127]
   - r10.type=stack
   - r10.stack_offset=512
   - r10.stack_frame_top=512
