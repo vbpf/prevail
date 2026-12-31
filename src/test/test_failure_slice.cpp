@@ -8,6 +8,7 @@
 #include "arith/dsl_syntax.hpp"
 #include "crab_utils/num_safety.hpp"
 #include "ebpf_verifier.hpp"
+#include "test/parse.hpp"
 
 using namespace prevail;
 
@@ -383,6 +384,36 @@ TEST_CASE("compute_failure_slices reports all independent failures", "[failure_s
     REQUIRE(slices.size() == 2);
     CHECK(slices[0].failing_label == Label{3});
     CHECK(slices[1].failing_label == Label{5});
+}
+
+// A subprogram that reads r9 before writing it fails because of itself. What the caller has in r9 does not matter.
+TEST_CASE("the slice of a subprogram leaves out what its caller has in r6-r9", "[failure_slice]") {
+    VerifierOptions options{};
+    options.verbosity_opts.collect_instruction_deps = true;
+    const std::map<std::string, Label> labels{{"<sub>", Label{3}}, {"<out>", Label{6}}};
+    const std::vector<std::string> lines{
+        "r9 = 1",
+        "call <sub>",
+        "exit",
+        "r0 = 0", // <sub>
+        "if r9 == 1 goto <out>",
+        "r0 = 1",
+        "exit", // <out>
+    };
+    InstructionSeq sequence;
+    int index = 0;
+    for (const std::string& line : lines) {
+        sequence.emplace_back(Label{index++}, parse_instruction(line, labels, {}), std::nullopt);
+    }
+    const ProgramInfo info{.platform = &g_ebpf_platform_linux,
+                           .type = g_ebpf_platform_linux.get_program_type("unspec", "unspec")};
+    const AnalysisContext context{Program::from_sequence(sequence, info, options), options};
+    const auto slices = analyze(context).compute_failure_slices(context);
+
+    REQUIRE(slices.size() == 1);
+    CHECK(slices[0].failing_label.from == 4);
+    CHECK(slices[0].relevance.contains(slices[0].failing_label));
+    CHECK_FALSE(slices[0].relevance.contains(Label{0}));
 }
 
 // Verify print_failure_slices renders a distinct section per slice, not just the first.

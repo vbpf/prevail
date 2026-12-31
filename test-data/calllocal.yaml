@@ -45,12 +45,14 @@ pre: []
 
 code:
   <start>: |
-    r0 = 1
+    r1 = 1
     call <sub>
+    r1 = r0
     call <sub>
     r0 += 2
     exit
   <sub>: |
+    r0 = r1
     r0 += 3
     exit
 
@@ -222,12 +224,12 @@ pre: []
 
 code:
   <start>: |
-    r0 = 1
     call <sub>
   <more>: |
     r0 += 2
     exit
   <sub>: |
+    r0 = 1
     goto <more>
 
 post:
@@ -259,7 +261,7 @@ post:
 ---
 test-case: call local with multiple branches
 
-pre: ["r0.type=number"]
+pre: ["r1.type=number"]
 
 code:
   <start>: |
@@ -268,7 +270,7 @@ code:
     r0 = 0
     exit
   <sub>: |
-    if r0 == 0 goto <done>
+    if r1 == 0 goto <done>
     r6 = 1
   <done>: |
     exit
@@ -703,7 +705,7 @@ post:
 
 messages: []
 ---
-test-case: callee reads caller r6
+test-case: callee cannot read the caller's r6
 pre: []
 
 code:
@@ -716,12 +718,66 @@ code:
     exit
 
 post:
-  - r0.type=number
-  - r0.svalue=5
-  - r0.uvalue=5
-  - r6.type=number
-  - r6.svalue=5
-  - r6.uvalue=5
+  - "_|_"
+
+messages:
+  - "2: Invalid type (r0.type == number)"
+---
+test-case: callee cannot read the caller's r0
+pre: []
+
+code:
+  <start>: |
+    r0 = 1
+    call <helper>
+    exit
+  <helper>: |
+    r0 += 1
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "1/3: Invalid type (r0.type in {number, ctx, stack, packet, shared})"
+---
+test-case: the caller's r0 is gone after a callee that does not write it
+pre: []
+
+code:
+  <start>: |
+    r0 = 1
+    call <helper>
+    exit
+  <helper>: |
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "2: Invalid type (r0.type == number)"
+---
+test-case: callee cannot branch on the caller's r9
+pre: []
+
+code:
+  <start>: |
+    r9 = 1
+    call <helper>
+    exit
+  <helper>: |
+    r0 = 0
+    if r9 == 1 goto <out>
+    *(u64 *)(r0 + 0) = r0
+  <out>: |
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "1/4: Invalid type (r9.type == number)"
 ---
 test-case: call local preserves callee-saved values across call
 pre: [r6.type=number, r6.svalue=5, r6.uvalue=5, r7.type=number, r7.svalue=10, r7.uvalue=10]
