@@ -242,6 +242,9 @@ class TypeToNumDomain final {
     /// every copy of the pointer; and arithmetic on null gives a number, which no access accepts.
     void assign_pointer(const Location& location, TypeEncoding type, bool maybe_null = false);
 
+    /// The same for a pointer that may be of any of `types`, all of them pointer types.
+    void assign_pointer(const Location& location, TypeSet types, bool maybe_null = false);
+
     /// Replace `from` by `to` in each pair. Nothing may be known of `to`.
     void rename(const std::vector<std::pair<Location, Location>>& renaming);
 

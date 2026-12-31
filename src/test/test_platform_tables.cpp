@@ -771,6 +771,75 @@ TEST_CASE("map_lookup_elem result is only a writable map value for plain-value m
     REQUIRE_THAT(lookup_and_store(4), ContainsSubstring("map type 4 is not allowed for map_lookup_elem"));
 }
 
+TEST_CASE("a loop keeps the inner map that a lookup in a map of maps returns", "[platform][verify]") {
+    constexpr uint32_t array = 2;
+    constexpr uint32_t prog_array = 3;
+    constexpr uint32_t array_of_maps = 12;
+    const auto map = [](const int fd, const uint32_t type, const int inner_map_fd) {
+        return EbpfMapDescriptor{.original_fd = fd,
+                                 .type = type,
+                                 .key_size = 4,
+                                 .value_size = 4,
+                                 .max_entries = 1,
+                                 .inner_map_fd = inner_map_fd};
+    };
+    const std::vector descriptors{
+        map(1, array, NO_INNER_MAP_FD),
+        map(2, array_of_maps, 1),
+        map(3, array_of_maps, 5),
+        map(4, array_of_maps, NO_INNER_MAP_FD),
+        map(5, prog_array, NO_INNER_MAP_FD),
+    };
+    const ProgramInfo info{
+        .platform = &g_ebpf_platform_linux,
+        .map_descriptors = Cow<std::vector<EbpfMapDescriptor>>::make(descriptors),
+        .type = g_ebpf_platform_linux.get_program_type("xdp", ""),
+    };
+    // Every lookup that runs is in `outer`, so r9 holds an inner map after the loop. `other` is never loaded in a run,
+    // but the analysis takes its load to be reachable until it has refined r8: the map of the lookup is unknown on the
+    // way up and known on the way down, and r0 must have the type of the inner map in both.
+    const auto first_error = [&](const int outer, const int other) {
+        const std::map<std::string, Label> labels{{"<loop>", Label{3}}, {"<lookup>", Label{7}}, {"<out>", Label{15}}};
+        const std::vector<std::string> lines{
+            "r0 = 0",
+            "r8 = 0",
+            "*(u32 *)(r10 - 4) = r8",
+            "r9 = r0",
+            "r1 = map_fd " + std::to_string(outer),
+            "if r8 < 100 goto <lookup>",
+            "r1 = map_fd " + std::to_string(other),
+            "r2 = r10",
+            "r2 += -4",
+            "call 1",
+            "r8 += 1",
+            "if r8 < 3 goto <loop>",
+            "if r9 == 0 goto <out>",
+            "r1 = 1",
+            "*(u64 *)(r1 + 0) = r8",
+            "r0 = 2",
+            "exit",
+        };
+        InstructionSeq seq;
+        int index = 0;
+        for (const std::string& line : lines) {
+            seq.emplace_back(Label{index++}, parse_instruction(line, labels, {}), std::nullopt);
+        }
+        const VerifierOptions options{};
+        const Program prog = Program::from_sequence(seq, info, options);
+        const ThreadLocalGuard guard;
+        return analyze(prog, options).find_first_error();
+    };
+
+    // The inner map of `outer` is an array (fd 2) or a program array (fd 3). `other` is the same map, an ordinary one,
+    // a map of maps with another inner map, or one that names none.
+    const int outer = GENERATE(2, 3);
+    const int other = GENERATE(1, 2, 3, 4);
+    CAPTURE(outer, other);
+    const auto error = first_error(outer, other);
+    REQUIRE(error.has_value());
+    REQUIRE(error->where == Label{14});
+}
+
 TEST_CASE("linux builtin relocation resolver maps known libc builtins", "[platform][tables]") {
     REQUIRE(g_ebpf_platform_linux.resolve_builtin_call != nullptr);
     REQUIRE(g_ebpf_platform_linux.get_builtin_call != nullptr);
