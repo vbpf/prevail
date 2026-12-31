@@ -264,10 +264,14 @@ InstructionDeps extract_instruction_deps(const Instruction& ins, const EbpfDomai
                 // - read R1-R5 as arguments
                 // - write R0 as return value
                 // - clobber R1-R5 (caller-saved)
-                // - adjust frame pointer R10 (save/restore callee-saved regs)
+                // - clobber R6-R9 (kept aside for the caller, and unknown to the callee)
+                // - adjust frame pointer R10
                 for (uint8_t i = 1; i <= 5; ++i) {
                     deps.regs_read.insert(Reg{i});      // Arguments
                     deps.regs_clobbered.insert(Reg{i}); // Killed after call
+                }
+                for (uint8_t i = R6; i <= R9; ++i) {
+                    deps.regs_clobbered.insert(Reg{i});
                 }
                 deps.regs_written.insert(Reg{0});  // Return value
                 deps.regs_read.insert(Reg{10});    // Frame pointer read

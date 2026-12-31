@@ -707,6 +707,7 @@ The same happens to `r2` if the stack bytes may have been overwritten in between
 - r1–r5: arguments
 - r0: return value
 - r6–r9: callee-saved
+- On entry, a subprogram has only r1–r5 and r10: r0 and r6–r9 are uninitialized until it writes them
 - r10: frame pointer (read-only)
 
 **Stack Behavior:**

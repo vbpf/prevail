@@ -854,6 +854,12 @@ void EbpfTransformer::operator()(const CallLocal& call) {
     }
     save_callee_saved_registers(call.stack_frame_prefix);
 
+    // The callee is passed r1-r5 and a stack frame, and nothing else. What r0 and r6-r9 hold on entry is up to the
+    // runtime, and need not be what the caller left there. The caller gets its r6-r9 back at Exit.
+    for (const Reg r : {Reg{R0_RETURN_VALUE}, Reg{R6}, Reg{R7}, Reg{R8}, Reg{R9}}) {
+        dom.state.havoc(r);
+    }
+
     // Update r10: the callee runs in a frame of its own, below the caller's.
     move_stack_pointer(-context.runtime().subprogram_stack_size);
 }

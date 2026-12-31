@@ -22,4 +22,5 @@
 
 ## Interprocedural state
 
+- [x] **Registers at the entry of a callee** — a local call passes `r1`–`r5` and a new stack frame, and nothing else: as in Linux, `r0` and `r6`–`r9` are uninitialized in the callee until it writes them. The caller has its `r6`–`r9` back after the call.
 - [ ] **Callee-saved register correlation** — Linux tracks which registers are preserved across calls. Prevail's inlining approach handles this implicitly for local calls, but a contract-based model for global functions would need explicit callee-saved modeling.
