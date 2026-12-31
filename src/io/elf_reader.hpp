@@ -232,7 +232,8 @@ class ProgramReader {
     std::set<std::pair<size_t, size_t>> function_relocation_index_;
     /// Maps the position where each program starts to its index in raw_programs.
     std::map<SectionOffset, size_t> raw_program_index_;
-    std::map<std::string, std::optional<KsymBtfId>> ksym_function_resolution_cache;
+    /// Each extern that the BTF of the object declares, with what the platform resolves it to, if it does.
+    std::map<std::string, std::optional<KsymBtfId>> extern_resolution_cache;
     /// The relocation table of each section, by the index of the section it applies to (its sh_info).
     std::map<ELFIO::Elf_Word, const ELFIO::section*> relocation_section_cache;
     std::vector<UnresolvedRelocation> unresolved_relocations;
@@ -265,10 +266,7 @@ class ProgramReader {
     [[nodiscard]]
     std::span<const FunctionRelocation> function_relocations_of(size_t prog_index) const;
     void resolve_function_relocation_targets();
-    void build_ksym_function_resolution_cache();
-    /// Whether `symbol_name` is a weak kernel function that the platform reports absent, whose address is then 0.
-    [[nodiscard]]
-    bool is_absent_weak_kfunc(const std::string& symbol_name, unsigned char symbol_bind) const;
+    void build_extern_resolution_cache();
     void build_relocation_section_cache();
     void enqueue_synthetic_local_calls(const std::vector<EbpfInst>& instructions, ELFIO::Elf_Half section_index,
                                        ELFIO::Elf_Xword program_offset);
@@ -307,8 +305,8 @@ class ProgramReader {
     int relocate_global_variable(ELFIO::Elf_Half section_index) const;
 
     bool try_reloc(const std::string& symbol_name, ELFIO::Elf_Half symbol_section_index, unsigned char symbol_type,
-                   unsigned char symbol_bind, std::vector<EbpfInst>& instructions, size_t location,
-                   ELFIO::Elf_Word index, std::optional<ELFIO::Elf_Sxword> explicit_addend);
+                   std::vector<EbpfInst>& instructions, size_t location, ELFIO::Elf_Word index,
+                   std::optional<ELFIO::Elf_Sxword> explicit_addend);
     void process_relocations(std::vector<EbpfInst>& instructions, const ELFIO::section& reloc,
                              const std::string& section_name, ELFIO::Elf_Xword program_offset, size_t program_size);
     [[nodiscard]]

@@ -9,6 +9,7 @@ BTF section parsing and CO-RE relocations are implemented. What is missing is
 - [x] **kfunc prototype table** — maintain a table of known kfunc signatures (argument types, return types, flags).
 - [x] **kfunc argument type checking** — verify arguments against resolved kfunc prototypes (table-driven subset).
 - [x] **kfunc availability gating** — apply prototype-level availability checks (program type and privileged-only constraints) before analysis.
+- [x] **Unresolved externs** — an extern that the platform does not resolve is unknown, not absent, whatever its binding: a loader may bind it to a function that dereferences its arguments. A section that calls one fails to load, also if the call is guarded by `bpf_ksym_exists()`, and the address of one is an unknown number. The name of an extern of `.ksyms` or `.kconfig` never stands for a helper or a builtin.
 - [ ] **kfunc return type propagation** — propagate BTF-typed return values into the register state. Current subset supports integer, map-value-or-null and untyped `T_BTF_ID` return contracts only.
 - [ ] **kfunc flags** — per-flag handling for kfunc behavioral flags. Flags accepted today (type-level safety covered by existing checks):
   - `KF_ACQUIRE` — type propagation works; release obligation not enforced (same gap as ringbuf, tracked in [lifetime.md](lifetime.md))

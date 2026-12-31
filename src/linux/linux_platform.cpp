@@ -680,7 +680,6 @@ constexpr int32_t LINUX_BUILTIN_CALL_MEMSET = -11;
 constexpr int32_t LINUX_BUILTIN_CALL_MEMCPY = -12;
 constexpr int32_t LINUX_BUILTIN_CALL_MEMMOVE = -13;
 constexpr int32_t LINUX_BUILTIN_CALL_MEMCMP = -14;
-constexpr int32_t LINUX_BUILTIN_CALL_EXTERN_UNSPEC = -100;
 } // namespace
 
 std::optional<int32_t> resolve_builtin_call_linux(const std::string& name) {
@@ -701,10 +700,7 @@ std::optional<int32_t> resolve_builtin_call_linux(const std::string& name) {
         return *helper_id;
     }
 
-    if (!name.empty()) {
-        return LINUX_BUILTIN_CALL_EXTERN_UNSPEC;
-    }
-
+    // Any other function is unknown: it may dereference its arguments, so no contract can stand for it.
     return std::nullopt;
 }
 
@@ -787,17 +783,6 @@ static std::optional<ResolvedCall> get_builtin_call_linux(const int32_t id) {
             .name = "memcmp",
             .contract = {.pairs = {{ArgPair::Kind::PTR_TO_READABLE_MEM, false, Reg{1}, Reg{3}, false},
                                    {ArgPair::Kind::PTR_TO_READABLE_MEM, false, Reg{2}, Reg{3}, false}}},
-        };
-    case LINUX_BUILTIN_CALL_EXTERN_UNSPEC:
-        return ResolvedCall{
-            .call = key,
-            .name = "extern_unspecified",
-            .contract = {.singles = {{ArgSingle::Kind::ANYTHING, false, Reg{1}},
-                                     {ArgSingle::Kind::ANYTHING, false, Reg{2}},
-                                     {ArgSingle::Kind::ANYTHING, false, Reg{3}},
-                                     {ArgSingle::Kind::ANYTHING, false, Reg{4}},
-                                     {ArgSingle::Kind::ANYTHING, false, Reg{5}}},
-                         .reallocate_packet = true},
         };
     default: return std::nullopt;
     }
