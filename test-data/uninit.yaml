@@ -16,7 +16,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r3.type in {number, ctx, stack, packet, shared})"
+  - "0: Invalid type (r3.type in {number, ctx, stack, packet, shared, alloc_mem})"
 
 ---
 test-case: subtraction of a number and an uninitialized register

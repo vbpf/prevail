@@ -12,6 +12,7 @@
 #include "arith/variable.hpp"
 #include "cfg/cfg.hpp"
 #include "crab/interval.hpp"
+#include "crab/region_semantics.hpp"
 #include "crab/type_encoding.hpp"
 #include "crab/var_registry.hpp"
 #include "ir/call_resolver.hpp"
@@ -419,14 +420,14 @@ struct AssertionPrinterVisitor {
 
     void operator()(ValidMapType const& a) { _os << "valid_map_type(" << a.map_fd_reg << ", " << a.helper_name << ")"; }
 
-    void operator()(ZeroCtxOffset const& a) {
-        const auto ctx_offset = Location{a.reg}[DataKind::ctx_offsets];
+    void operator()(ZeroOffset const& a) {
+        const Variable offset = position_of(a.reg, a.type);
         if (a.or_null) {
-            // Each possible type is checked on its own paths: numbers must be null, contexts unshifted.
+            // Each possible type is checked on its own paths: numbers must be null, pointers unshifted.
             _os << "(" << TypeConstraint{a.reg, TypeGroup::number} << " and " << a.reg << ".value == 0) or ("
-                << TypeConstraint{a.reg, TypeGroup::ctx} << " and " << ctx_offset << " == 0)";
+                << type_name(a.reg) << " == " << a.type << " and " << offset << " == 0)";
         } else {
-            _os << ctx_offset << " == 0";
+            _os << offset << " == 0";
         }
     }
 

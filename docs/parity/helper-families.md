@@ -15,7 +15,7 @@ when all its members are semantically functional (type-checked, ownership-tracke
 These helpers are type-checked and bounds-checked. The remaining gap is resource lifecycle
 enforcement, tracked in [lifetime.md](lifetime.md).
 
-- [ ] **Ringbuf reserve/submit/discard** — `ringbuf_reserve` (131), `ringbuf_submit` (132), `ringbuf_discard` (133). Type propagation works: `ringbuf_reserve` returns `T_ALLOC_MEM` (nullable) with offset=0 and size from the allocation size argument. Access through the returned pointer is bounds-checked. `ringbuf_submit`/`ringbuf_discard` enforce `T_ALLOC_MEM` argument type. **Missing**: ownership tracking — the verifier does not enforce that exactly one of submit/discard is called on every path, so programs that leak a reservation or use-after-free are accepted.
+- [ ] **Ringbuf reserve/submit/discard** — `ringbuf_reserve` (131), `ringbuf_submit` (132), `ringbuf_discard` (133). Type propagation works: `ringbuf_reserve` returns `T_ALLOC_MEM` (nullable) with offset=0 and size from the allocation size argument. The program may move the pointer and pass it to helpers as memory, and every access is bounds-checked. `ringbuf_submit`/`ringbuf_discard` require a pointer to the start of a record. After either, no `T_ALLOC_MEM` pointer is usable, so a record is not used after it was submitted. **Missing**: ownership tracking — a program that leaks a reservation is accepted, and one that holds two records at once and submits both is rejected.
 
 ## Blocked by pointer type classes
 

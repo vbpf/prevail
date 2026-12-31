@@ -46,9 +46,9 @@ std::vector<DataKind> iterate_kinds(const DataKind lb, const DataKind ub) {
 
 const TypeSet TS_NUM{T_NUM};
 const TypeSet TS_MAP{T_MAP};
-const TypeSet TS_POINTER{T_CTX, T_PACKET, T_STACK, T_SHARED};
+const TypeSet TS_POINTER{T_CTX, T_PACKET, T_STACK, T_SHARED, T_ALLOC_MEM};
 const TypeSet TS_SINGLETON_PTR{T_CTX, T_PACKET, T_STACK};
-const TypeSet TS_MEM{T_PACKET, T_STACK, T_SHARED};
+const TypeSet TS_MEM{T_PACKET, T_STACK, T_SHARED, T_ALLOC_MEM};
 const TypeSet TS_DEREFERENCEABLE{T_CTX, T_PACKET, T_STACK, T_SHARED, T_SOCKET, T_ALLOC_MEM};
 const TypeSet TS_SOCKET{T_SOCKET};
 const TypeSet TS_BTF_ID{T_BTF_ID};
@@ -229,10 +229,9 @@ TypeSet to_typeset(const TypeGroup group) {
     case TypeGroup::stack_or_num: return TypeSet{T_NUM, T_STACK};
     case TypeGroup::mem: return TS_MEM;
     case TypeGroup::mem_or_num: return TS_MEM | TS_NUM;
-    case TypeGroup::stack_or_shared: return TypeSet{T_STACK, T_SHARED};
-    case TypeGroup::stack_or_shared_or_num: return TypeSet{T_NUM, T_STACK, T_SHARED};
+    case TypeGroup::non_packet_mem: return TS_MEM & ~TypeSet{T_PACKET};
+    case TypeGroup::non_packet_mem_or_num: return (TS_MEM & ~TypeSet{T_PACKET}) | TS_NUM;
     case TypeGroup::dereferenceable: return TS_DEREFERENCEABLE;
-    case TypeGroup::plain_mem: return TS_MEM | TS_ALLOC_MEM;
     case TypeGroup::pointer: return TS_POINTER;
     case TypeGroup::ptr_or_num: return TS_POINTER | TS_NUM;
     case TypeGroup::stack_or_packet: return TypeSet{T_STACK, T_PACKET};
@@ -245,7 +244,7 @@ TypeSet to_typeset(const TypeGroup group) {
 /// NOT whether there is a single memory region of that type.
 /// For example, shared is singleton here ({T_SHARED}) even though multiple
 /// shared regions can exist. In contrast, TypeGroup::mem is not singleton
-/// because it maps to {T_PACKET, T_STACK, T_SHARED}.
+/// because it maps to {T_PACKET, T_STACK, T_SHARED, T_ALLOC_MEM}.
 bool is_singleton_type(const TypeGroup t) {
     switch (t) {
     case TypeGroup::number:
@@ -279,16 +278,15 @@ std::ostream& operator<<(std::ostream& os, const TypeGroup ts) {
         {TypeGroup::btf_id, S_BTF_ID},
         {TypeGroup::alloc_mem, S_ALLOC_MEM},
         {TypeGroup::func, S_FUNC},
-        {TypeGroup::mem, typeset_to_string({T_STACK, T_PACKET, T_SHARED})},
+        {TypeGroup::mem, typeset_to_string({T_STACK, T_PACKET, T_SHARED, T_ALLOC_MEM})},
         {TypeGroup::dereferenceable, typeset_to_string({T_CTX, T_STACK, T_PACKET, T_SHARED, T_SOCKET, T_ALLOC_MEM})},
-        {TypeGroup::pointer, typeset_to_string({T_CTX, T_STACK, T_PACKET, T_SHARED})},
-        {TypeGroup::ptr_or_num, typeset_to_string({T_NUM, T_CTX, T_STACK, T_PACKET, T_SHARED})},
+        {TypeGroup::pointer, typeset_to_string({T_CTX, T_STACK, T_PACKET, T_SHARED, T_ALLOC_MEM})},
+        {TypeGroup::ptr_or_num, typeset_to_string({T_NUM, T_CTX, T_STACK, T_PACKET, T_SHARED, T_ALLOC_MEM})},
         {TypeGroup::stack_or_packet, typeset_to_string({T_STACK, T_PACKET})},
         {TypeGroup::singleton_ptr, typeset_to_string({T_CTX, T_STACK, T_PACKET})},
-        {TypeGroup::mem_or_num, typeset_to_string({T_NUM, T_STACK, T_PACKET, T_SHARED})},
-        {TypeGroup::stack_or_shared, typeset_to_string({T_STACK, T_SHARED})},
-        {TypeGroup::stack_or_shared_or_num, typeset_to_string({T_NUM, T_STACK, T_SHARED})},
-        {TypeGroup::plain_mem, typeset_to_string({T_STACK, T_PACKET, T_SHARED, T_ALLOC_MEM})},
+        {TypeGroup::mem_or_num, typeset_to_string({T_NUM, T_STACK, T_PACKET, T_SHARED, T_ALLOC_MEM})},
+        {TypeGroup::non_packet_mem, typeset_to_string({T_STACK, T_SHARED, T_ALLOC_MEM})},
+        {TypeGroup::non_packet_mem_or_num, typeset_to_string({T_NUM, T_STACK, T_SHARED, T_ALLOC_MEM})},
     };
     if (string_to_type.contains(ts)) {
         return os << string_to_type.at(ts);

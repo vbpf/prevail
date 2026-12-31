@@ -129,7 +129,7 @@ Where:
 **Example errors**:
 
 ```text
-0: Invalid type (r3.type in {number, ctx, stack, packet, shared})
+0: Invalid type (r3.type in {number, ctx, stack, packet, shared, alloc_mem})
 1: Upper bound must be at most packet_size (valid_access(r1.offset, width=8) for write)
 0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)
 ```
@@ -158,14 +158,13 @@ Where:
 
 | Group | Members |
 |-------|---------|
-| `pointer` | ctx, stack, packet, shared |
+| `pointer` | ctx, stack, packet, shared, alloc_mem |
 | `singleton_ptr` | Pointers to unique memory regions (ctx, stack, packet) |
-| `mem` | packet, stack, shared (memory that can be read/written) |
-| `mem_or_num` | number, stack, packet, shared |
-| `stack_or_shared` | stack, shared (memory arguments of helpers that may reallocate the packet) |
-| `stack_or_shared_or_num` | number, stack, shared |
-| `plain_mem` | stack, packet, shared, alloc_mem (base of an atomic where the runtime lowers context accesses) |
-| `ptr_or_num` | number, ctx, stack, packet, shared (excluding map FD types) |
+| `mem` | packet, stack, shared, alloc_mem (memory that can be read/written) |
+| `mem_or_num` | number, stack, packet, shared, alloc_mem |
+| `non_packet_mem` | stack, shared, alloc_mem (memory arguments of helpers that may reallocate the packet) |
+| `non_packet_mem_or_num` | number, stack, shared, alloc_mem |
+| `ptr_or_num` | number, ctx, stack, packet, shared, alloc_mem (excluding map FD types) |
 
 ### Common Assertions
 
@@ -203,7 +202,7 @@ Where:
 
 ### 4.1 Uninitialized Register Use
 
-**Symptom**: `Invalid type (r<N>.type in {number, ctx, stack, packet, shared})`, and no type for `r<N>` in the pre-invariant
+**Symptom**: `Invalid type (r<N>.type in {number, ctx, stack, packet, shared, alloc_mem})`, and no type for `r<N>` in the pre-invariant
 
 **Cause**: Using a register before it has been assigned a value. This includes `r1` to `r5` after a call, which a call destroys, and a register loaded from stack bytes that were not written.
 
@@ -212,7 +211,7 @@ Where:
 ```text
 Pre-invariant:[r0.type=number, r0.svalue=1]
    0: r0 += r3
-Error: 0: Invalid type (r3.type in {number, ctx, stack, packet, shared})
+Error: 0: Invalid type (r3.type in {number, ctx, stack, packet, shared, alloc_mem})
 ```
 
 **Fix**: Initialize the register before use, or ensure it's passed as a parameter.

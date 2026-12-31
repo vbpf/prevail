@@ -484,11 +484,12 @@ struct FuncConstraint {
     constexpr bool operator==(const FuncConstraint&) const = default;
 };
 
-/// Condition check whether something is a valid size.
-struct ZeroCtxOffset {
+/// `reg` points to the start of a region of type `type`: the context, or memory that a helper allocated.
+struct ZeroOffset {
     Reg reg;
+    TypeEncoding type{T_CTX};
     bool or_null{};
-    constexpr bool operator==(const ZeroCtxOffset&) const = default;
+    constexpr bool operator==(const ZeroOffset&) const = default;
 };
 
 struct BoundedLoopCount {
@@ -524,7 +525,7 @@ struct ValidReturnValue {
 };
 
 using Assertion = std::variant<Comparable, Addable, ValidDivisor, ValidAccess, ValidStore, ValidSize, ValidMapKeyValue,
-                               ValidCallbackTarget, TypeConstraint, FuncConstraint, ZeroCtxOffset, BoundedLoopCount,
+                               ValidCallbackTarget, TypeConstraint, FuncConstraint, ZeroOffset, BoundedLoopCount,
                                ValidArgZero, ValidMapType, ValidReturnValue>;
 
 std::ostream& operator<<(std::ostream& os, Instruction const& ins);

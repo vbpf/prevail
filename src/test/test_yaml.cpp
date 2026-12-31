@@ -23,6 +23,7 @@
     }
 
 YAML_CASE("test-data/add.yaml")
+YAML_CASE("test-data/alloc_mem.yaml")
 YAML_CASE("test-data/assign.yaml")
 YAML_CASE("test-data/ctx.yaml")
 YAML_CASE("test-data/atomic.yaml")

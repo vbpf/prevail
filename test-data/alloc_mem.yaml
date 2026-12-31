@@ -1,0 +1,475 @@
+# Copyright (c) Prevail Verifier contributors.
+# SPDX-License-Identifier: MIT
+# A helper that allocates memory, such as bpf_ringbuf_reserve, returns memory that the program fills in as it likes: by
+# storing to it, by moving a pointer into it, and by passing such a pointer to other helpers. Only the helpers that
+# take the allocation back need the pointer that was returned.
+---
+test-case: helper fills allocated memory
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r6 = r0
+    r1 = r0
+    r1 += 8
+    r2 = 16
+    call 16; bpf_get_current_comm
+    r1 = r6
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+  <out>: |
+    r6 = 0
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r6.svalue=0"
+  - "r6.type=number"
+  - "r6.uvalue=0"
+---
+test-case: helper writes past the end of allocated memory
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r1 = r0
+    r1 += 9
+    r2 = 16
+    call 16; bpf_get_current_comm
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "8: Upper bound must be at most r1.alloc_mem_size (valid_access(r1.offset, width=r2) for write)"
+---
+test-case: access through a pointer into allocated memory
+
+pre: ["r7.type=number", "r7.svalue=[0, 100]", "r7.uvalue=r7.svalue",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    if r7 > 16 goto <out>
+    r0 += r7
+    r1 = 1
+    *(u64 *)(r0 + 0) = r1
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+  - "r7.svalue=[0, 100]"
+  - "r7.type=number"
+  - "r7.uvalue=r7.svalue"
+---
+test-case: access before the start of allocated memory
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r0 += -8
+    r1 = 1
+    *(u64 *)(r0 + 0) = r1
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "7: Lower bound must be at least 0 (valid_access(r0.offset, width=8) for write)"
+---
+test-case: helper may not take back the middle of allocated memory
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r1 = r0
+    r1 += 8
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "8: Not the start of the allocated memory (r1.alloc_mem_offset == 0)"
+---
+test-case: helper may take back allocated memory after a detour
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r1 = r0
+    r1 += 8
+    r2 = 1
+    *(u64 *)(r1 + 8) = r2
+    r1 += -8
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+---
+test-case: pointer moved before its null check is not taken back
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    r1 = r0
+    r1 += 8
+    if r1 == 0 goto <out>
+    r1 += -8
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "_|_"
+
+messages:
+  - "6:10: Code becomes unreachable (assume r1 == 0)"
+  - "9: Possible null argument (r1.type == alloc_mem)"
+---
+test-case: allocated memory is a map key
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 4
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r2 = r0
+    r1 = map_fd 1
+    call 1; bpf_map_lookup_elem
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+---
+test-case: allocated memory is too small for a map key
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 3
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r2 = r0
+    r1 = map_fd 1
+    call 1; bpf_map_lookup_elem
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "7: Upper bound must be at most r2.alloc_mem_size (within(r2:key_size(r1)))"
+---
+test-case: pointers into allocated memory are not subtracted
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 16
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r1 = r0
+    r1 += 8
+    r1 -= r0
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "7: Cannot subtract pointers to non-singleton regions (r0.type == number or r1.type == r0.type in {ctx, stack, packet})"
+---
+test-case: allocated memory is not written through a copy after it was submitted
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r6 = r0
+    r1 = r0
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+    r1 = 0
+    *(u64 *)(r6 + 0) = r1
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "10: Invalid type (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+---
+test-case: helper does not write to allocated memory after it was submitted
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r6 = r0
+    r1 = r0
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+    r1 = r6
+    r2 = 16
+    call 16; bpf_get_current_comm
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "11: Invalid type (r1.type in {stack, packet, shared, alloc_mem})"
+---
+test-case: spilled pointer to allocated memory is not usable after it was discarded
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    *(u64 *)(r10 - 8) = r0
+    r1 = r0
+    r2 = 0
+    call 133; bpf_ringbuf_discard
+    r1 = *(u64 *)(r10 - 8)
+    r2 = 0
+    call 133; bpf_ringbuf_discard
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "11: Invalid type (r1.type == alloc_mem)"
+---
+test-case: the caller cannot use allocated memory that a subprogram submitted
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r6 = r0
+    r1 = r0
+    call <submit>
+    r1 = 0
+    *(u64 *)(r6 + 0) = r1
+  <out>: |
+    r0 = 0
+    exit
+  <submit>: |
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "9: Invalid type (r6.type in {ctx, stack, packet, shared, socket, alloc_mem})"
+---
+# The analysis does not know that the two pointers differ, so the second one is not usable either.
+test-case: only one of two records can be submitted
+
+pre: ["r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    if r0 == 0 goto <out>
+    r6 = r0
+    r1 = map_fd 27
+    r2 = 24
+    r3 = 0
+    call 131; bpf_ringbuf_reserve
+    r7 = r0
+    if r0 == 0 goto <out>
+    r1 = r6
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+    r1 = r7
+    r2 = 0
+    call 132; bpf_ringbuf_submit
+  <out>: |
+    r0 = 0
+    exit
+
+post:
+  - "r0.svalue=0"
+  - "r0.type=number"
+  - "r0.uvalue=0"
+  - "r10.stack_frame_top=512"
+  - "r10.stack_offset=512"
+  - "r10.type=stack"
+
+messages:
+  - "17: Invalid type (r1.type == alloc_mem)"

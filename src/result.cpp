@@ -353,7 +353,7 @@ std::set<Reg> extract_assertion_registers(const Assertion& assertion) {
                 return {a.reg};
             } else if constexpr (std::is_same_v<T, FuncConstraint>) {
                 return {a.reg};
-            } else if constexpr (std::is_same_v<T, ZeroCtxOffset>) {
+            } else if constexpr (std::is_same_v<T, ZeroOffset>) {
                 return {a.reg};
             } else if constexpr (std::is_same_v<T, BoundedLoopCount>) {
                 // Loop counter, not a register

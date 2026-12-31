@@ -137,7 +137,7 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/ptr_arith.o xdp -v
 ```
 
-**Expected error**: `Only numbers can be added to pointers (r2.type in {ctx, stack, packet, shared} -> r1.type == number)`
+**Expected error**: `Only numbers can be added to pointers (r2.type in {ctx, stack, packet, shared, alloc_mem} -> r1.type == number)`
 **Pattern**: 4.6 - Pointer Arithmetic with Non-Number
 **Key invariant**: Both registers of the addition are pointers: neither has `number` as its type
 **Fix**: Only add/subtract numeric values to/from pointers
@@ -205,7 +205,7 @@ Skip any test marked as SLOW unless specifically requested.
 ./bin/prevail ebpf-samples/build/badmapptr.o test -v
 ```
 
-**Expected error**: `Invalid type (r1.type in {number, ctx, stack, packet, shared})`
+**Expected error**: `Invalid type (r1.type in {number, ctx, stack, packet, shared, alloc_mem})`
 **Pattern**: 4.6 - Type Mismatch (using map_fd where a pointer is expected)
 **Key invariant**: `r1.type=map_fd` — a map file descriptor was passed where the helper expects a memory pointer
 **Fix**: Pass a pointer to the map value (from `bpf_map_lookup_elem`), not the map fd itself

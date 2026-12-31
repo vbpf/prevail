@@ -84,7 +84,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Possible null argument (r2.type in {stack, packet, shared})"
+  - "0: Possible null argument (r2.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: callx bpf_map_lookup_elem shared key - too small
 
@@ -220,7 +220,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r3.type in {stack, packet, shared})"
+  - "0: Invalid type (r3.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: callx bpf_map_lookup_elem with non-numeric stack key
 
@@ -363,7 +363,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Possible null argument (r3.type in {stack, packet, shared})"
+  - "0: Possible null argument (r3.type in {stack, packet, shared, alloc_mem})"
 
 ---
 test-case: callx bpf_map_update_elem with packet value
@@ -433,7 +433,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r3.type in {stack, packet, shared})"
+  - "0: Invalid type (r3.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: callx bpf_ringbuf_output with numeric stack value
 
@@ -496,7 +496,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r2.type in {stack, packet, shared})"
+  - "0: Invalid type (r2.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: callx bpf_get_stack
 
@@ -538,7 +538,7 @@ post:
   - "_|_"
 
 messages:
-  - "0: Invalid type (r2.type in {stack, packet, shared})"
+  - "0: Invalid type (r2.type in {stack, packet, shared, alloc_mem})"
 ---
 test-case: callx bpf_get_stack writing into shared memory
 

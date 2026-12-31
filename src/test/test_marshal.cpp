@@ -1072,15 +1072,17 @@ TEST_CASE("helpers that may reallocate the packet do not accept packet pointers"
         REQUIRE(has_assertion(assertions, TypeConstraint{mem, group}));
         REQUIRE(has_assertion(assertions, TypeConstraint{mem, TypeGroup::mem}) == (group == TypeGroup::mem));
     };
-    REQUIRE_FALSE(to_typeset(TypeGroup::stack_or_shared).contains(T_PACKET));
-    REQUIRE_FALSE(to_typeset(TypeGroup::stack_or_shared_or_num).contains(T_PACKET));
+    REQUIRE_FALSE(to_typeset(TypeGroup::non_packet_mem).contains(T_PACKET));
+    REQUIRE_FALSE(to_typeset(TypeGroup::non_packet_mem_or_num).contains(T_PACKET));
+    // What another helper allocated is not in the packet.
+    REQUIRE(to_typeset(TypeGroup::non_packet_mem).contains(T_ALLOC_MEM));
 
     // These helpers make the packet writable, which may move it, before they read the source buffer.
-    require_mem_group(9, "classifier", Reg{3}, TypeGroup::stack_or_shared);     // skb_store_bytes
-    require_mem_group(73, "lwt_in", Reg{3}, TypeGroup::stack_or_shared);        // lwt_push_encap
-    require_mem_group(74, "lwt_seg6local", Reg{3}, TypeGroup::stack_or_shared); // lwt_seg6_store_bytes
-    require_mem_group(76, "lwt_seg6local", Reg{3}, TypeGroup::stack_or_shared); // lwt_seg6_action
-    require_mem_group(143, "sockops", Reg{2}, TypeGroup::stack_or_shared);      // store_hdr_opt
+    require_mem_group(9, "classifier", Reg{3}, TypeGroup::non_packet_mem);     // skb_store_bytes
+    require_mem_group(73, "lwt_in", Reg{3}, TypeGroup::non_packet_mem);        // lwt_push_encap
+    require_mem_group(74, "lwt_seg6local", Reg{3}, TypeGroup::non_packet_mem); // lwt_seg6_store_bytes
+    require_mem_group(76, "lwt_seg6local", Reg{3}, TypeGroup::non_packet_mem); // lwt_seg6_action
+    require_mem_group(143, "sockops", Reg{2}, TypeGroup::non_packet_mem);      // store_hdr_opt
 
     // A helper that leaves the packet in place can still work on it.
     require_mem_group(26, "classifier", Reg{3}, TypeGroup::mem); // skb_load_bytes
