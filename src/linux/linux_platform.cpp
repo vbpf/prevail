@@ -802,6 +802,8 @@ const ebpf_platform_t g_ebpf_platform_linux = {
     .get_map_type = get_map_type_linux,
     .resolve_inner_map_references = resolve_inner_map_references_linux,
     .sock_common_layout = &bpf_sock_common_layout,
+    .sock_layout = &bpf_sock_layout,
+    .tcp_sock_layout = &bpf_tcp_sock_layout,
     .supported_conformance_groups = bpf_conformance_groups_t::default_groups | bpf_conformance_groups_t::packet,
     .runs_ctx_access_as_written = false,
 };

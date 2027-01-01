@@ -279,9 +279,9 @@ inline std::optional<CallReturnTypeInfo> classify_call_return_type(const ebpf_re
     case EBPF_RETURN_TYPE_PTR_TO_MAP_VALUE_OR_NULL:
     case EBPF_RETURN_TYPE_INTEGER_OR_NO_RETURN_IF_SUCCEED: return CallReturnTypeInfo{};
     case EBPF_RETURN_TYPE_VOID_OR_NO_RETURN_IF_SUCCEED: return CallReturnTypeInfo{.is_void = true};
-    case EBPF_RETURN_TYPE_PTR_TO_SOCK_COMMON_OR_NULL:
-    case EBPF_RETURN_TYPE_PTR_TO_SOCKET_OR_NULL:
-    case EBPF_RETURN_TYPE_PTR_TO_TCP_SOCKET_OR_NULL: return CallReturnTypeInfo{T_SOCKET, true};
+    case EBPF_RETURN_TYPE_PTR_TO_SOCK_COMMON_OR_NULL: return CallReturnTypeInfo{T_SOCK_COMMON, true};
+    case EBPF_RETURN_TYPE_PTR_TO_SOCKET_OR_NULL: return CallReturnTypeInfo{T_SOCK, true};
+    case EBPF_RETURN_TYPE_PTR_TO_TCP_SOCKET_OR_NULL: return CallReturnTypeInfo{T_TCP_SOCK, true};
     case EBPF_RETURN_TYPE_PTR_TO_ALLOC_MEM_OR_NULL: return CallReturnTypeInfo{T_ALLOC_MEM, true};
     case EBPF_RETURN_TYPE_PTR_TO_BTF_ID_OR_NULL:
     case EBPF_RETURN_TYPE_PTR_TO_MEM_OR_BTF_ID_OR_NULL: return CallReturnTypeInfo{T_BTF_ID, true};

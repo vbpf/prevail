@@ -133,12 +133,16 @@ TEST_CASE("type query predicates", "[type_domain]") {
 }
 
 TEST_CASE("socket is dereferenceable but not helper memory", "[type_domain]") {
-    TypeDomain td;
-    td.assign_type(r0, T_SOCKET);
+    for (const TypeEncoding type : TS_SOCKET.to_vector()) {
+        CAPTURE(type);
+        TypeDomain td;
+        td.assign_type(r0, type);
 
-    REQUIRE(td.is_in_group(r0, TS_DEREFERENCEABLE));
-    REQUIRE(!td.is_in_group(r0, TS_MEM));
-    REQUIRE(!td.is_in_group(r0, TS_POINTER));
+        REQUIRE(td.is_in_group(r0, to_typeset(TypeGroup::socket)));
+        REQUIRE(td.is_in_group(r0, TS_DEREFERENCEABLE));
+        REQUIRE(!td.is_in_group(r0, TS_MEM));
+        REQUIRE(!td.is_in_group(r0, TS_POINTER));
+    }
 }
 
 // ============================================================================

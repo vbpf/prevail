@@ -16,7 +16,7 @@ Return types that are classified and propagated into register state:
 - [x] `EBPF_RETURN_TYPE_INTEGER` / `INTEGER_OR_NO_RETURN_IF_SUCCEED` — scalar return
 - [x] `VOID_OR_NO_RETURN_IF_SUCCEED` — `bpf_tail_call` on Linux (`RET_VOID`): a failed call does not write `r0`, which is left uninitialized
 - [x] `PTR_TO_MAP_VALUE_OR_NULL` — returned by map lookup helpers; propagated as nullable map-value pointer
-- [x] `PTR_TO_SOCK_COMMON_OR_NULL` / `PTR_TO_SOCKET_OR_NULL` / `PTR_TO_TCP_SOCKET_OR_NULL` — all mapped to `T_SOCKET` (nullable). Type-system representation works; lifecycle tracking does not (see [lifetime.md](lifetime.md)).
+- [x] `PTR_TO_SOCK_COMMON_OR_NULL` / `PTR_TO_SOCKET_OR_NULL` / `PTR_TO_TCP_SOCKET_OR_NULL` — mapped to `T_SOCK_COMMON`, `T_SOCK` and `T_TCP_SOCK` (nullable), which Linux calls `PTR_TO_SOCK_COMMON`, `PTR_TO_SOCKET` and `PTR_TO_TCP_SOCK`. Each admits the loads that Linux admits for it (`check_sock_access()`), by a layout of its own (`ebpf_platform_t::sock_common_layout`, `sock_layout`, `tcp_sock_layout`), and as in Linux one instruction cannot load through two of them. There is no type for an AF_XDP socket (`PTR_TO_XDP_SOCK`), which only a lookup in an `XSKMAP` returns. Lifecycle tracking does not (see [lifetime.md](lifetime.md)).
 - [x] `PTR_TO_ALLOC_MEM_OR_NULL` — mapped to `T_ALLOC_MEM` (nullable). Type propagation works; ownership tracking does not (see [lifetime.md](lifetime.md)).
 - [x] `PTR_TO_BTF_ID_OR_NULL` / `PTR_TO_MEM_OR_BTF_ID_OR_NULL` — mapped to `T_BTF_ID` (nullable)
 - [x] `PTR_TO_BTF_ID` / `PTR_TO_MEM_OR_BTF_ID` (non-nullable) — mapped to `T_BTF_ID`
@@ -38,13 +38,12 @@ Return types that are classified and propagated into register state:
 - [x] `CONST_ALLOC_SIZE_OR_ZERO` — used by `ringbuf_reserve`; enforces numeric type
 - [x] `PTR_TO_LONG` — used by `strtol`, `strtoul`; verified as writable 8-byte stack pointer
 - [x] `PTR_TO_INT` — used by `check_mtu`, which reads and writes it; verified as a pointer to 4 bytes that may be read, hold a number, and may be written
-- [x] `PTR_TO_SOCKET` — enforces `T_SOCKET` type
+- [x] `PTR_TO_SOCK_COMMON` — used by `sk_fullsock`, `tcp_sock`, `get_listener_sock`; takes any of `T_SOCK_COMMON`, `T_SOCK` and `T_TCP_SOCK`, as in Linux
 - [x] `PTR_TO_BTF_ID` — enforces `T_BTF_ID` type (argument-side check only; no BTF type-ID compatibility checking)
 
 ### Not implemented
 
-- [ ] `PTR_TO_SOCK_COMMON` — used by `sk_fullsock`, `tcp_sock`, `get_listener_sock`. Currently accepted as generic socket but lacks the socket-subtype distinction.
-- [ ] `PTR_TO_BTF_ID_SOCK_COMMON` — used by `sk_release`, `tcp_check_syncookie`, socket casting helpers. Requires BTF-ID-level socket type discrimination.
+- [ ] `PTR_TO_BTF_ID_SOCK_COMMON` — used by `sk_release`, `tcp_check_syncookie`, socket casting helpers. Currently takes what `PTR_TO_SOCK_COMMON` takes, and no BTF pointer. Requires BTF-ID-level socket type discrimination.
 - [ ] `PTR_TO_SPIN_LOCK` — used by `spin_lock`, `spin_unlock`. Currently verified as a writable, non-null 4-byte range inside a map value. Requires map-value field offset validation via BTF.
 - [ ] `PTR_TO_TIMER` — used by `timer_init`, `timer_set_callback`, `timer_start`, `timer_cancel`. Currently verified as a writable, non-null 16-byte range inside a map value. Requires map-value field offset validation via BTF.
 - [ ] `PTR_TO_PERCPU_BTF_ID` — used by `per_cpu_ptr`, `this_cpu_ptr`. Requires per-CPU pointer semantics.

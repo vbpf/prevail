@@ -84,7 +84,12 @@ struct ebpf_platform_t {
     ebpf_get_map_descriptor_fn get_map_descriptor;
     ebpf_get_map_type_fn get_map_type;
     ebpf_resolve_inner_map_references_fn resolve_inner_map_references;
-    const EbpfStructDescriptor* sock_common_layout;
+    // The loads that a program may make through a pointer to a socket, for each kind of socket that a helper may return
+    // (EBPF_RETURN_TYPE_PTR_TO_SOCK_COMMON_OR_NULL, _SOCKET_OR_NULL and _TCP_SOCKET_OR_NULL). Without a layout, none.
+    // An unsigned load of 1 or 2 bytes that a layout admits must yield a number of that width.
+    const EbpfStructDescriptor* sock_common_layout{};
+    const EbpfStructDescriptor* sock_layout{};
+    const EbpfStructDescriptor* tcp_sock_layout{};
     bpf_conformance_groups_t supported_conformance_groups;
 
     // Whether the runtime runs a load or store through the context as it is written, on memory that is laid out as
@@ -96,8 +101,8 @@ struct ebpf_platform_t {
     // unless this is set, the checker requires that
     // - the access is one that a field of EbpfProgramType::ctx_layout admits; without a layout, none is;
     // - the base register holds the context at offset zero, since the runtime does not see its offset;
-    // - a base that is the context in one reachable state is the context in all of them, and likewise for a socket,
-    //   whose accesses are replaced the same way;
+    // - a base that is the context in one reachable state is the context in all of them, and likewise for each kind
+    //   of socket, whose accesses are replaced the same way;
     // - an atomic instruction does not target the context, since only plain loads and stores are replaced.
     bool runs_ctx_access_as_written{};
 

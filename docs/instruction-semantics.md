@@ -170,7 +170,9 @@ split_by_type(dom, base, [&](EbpfDomain& part, const TypeEncoding type) {
     case T_PACKET:
     case T_SHARED:
     case T_ALLOC_MEM:
-    case T_SOCKET:
+    case T_SOCK_COMMON:
+    case T_SOCK:
+    case T_TCP_SOCK:
         // The contents are not tracked. The program can store only numbers there.
         assign_loaded_number(part.state, target, width, is_signed);
         break;
@@ -328,7 +330,9 @@ struct RegPack {
     Var stack_offset;        // For T_STACK
     Var packet_offset;       // For T_PACKET
     Var shared_offset;       // For T_SHARED
-    Var socket_offset;       // For T_SOCKET
+    Var sock_common_offset;  // For T_SOCK_COMMON
+    Var sock_offset;         // For T_SOCK
+    Var tcp_sock_offset;     // For T_TCP_SOCK
     Var btf_id_offset;       // For T_BTF_ID
     Var alloc_mem_offset;    // For T_ALLOC_MEM
     Var func_offset;         // For T_FUNC: label of the function

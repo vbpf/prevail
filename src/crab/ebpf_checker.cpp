@@ -160,7 +160,7 @@ class EbpfChecker final {
         if (type == T_PACKET && writes && !context.program_info().type.packet_writable) {
             throw_fail("Packet is read-only");
         }
-        if (type == T_SOCKET && writes) {
+        if (TS_SOCKET.contains(type) && writes) {
             throw_fail("Socket memory is read-only");
         }
         // Map memory may be read or written only as the map lets the program (see EbpfMapAccess).
@@ -213,7 +213,7 @@ std::optional<VerificationError> ebpf_domain_check_instruction(const TypeSet bas
     if (!rewrites_ctx_access(context.program_info())) {
         return {};
     }
-    const TypeSet lowered{T_CTX, T_SOCKET};
+    const TypeSet lowered = TypeSet{T_CTX} | TS_SOCKET;
     if ((base_types & lowered).is_empty() || base_types.is_singleton()) {
         return {};
     }
@@ -667,8 +667,8 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
             if (type == T_STACK && s.access_type == AccessType::read && !dom.holds_numbers(s.reg, s.offset, width)) {
                 throw_fail("Stack content is not numeric");
             }
-            if (type == T_SOCKET && !is_comparison) {
-                require_field_access(*context.platform().sock_common_layout, s, lb, "socket");
+            if (TS_SOCKET.contains(type) && !is_comparison) {
+                require_field_access(*socket_layout(context, type), s, lb, "socket");
             }
             continue;
         }
@@ -676,7 +676,7 @@ void EbpfChecker::operator()(const ValidAccess& s) const {
         if (type == T_UNINIT) {
             throw_fail("Invalid type");
         }
-        if (type == T_SOCKET) {
+        if (TS_SOCKET.contains(type)) {
             throw_fail("Socket layout is unavailable");
         }
         if (is_comparison) {

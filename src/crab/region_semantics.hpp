@@ -48,4 +48,7 @@ std::optional<RegionExtent> region_extent(const AnalysisContext& context, const 
 /// its callers. This contains the region of every stack pointer.
 RegionExtent live_stack_extent(const AnalysisContext& context, const Location& location);
 
+/// The fields of the structure that a pointer of `type`, one of TS_SOCKET, points to, or null if the platform has none.
+const EbpfStructDescriptor* socket_layout(const AnalysisContext& context, TypeEncoding type);
+
 } // namespace prevail

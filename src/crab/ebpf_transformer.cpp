@@ -598,16 +598,18 @@ void EbpfTransformer::do_load(const Mem& b, const Reg& target) {
         case T_PACKET:
         case T_SHARED:
         case T_ALLOC_MEM:
+        case T_SOCK_COMMON:
+        case T_SOCK:
+        case T_TCP_SOCK:
             // The contents are not tracked. Only numbers are ever stored there (ValidStore).
             // T_ALLOC_MEM remains a TODO for proper load semantics (offset-tracked content).
+            //
+            // A runtime may replace a load from a socket by one of the kernel field behind the offset, which may be
+            // wider. That the result still fits the width of the load is up to the layout of the structure, which
+            // admits only loads of which this is true (see ebpf_platform_t::sock_common_layout). So it matters that
+            // the type tells which structure it is: Linux masks a narrow load from a bpf_sock, and would not mask
+            // one from a bpf_tcp_sock, which has whole fields only.
             assign_loaded_number(state, target, width, b.is_signed);
-            break;
-        case T_SOCKET:
-            // A runtime rewrites this load into one of the kernel field behind the offset, and T_SOCKET does not tell
-            // which structure that is. For a bpf_sock, Linux masks a narrow load to its width; for a bpf_tcp_sock it
-            // loads the whole field and does not, because its own verifier admits no narrow load there. So the width
-            // of the load says nothing about the number. (A sign-extending load is extended by operator()(Mem).)
-            state.assign_number(target);
             break;
         case T_UNINIT:
         case T_MAP:
@@ -838,14 +840,15 @@ void EbpfTransformer::operator()(const Call& call) {
         // r0 is the argument itself, so it keeps the argument's type and offsets.
         dom.state.assign(r0_reg, *resolved.contract.return_arg);
     } else if (resolved.contract.return_ptr_type.has_value()) {
-        dom.state.assign_pointer(r0_reg, *resolved.contract.return_ptr_type, resolved.contract.return_nullable);
-        if (*resolved.contract.return_ptr_type == T_ALLOC_MEM && resolved.contract.alloc_size_reg.has_value()) {
+        const TypeEncoding type = *resolved.contract.return_ptr_type;
+        dom.state.assign_pointer(r0_reg, type, resolved.contract.return_nullable);
+        if (type == T_ALLOC_MEM && resolved.contract.alloc_size_reg.has_value()) {
             // Propagate allocation bounds: offset starts at 0, size is the allocation size argument.
             dom.state.assign(r0_pack.alloc_mem_offset, 0);
             const auto size_value = dom.state.eval_interval(reg_pack(*resolved.contract.alloc_size_reg).uvalue);
             dom.state.set(r0_pack.alloc_mem_size, size_value);
-        } else if (*resolved.contract.return_ptr_type == T_SOCKET) {
-            dom.state.assign(r0_pack.socket_offset, 0);
+        } else if (TS_SOCKET.contains(type)) {
+            dom.state.assign(position_of(r0_reg, type), 0);
         }
     } else if (resolved.contract.return_void) {
         // The call may fall through without writing r0 (a failed tail call), so r0 still holds whatever it

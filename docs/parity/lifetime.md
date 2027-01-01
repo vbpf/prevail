@@ -2,7 +2,7 @@
 
 The Linux verifier tracks owned references that must be released before program exit.
 Prevail has no reference lifecycle tracking. The type system *can represent* pointer kinds
-involved in ownership (e.g., `T_ALLOC_MEM`, `T_SOCKET`, `T_BTF_ID`), and type-level safety
+involved in ownership (e.g., `T_ALLOC_MEM`, `T_SOCK`, `T_BTF_ID`), and type-level safety
 is in parity: pointer types are correctly propagated, bounds-checked, and prevented from
 leaking to externally-visible memory. What is missing is the lifecycle enforcement layer:
 acquire/release obligations are not tracked, so programs that leak resources or use them
@@ -19,7 +19,7 @@ implemented behind a feature flag.
 
 ## Specific ownership protocols
 
-- [ ] **Socket references** — `sk_lookup_tcp`/`sk_lookup_udp`/`skc_lookup_tcp` acquire; `sk_release` releases. All paths must release before exit. Type propagation to `T_SOCKET` works today; lifecycle enforcement does not.
+- [ ] **Socket references** — `sk_lookup_tcp`/`sk_lookup_udp`/`skc_lookup_tcp` acquire; `sk_release` releases. All paths must release before exit. Type propagation to `T_SOCK` and `T_SOCK_COMMON` works today; lifecycle enforcement does not.
 - [ ] **Ringbuf reserve/submit/discard** — `ringbuf_reserve` acquires an alloc-mem reference; exactly one of `ringbuf_submit` or `ringbuf_discard` must consume it. Type checking and bounds checking work today (`T_ALLOC_MEM` propagation, allocation size tracking, argument enforcement); ownership tracking does not.
 - [ ] **kfunc acquire/release** — kfuncs with `KF_ACQUIRE` are accepted (type propagation works); `KF_RELEASE` kfuncs are rejected (require the state machine). Once the state machine exists, both sides can be wired in.
 - [ ] **kptr exchange** — `kptr_xchg` swaps a BTF-ID pointer into a map value and returns the old one. The returned pointer is an owned reference if non-null.

@@ -52,14 +52,29 @@ std::optional<RegionExtent> region_extent(const AnalysisContext& context, const 
     }
     case T_SHARED: return extent({0}, {location[DataKind::shared_region_sizes]});
     case T_ALLOC_MEM: return extent({0}, {location[DataKind::alloc_mem_sizes]});
-    case T_SOCKET: {
-        const ebpf_platform_t* platform = context.program_info().platform;
-        if (!platform || !platform->sock_common_layout) {
+    case T_SOCK_COMMON:
+    case T_SOCK:
+    case T_TCP_SOCK: {
+        const EbpfStructDescriptor* layout = socket_layout(context, type);
+        if (!layout) {
             return {};
         }
-        return extent({0}, {platform->sock_common_layout->size});
+        return extent({0}, {layout->size});
     }
     default: return {};
+    }
+}
+
+const EbpfStructDescriptor* socket_layout(const AnalysisContext& context, const TypeEncoding type) {
+    const ebpf_platform_t* platform = context.program_info().platform;
+    if (!platform) {
+        return nullptr;
+    }
+    switch (type) {
+    case T_SOCK_COMMON: return platform->sock_common_layout;
+    case T_SOCK: return platform->sock_layout;
+    case T_TCP_SOCK: return platform->tcp_sock_layout;
+    default: CRAB_ERROR("Not a socket");
     }
 }
 

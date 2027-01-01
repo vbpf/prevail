@@ -26,7 +26,9 @@ enum class DataKind {
     shared_accesses,
     stack_numeric_sizes,
     stack_frame_tops,
-    socket_offsets,
+    sock_common_offsets,
+    sock_offsets,
+    tcp_sock_offsets,
     btf_id_offsets,
     alloc_mem_offsets,
     alloc_mem_sizes,
@@ -49,13 +51,16 @@ enum class TypeEncoding {
     T_PACKET = 5,
     T_STACK = 6,
     T_SHARED = 7,
-    T_SOCKET = 8,
-    T_BTF_ID = 9,
-    T_ALLOC_MEM = 10,
-    T_FUNC = 11,
+    // A pointer to a socket, by the structure that the program sees behind it, as in Linux:
+    T_SOCK_COMMON = 8, // PTR_TO_SOCK_COMMON: a bpf_sock of which only the fields that every socket has can be loaded
+    T_SOCK = 9,        // PTR_TO_SOCKET: a bpf_sock
+    T_TCP_SOCK = 10,   // PTR_TO_TCP_SOCK: a bpf_tcp_sock
+    T_BTF_ID = 11,
+    T_ALLOC_MEM = 12,
+    T_FUNC = 13,
 };
 using enum TypeEncoding;
-constexpr size_t NUM_TYPE_ENCODINGS = 12;
+constexpr size_t NUM_TYPE_ENCODINGS = 14;
 
 std::string typeset_to_string(const std::vector<TypeEncoding>& items);
 
@@ -63,13 +68,13 @@ std::ostream& operator<<(std::ostream& os, TypeEncoding s);
 TypeEncoding string_to_type_encoding(const std::string& s);
 
 // ============================================================================
-// TypeSet — compact u8 bitset over TypeEncoding values
+// TypeSet — compact bitset over TypeEncoding values
 // ============================================================================
 
-/// Map a TypeEncoding to its bit position (0..7).
+/// Map a TypeEncoding to its bit position.
 constexpr unsigned type_to_bit(const TypeEncoding te) { return static_cast<unsigned>(te); }
 
-/// A compact bitset over the 8 TypeEncoding values, backed by std::bitset.
+/// A compact bitset over the TypeEncoding values, backed by std::bitset.
 /// Join = OR, Meet = AND, subsumption = subset.
 class TypeSet {
     std::bitset<NUM_TYPE_ENCODINGS> bits_;
@@ -191,8 +196,8 @@ enum class TypeGroup {
     pointer,         ///< region pointers with modeled arithmetic (ctx | packet | stack | shared)
     ptr_or_num,      ///< pointer | number
     stack_or_packet, ///< stack | packet
-    singleton_ptr,   ///< ctx | packet | stack: uniquely identifiable regions. Unrelated to is_singleton_type.
-    socket,          ///< pointer to a socket structure
+    singleton_ptr,   ///< ctx | packet | stack: uniquely identifiable regions. Unrelated to TypeSet::is_singleton.
+    socket,          ///< pointer to a socket of any kind: sock_common | sock | tcp_sock
     btf_id,          ///< pointer to a BTF-typed kernel object
     alloc_mem,       ///< pointer to helper-allocated memory
     func,            ///< pointer to a BPF function (callback)
@@ -201,6 +206,7 @@ enum class TypeGroup {
 /// Convert a TypeGroup to its corresponding TypeSet.
 TypeSet to_typeset(TypeGroup group);
 
-bool is_singleton_type(TypeGroup t);
+/// Whether the group has one name, as opposed to a list of types for a name.
+bool has_single_name(TypeGroup t);
 std::ostream& operator<<(std::ostream& os, TypeGroup ts);
 } // namespace prevail

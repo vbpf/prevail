@@ -451,7 +451,7 @@ struct AssertionPrinterVisitor {
     }
 
     void operator()(TypeConstraint const& tc) {
-        const string cmp_op = is_singleton_type(tc.types) ? "==" : "in";
+        const string cmp_op = has_single_name(tc.types) ? "==" : "in";
         _os << type_name(tc.reg) << " " << cmp_op << " " << tc.types;
     }
 

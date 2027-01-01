@@ -26,7 +26,9 @@ TypeEncoding type_of(const DataKind kind) {
     case DataKind::stack_offsets:
     case DataKind::stack_numeric_sizes:
     case DataKind::stack_frame_tops: return T_STACK;
-    case DataKind::socket_offsets: return T_SOCKET;
+    case DataKind::sock_common_offsets: return T_SOCK_COMMON;
+    case DataKind::sock_offsets: return T_SOCK;
+    case DataKind::tcp_sock_offsets: return T_TCP_SOCK;
     case DataKind::btf_id_offsets: return T_BTF_ID;
     case DataKind::alloc_mem_offsets:
     case DataKind::alloc_mem_sizes: return T_ALLOC_MEM;

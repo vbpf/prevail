@@ -115,6 +115,8 @@ ebpf_platform_t g_platform_test = {.get_program_type = ebpf_get_program_type,
                                    .get_map_descriptor = ebpf_get_map_descriptor,
                                    .get_map_type = ebpf_get_map_type,
                                    .sock_common_layout = g_ebpf_platform_linux.sock_common_layout,
+                                   .sock_layout = g_ebpf_platform_linux.sock_layout,
+                                   .tcp_sock_layout = g_ebpf_platform_linux.tcp_sock_layout,
                                    .supported_conformance_groups = bpf_conformance_groups_t::default_groups |
                                                                    bpf_conformance_groups_t::packet |
                                                                    bpf_conformance_groups_t::callx,

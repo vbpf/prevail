@@ -238,9 +238,10 @@ Type indicating a pointer to packet data.
 
 Type indicating a pointer to a map value, or to other memory that is visible outside the program.
 
-### T_SOCKET
+### T_SOCK, T_SOCK_COMMON, T_TCP_SOCK
 
-Type indicating a pointer to a socket structure.
+Types indicating a pointer to a socket. They differ in the structure that the program sees: for Linux, a `bpf_sock`, the
+part of a `bpf_sock` that every socket has, and a `bpf_tcp_sock`.
 
 ### T_STACK
 

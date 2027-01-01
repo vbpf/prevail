@@ -1079,7 +1079,7 @@ static constexpr EbpfHelperPrototype bpf_get_current_ancestor_cgroup_id_proto = 
 
 static constexpr EbpfHelperPrototype bpf_sk_lookup_tcp_proto = {
     .name = "sk_lookup_tcp",
-    .return_type = EBPF_RETURN_TYPE_PTR_TO_SOCK_COMMON_OR_NULL,
+    .return_type = EBPF_RETURN_TYPE_PTR_TO_SOCKET_OR_NULL,
     .argument_type =
         {
             EBPF_ARGUMENT_TYPE_PTR_TO_CTX,
@@ -1246,7 +1246,7 @@ static constexpr EbpfHelperPrototype bpf_tcp_check_syncookie_proto = {
 
 static constexpr EbpfHelperPrototype bpf_get_listener_sock_proto = {
     .name = "get_listener_sock",
-    .return_type = EBPF_RETURN_TYPE_PTR_TO_TCP_SOCKET_OR_NULL,
+    .return_type = EBPF_RETURN_TYPE_PTR_TO_SOCKET_OR_NULL,
     .argument_type =
         {
             EBPF_ARGUMENT_TYPE_PTR_TO_SOCK_COMMON,

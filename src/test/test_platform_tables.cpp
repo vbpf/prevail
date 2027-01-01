@@ -975,9 +975,25 @@ TEST_CASE("new helper ABI classes map to modeled call contracts", "[platform][ta
     const ResolvedCall timer_init = require_supported(169);
     REQUIRE(has_single_arg(timer_init, ArgSingle::Kind::PTR_TO_TIMER, Reg{1}));
 
+    // Which structure the program sees through the pointer, as ret_type of each bpf_func_proto in net/core/filter.c.
+    const std::map<int32_t, TypeEncoding> sockets{
+        {84, T_SOCK},        // sk_lookup_tcp
+        {85, T_SOCK},        // sk_lookup_udp
+        {95, T_SOCK},        // sk_fullsock
+        {96, T_TCP_SOCK},    // tcp_sock
+        {98, T_SOCK},        // get_listener_sock
+        {99, T_SOCK_COMMON}, // skc_lookup_tcp
+    };
+    for (const auto& [id, type] : sockets) {
+        const ResolvedCall call = require_supported(id);
+        CAPTURE(call.name);
+        REQUIRE(call.contract.return_ptr_type == type);
+        REQUIRE(call.contract.return_nullable);
+    }
+
     const ResolvedCall sk_fullsock = require_supported(95);
     REQUIRE(sk_fullsock.contract.return_ptr_type.has_value());
-    REQUIRE(*sk_fullsock.contract.return_ptr_type == T_SOCKET);
+    REQUIRE(*sk_fullsock.contract.return_ptr_type == T_SOCK);
     REQUIRE(sk_fullsock.contract.return_nullable);
     REQUIRE(has_single_arg(sk_fullsock, ArgSingle::Kind::PTR_TO_SOCKET, Reg{1}));
 }
