@@ -576,3 +576,17 @@ TEST_CASE("to_set groups same-singleton variables via sentinel invariant", "[typ
     REQUIRE(inv.contains("r0.type=ctx"));
     REQUIRE(inv.contains("r1.type=ctx"));
 }
+
+TEST_CASE("TypeDomain::rename clears destination when source is untracked", "[type_domain]") {
+    TypeDomain td1, td2;
+    td1.assign_type(Reg{5}, T_NUM);
+    td2.havoc_type(Reg{0});
+    td2.assign_type(Reg{5}, T_NUM);
+
+    td1.rename({{Reg{0}, Reg{5}}});
+    td2.rename({{Reg{0}, Reg{5}}});
+    REQUIRE(td1.types_of(Reg{5}) == TypeSet::all());
+    REQUIRE(td2.types_of(Reg{5}) == TypeSet::all());
+    REQUIRE(td1 <= td2);
+    REQUIRE(td2 <= td1);
+}

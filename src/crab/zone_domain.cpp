@@ -338,10 +338,6 @@ bool ZoneDomain::operator<=(const ZoneDomain& o) const {
         return false;
     }
 
-    if (vert_map_.size() < o.vert_map_.size()) {
-        return false;
-    }
-
     // Build permutation mapping from o's vertices to this's vertices
     constexpr VertId INVALID_VERT = std::numeric_limits<VertId>::max();
     std::vector perm(o.core_->graph_size(), INVALID_VERT);
@@ -483,8 +479,15 @@ ZoneDomain ZoneDomain::widen(const ZoneDomain& o) const {
     // 2. Execute graph widen
     auto result_core = std::make_unique<SplitDBM>(SplitDBM::widen(aligned_pair));
 
-    // 3. Build result mappings
+    // 3. Build result mappings and garbage collect disconnected vertices
     auto [out_vmap, out_revmap] = result_mappings(std::move(aligned_vars));
+    for (const VertId v : result_core->get_disconnected_vertices()) {
+        result_core->forget(v);
+        if (out_revmap[v]) {
+            out_vmap.erase(*out_revmap[v]);
+            out_revmap[v] = std::nullopt;
+        }
+    }
 
     return ZoneDomain(std::move(out_vmap), std::move(out_revmap), std::move(result_core));
 }
@@ -729,15 +732,15 @@ void ZoneDomain::rename(const std::vector<std::pair<Variable, Variable>>& renami
     }));
     bool forgot_destination = false;
     for (const auto& [from, to] : renaming) {
+        if (const auto dest = vert_map_.find(to); dest != vert_map_.end()) {
+            core_->forget(dest->second);
+            rev_map_[dest->second] = std::nullopt;
+            vert_map_.erase(dest);
+            forgot_destination = true;
+        }
         if (const auto it = vert_map_.find(from); it != vert_map_.end()) {
             const auto vert = it->second;
             vert_map_.erase(it);
-            if (const auto dest = vert_map_.find(to); dest != vert_map_.end()) {
-                core_->forget(dest->second);
-                rev_map_[dest->second] = std::nullopt;
-                vert_map_.erase(dest);
-                forgot_destination = true;
-            }
             vert_map_.emplace(to, vert);
             rev_map_[vert] = to;
         }

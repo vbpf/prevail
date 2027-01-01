@@ -87,14 +87,15 @@ class LocationIdMap {
     /// Precondition: no destination is also a source in the same batch.
     void rename(const std::vector<std::pair<Location, Location>>& renaming) {
         for (const auto& [from, to] : renaming) {
+            // Orphan any existing mapping for `to` first so renaming from an untracked
+            // (top) source does not leave stale bindings on `to`.
+            if (const auto dest = location_to_id_.find(to); dest != location_to_id_.end()) {
+                id_to_location_[dest->second] = std::nullopt;
+                location_to_id_.erase(dest);
+            }
             if (const auto it = location_to_id_.find(from); it != location_to_id_.end()) {
                 const size_t id = it->second;
                 location_to_id_.erase(it);
-                // Orphan any existing mapping for `to` to preserve the bijection.
-                if (const auto dest = location_to_id_.find(to); dest != location_to_id_.end()) {
-                    id_to_location_[dest->second] = std::nullopt;
-                    location_to_id_.erase(dest);
-                }
                 location_to_id_.insert_or_assign(to, id);
                 id_to_location_[id] = to;
             }

@@ -300,6 +300,44 @@ bool SplitDBM::is_subsumed_by(const SplitDBM& left, const SplitDBM& right, const
                     }
                 }
             }
+
+            // A bound edge (x -> 0) or (0 -> y) whose derived weight reached derived_weight_limit
+            // is dropped by derived_weight(). When the opposite bound is negative, a 3-hop path
+            // through 0 can still entail x -> y <= ow and materialize in join.
+            if (const auto wy = g.lookup(0, y); wy && *wy < 0 && x != 0) {
+                bool covered = false;
+                for (const auto& ex : g.e_succs(x)) {
+                    if (ex.vert == 0) {
+                        continue;
+                    }
+                    if (const auto wu = g.lookup(ex.vert, 0)) {
+                        if (ex.val + *wu + *wy <= ow) {
+                            covered = true;
+                            break;
+                        }
+                    }
+                }
+                if (covered) {
+                    continue;
+                }
+            }
+            if (const auto wx = g.lookup(x, 0); wx && *wx < 0 && y != 0) {
+                bool covered = false;
+                for (const auto& ey : g.e_preds(y)) {
+                    if (ey.vert == 0) {
+                        continue;
+                    }
+                    if (const auto wv = g.lookup(0, ey.vert)) {
+                        if (*wx + *wv + ey.val <= ow) {
+                            covered = true;
+                            break;
+                        }
+                    }
+                }
+                if (covered) {
+                    continue;
+                }
+            }
             return false;
         }
     }

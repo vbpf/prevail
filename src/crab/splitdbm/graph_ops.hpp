@@ -161,7 +161,7 @@ Graph graph_widen(const ReadableGraph auto& l, const ReadableGraph auto& r, std:
 inline void apply_delta(Graph& g, const EdgeVector& delta) {
     for (const auto& [s, d, w] : delta) {
         if (const auto derived = derived_weight(w)) {
-            g.set_edge(s, *derived, d);
+            g.update_edge(s, *derived, d);
         }
     }
 }
@@ -211,6 +211,9 @@ inline void close_over_edge(Graph& g, const VertId ii, const VertId jj) {
     for (const auto& [se, p1] : src_dec) {
         Weight wt_sij = c + p1;
         for (const auto& [de, p2] : dest_dec) {
+            if (se == de) {
+                continue;
+            }
             const auto wt_sijd = derived_weight(wt_sij + p2);
             if (!wt_sijd) {
                 continue;
