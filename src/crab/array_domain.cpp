@@ -188,13 +188,17 @@ static std::optional<std::tuple<int, int>> as_numbytes_range(const Interval& ind
 }
 
 bool ArrayDomain::all_num_lb_ub(const Interval& lb, const Interval& ub) const {
-    const Interval range = lb | ub;
-    // No byte outside the stack window is known to be a number.
-    if (range.is_bottom() || !(range <= Interval{0, total_stack_size()})) {
+    if (lb.is_bottom() || ub.is_bottom()) {
         return false;
     }
-    const auto [min_lb, max_ub] = range.pair<int>();
-    return min_lb < max_ub && this->num_bytes.all_num(min_lb, max_ub);
+    // No byte outside the stack window is known to be a number.
+    const Interval window{0, total_stack_size()};
+    if (!(lb <= window) || !(ub <= window)) {
+        return false;
+    }
+    const auto [min_lb, max_lb] = lb.pair<int>();
+    const auto [min_ub, max_ub] = ub.pair<int>();
+    return min_lb <= min_ub && max_lb <= max_ub && min_lb < max_ub && this->num_bytes.all_num(min_lb, max_ub);
 }
 
 bool ArrayDomain::all_num_width(const Interval& index, const Interval& width) const {

@@ -205,3 +205,29 @@ TEST_CASE("numeric size of an offset that may leave the stack window is zero", "
     REQUIRE(stack.min_all_num_size(Interval{0, 16}) == 0);
     REQUIRE(stack.min_all_num_size(Interval::top()) == 0);
 }
+
+TEST_CASE("BitsetDomain::all_num fails closed on negative or reversed or out-of-range bounds", "[array_domain]") {
+    BitsetDomain bs(512);
+    bs.reset(0, 64);
+    REQUIRE(bs.all_num(0, 64));
+    REQUIRE(bs.all_num(0, 0));
+    REQUIRE(bs.all_num(10, 10));
+    REQUIRE(bs.all_num(512, 512));
+    REQUIRE_FALSE(bs.all_num(-1, -1));
+    REQUIRE_FALSE(bs.all_num(513, 513));
+    REQUIRE_FALSE(bs.all_num(600, 608));
+    REQUIRE_FALSE(bs.all_num(-10, -5));
+    REQUIRE_FALSE(bs.all_num(20, 10));
+    REQUIRE_FALSE(bs.all_num(-4, 4));
+}
+
+TEST_CASE("ArrayDomain::all_num_width and all_num_lb_ub reject negative widths or reversed ranges or bottom",
+          "[array_domain]") {
+    ArrayDomain stack{64};
+    stack.initialize_numbers(0, 64);
+    REQUIRE_FALSE(stack.all_num_width(Interval{16}, Interval{-8}));
+    REQUIRE_FALSE(stack.all_num_width(Interval{16}, Interval{-8, 8}));
+    REQUIRE_FALSE(stack.all_num_lb_ub(Interval{32}, Interval{16}));
+    REQUIRE_FALSE(stack.all_num_lb_ub(Interval::bottom(), Interval{0, 8}));
+    REQUIRE_FALSE(stack.all_num_lb_ub(Interval{0, 8}, Interval::bottom()));
+}
