@@ -4485,4 +4485,84 @@ TEST_CASE("ELF loader loads the address of code as a function pointer", "[elf][h
         REQUIRE_THROWS_WITH(read_test_object(object({mov_r6_r1, test_mov_r0_0, test_exit}, "xdp"), "xdp"),
                             Catch::Matchers::ContainsSubstring("Unresolved symbols found"));
     }
+
+    SECTION("the function is linked, with its callees") {
+        // f: call g; exit. g: r1 = &f ll; r0 = 0; exit. An address closes the cycle, not a call: no recursion.
+        const TestObjectBuilder builder{
+            .sections = {{.name = "xdp", .insts = {lddw_r1, EbpfInst{}, test_mov_r0_0, test_exit}},
+                         {.name = ".text",
+                          .insts = {test_call_local(1), test_exit, lddw_r1, EbpfInst{}, test_mov_r0_0, test_exit}}},
+            .symbols = {{.name = "prog", .section = 0},
+                        {.name = "", .section = 1},
+                        {.name = "f", .section = 1, .size = 2 * sizeof(EbpfInst)},
+                        {.name = "g", .section = 1, .value = 2 * sizeof(EbpfInst)}},
+            .relocations = {{.section = 0, .instruction = 0, .symbol = 1, .type = R_BPF_64_64_TYPE},
+                            {.section = 1, .instruction = 2, .symbol = 1, .type = R_BPF_64_64_TYPE}},
+        };
+        const auto programs = read_test_object(builder.build(), "xdp");
+        REQUIRE(programs.size() == 1);
+        REQUIRE(programs[0].prog == std::vector{lddw_r1, EbpfInst{}, test_mov_r0_0, test_exit, test_call_local(1),
+                                                test_exit, lddw_r1, EbpfInst{}, test_mov_r0_0, test_exit});
+        REQUIRE(programs[0].info.func_address_offsets == std::set<size_t>{0, 6});
+        REQUIRE(verifies(programs[0]));
+        for (const RawProgram& program : read_test_object(builder.build(), ".text")) {
+            REQUIRE(program.prog.size() == 6);
+            REQUIRE(verifies(program));
+        }
+    }
+
+    SECTION("the maps of the function count as the program's") {
+        // prog refers to a cgroup storage map and calls sub. sub takes the address of a function that refers to a
+        // second one, by a relocation or by an offset that the file holds without one.
+        const bool literal = GENERATE(false, true);
+        const std::string code_section = GENERATE(".text", ".data", ".rodata.f", ".bss.f");
+        CAPTURE(literal, code_section);
+        constexpr uint32_t records[2][7] = {{19, 16, 4096}, {19, 16, 8}}; // CGROUP_STORAGE
+        const EbpfInst address =
+            literal ? EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1, .src = INST_LD_MODE_CODE_ADDR, .imm = -5}
+                    : lddw_r1;
+        TestObjectBuilder builder{
+            .sections = {{.name = "cgroup_skb/ingress",
+                          .insts = {lddw_r1, EbpfInst{}, test_mov_r0_0, test_call_local(-1), test_mov_r0_0, test_exit}},
+                         {.name = code_section,
+                          .insts = {lddw_r1, EbpfInst{}, test_mov_r0_0, test_exit, address, EbpfInst{}, test_mov_r0_0,
+                                    test_exit}},
+                         {.name = "maps", .data = {reinterpret_cast<const char*>(records), sizeof(records)}}},
+            .symbols = {{.name = "prog", .section = 0},
+                        {.name = "", .section = 1},
+                        {.name = "refers_to_small", .section = 1, .size = 4 * sizeof(EbpfInst)},
+                        {.name = "sub", .section = 1, .value = 4 * sizeof(EbpfInst)},
+                        {.name = "large", .section = 2, .size = 28},
+                        {.name = "small", .section = 2, .value = 28}},
+            .relocations = {{.section = 0, .instruction = 0, .symbol = 4, .type = R_BPF_64_64_TYPE},
+                            {.section = 0, .instruction = 3, .symbol = 3, .type = R_BPF_64_32_TYPE},
+                            {.section = 1, .instruction = 0, .symbol = 5, .type = R_BPF_64_64_TYPE}},
+        };
+        if (!literal) {
+            builder.relocations.push_back({.section = 1, .instruction = 4, .symbol = 1, .type = R_BPF_64_64_TYPE});
+        }
+        const auto programs = read_test_object(builder.build(), "cgroup_skb/ingress");
+        REQUIRE(programs.size() == 1);
+        REQUIRE_THROWS_WITH(verifies(programs[0]),
+                            Catch::Matchers::ContainsSubstring("only one map of type CGROUP_STORAGE is allowed"));
+    }
+
+    SECTION("a program is rejected if the function cannot be linked") {
+        // The address of f, whose own relocation is unresolved, and one at which no function starts.
+        const auto [offset, reason] = GENERATE(table<int32_t, std::string>(
+            {{0, "Unresolved symbols found in subprogram f"}, {8, "Subprogram not found"}}));
+        const TestObjectBuilder builder{
+            .sections = {{.name = "xdp",
+                          .insts = {EbpfInst{.opcode = INST_OP_LDDW_IMM, .dst = 1, .imm = offset}, EbpfInst{},
+                                    test_mov_r0_0, test_exit}},
+                         {.name = ".text", .insts = {test_mov_r0_0, test_exit}}},
+            .symbols = {{.name = "prog", .section = 0},
+                        {.name = "", .section = 1},
+                        {.name = "f", .section = 1},
+                        {.name = "unknown"}},
+            .relocations = {{.section = 0, .instruction = 0, .symbol = 1, .type = R_BPF_64_64_TYPE},
+                            {.section = 1, .instruction = 0, .symbol = 3, .type = R_BPF_64_32_TYPE}},
+        };
+        REQUIRE_THROWS_WITH(read_test_object(builder.build(), "xdp"), Catch::Matchers::ContainsSubstring(reason));
+    }
 }
