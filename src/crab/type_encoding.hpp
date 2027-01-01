@@ -11,14 +11,12 @@
 
 namespace prevail {
 
-// The fields that describe a value, beside its type. Which of them have a meaning depends on the type: see
+// The numeric fields that describe a value, beside its type. Which of them have a meaning depends on the type: see
 // type_to_kinds.
 enum class DataKind {
     svalues,
     uvalues,
     ctx_offsets,
-    map_fds,
-    map_fd_programs,
     packet_offsets,
     shared_offsets,
     stack_offsets,
@@ -30,10 +28,9 @@ enum class DataKind {
     btf_id_offsets,
     alloc_mem_offsets,
     alloc_mem_sizes,
-    func_offsets,
 };
 constexpr auto KIND_MIN = DataKind::svalues;
-constexpr auto KIND_MAX = DataKind::func_offsets;
+constexpr auto KIND_MAX = DataKind::alloc_mem_sizes;
 
 std::string name_of(DataKind kind);
 DataKind regkind(const std::string& s);

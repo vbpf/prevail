@@ -135,11 +135,6 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_LOOP_ITERATIONS_LIMIT));
 
-    app.add_option("--max-map-fd-range", ebpf_verifier_options.runtime.max_map_fd_range,
-                   "Maximum number of maps a map register may range over (default: 32)")
-        ->group("Features")
-        ->check(CLI::Range(1, RuntimeConfig::MAX_MAP_FD_RANGE_LIMIT));
-
     app.add_option("--max-fixpoint-evaluations", ebpf_verifier_options.runtime.max_fixpoint_evaluations,
                    "Maximum number of instruction re-evaluations spent on loops (default: 1000000)")
         ->group("Features")

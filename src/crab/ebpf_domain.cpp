@@ -364,17 +364,13 @@ void EbpfDomain::havoc_stack(const Interval& addr, const Interval& width, const 
 // In the future, it would be cleaner to use a set rather than an interval for map fds.
 std::optional<std::vector<const EbpfMapDescriptor*>> EbpfDomain::maps_of(const Reg& reg,
                                                                          const AnalysisContext& context) const {
-    const Interval fds = state.eval_interval(reg_pack(reg).map_fd);
-    const auto lb = fds.lb().number();
-    const auto ub = fds.ub().number();
-    // The range holds finite_size() + 1 descriptors.
-    if (!lb || !lb->fits<int32_t>() || !ub || !ub->fits<int32_t>() ||
-        *fds.finite_size() >= context.runtime().max_map_fd_range) {
+    const TargetDomain::Targets* fds = state.targets_of(reg, T_MAP);
+    if (!fds) {
         return {};
     }
     std::vector<const EbpfMapDescriptor*> maps;
-    for (int64_t fd = lb->narrow<int32_t>(); fd <= ub->narrow<int32_t>(); fd++) {
-        maps.push_back(&context.map_descriptor(gsl::narrow<int>(fd)));
+    for (const int32_t fd : *fds) {
+        maps.push_back(&context.map_descriptor(fd));
     }
     return maps;
 }
@@ -448,6 +444,9 @@ EbpfDomain EbpfDomain::from_constraints(const ParsedConstraints& constraints, co
     for (const auto& [location, ts] : constraints.type_restrictions) {
         inv.track(location);
         inv.restrict_to(location, ts);
+    }
+    for (const auto& [location, type, targets] : constraints.targets) {
+        inv.state.assume_targets(location, type, targets);
     }
     for (const auto& cst : constraints.value_csts) {
         inv.add_unguarded(cst);

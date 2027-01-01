@@ -1190,16 +1190,16 @@ TEST_CASE("helper map-type restrictions cover every map the register may refer t
     ProgramInfo info{.platform = &g_ebpf_platform_linux, .type = g_ebpf_platform_linux.get_program_type("xdp", "")};
     info.map_descriptors.get_mutable().push_back({.original_fd = 1, .type = ringbuf_map, .max_entries = 4096});
     info.map_descriptors.get_mutable().push_back({.original_fd = 2, .type = ringbuf_map, .max_entries = 4096});
-    // Enough hash maps that the joined fd range [1, 40] is too wide for the analysis to enumerate.
-    for (int fd = 3; fd <= 40; fd++) {
+    info.map_descriptors.get_mutable().push_back({.original_fd = 7, .type = ringbuf_map, .max_entries = 4096});
+    // Fd 5 is not that of a map: with the descriptors of real maps, the numbers in between may be anything.
+    for (const int fd : {3, 6}) {
         info.map_descriptors.get_mutable().push_back(
             {.original_fd = fd, .type = hash_map, .key_size = 4, .value_size = 4, .max_entries = 1});
     }
 
     // ringbuf_reserve(r1, 8, 0) where r1 is one map or the other, depending on a runtime value.
-    const auto first_error = [&](const int32_t fd, const int32_t other_fd, const int max_map_fd_range = 32) {
-        VerifierOptions options{};
-        options.runtime.max_map_fd_range = max_map_fd_range;
+    const auto first_error = [&](const int32_t fd, const int32_t other_fd) {
+        const VerifierOptions options{};
         InstructionSeq seq;
         const auto add = [&](Instruction ins) {
             seq.emplace_back(Label{gsl::narrow<int>(seq.size())}, std::move(ins), std::nullopt);
@@ -1224,13 +1224,8 @@ TEST_CASE("helper map-type restrictions cover every map the register may refer t
     REQUIRE_THAT(first_error(3, 3), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
     REQUIRE_THAT(first_error(1, 3), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
     REQUIRE_THAT(first_error(3, 2), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
-    REQUIRE_THAT(first_error(1, 40),
-                 ContainsSubstring("map fd range exceeds 32 maps (max_map_fd_range) for ringbuf_reserve"));
-    // max_map_fd_range sets how many maps are enumerated: all 40, finding the hash maps among them, or only two.
-    REQUIRE_THAT(first_error(1, 40, 40), ContainsSubstring("map type 1 is not allowed for ringbuf_reserve"));
-    REQUIRE_THAT(first_error(1, 3, 2),
-                 ContainsSubstring("map fd range exceeds 2 maps (max_map_fd_range) for ringbuf_reserve"));
-    REQUIRE(first_error(1, 2, 2).empty());
+    // Neither the maps nor the unused number between the two matter.
+    REQUIRE(first_error(1, 7).empty());
 }
 
 TEST_CASE("get_socket_cookie is unavailable where Linux binds the id to a struct sock variant", "[platform][tables]") {

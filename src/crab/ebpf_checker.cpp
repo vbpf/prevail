@@ -430,24 +430,24 @@ void EbpfChecker::operator()(const ValidReturnValue& s) const {
 }
 
 void EbpfChecker::operator()(const ValidCallbackTarget& s) const {
-    const auto callback_interval = dom.state.eval_interval(reg_pack(s.reg).func_offset);
-    const auto callback_target = callback_interval.singleton();
-    if (!callback_target.has_value() || !callback_target->fits<int32_t>()) {
-        throw_fail("callback function pointer must be a singleton code address");
+    const TargetDomain::Targets* labels = dom.state.targets_of(s.reg, T_FUNC);
+    if (!labels) {
+        throw_fail("callback function is not known");
     }
-
-    const int32_t callback_label = callback_target->cast_to<int32_t>();
-    if (!context.program.callback_target_labels().contains(callback_label)) {
-        throw_fail("callback function pointer does not reference a valid callback entry");
-    }
-    if (!context.program.callback_targets_with_exit().contains(callback_label)) {
-        throw_fail("callback function does not have a reachable exit");
+    // The helper may call any of them, so each must be fit to be called.
+    for (const int32_t label : *labels) {
+        if (!context.program.callback_target_labels().contains(label)) {
+            throw_fail("callback function pointer does not reference a valid callback entry");
+        }
+        if (!context.program.callback_targets_with_exit().contains(label)) {
+            throw_fail("callback function does not have a reachable exit");
+        }
     }
 }
 
 // Join of max_entries over the array maps the fd register may name, or nullopt if none of them is an array.
 // The key must be proved in range for every array map the register may hold, so a single array in a
-// mixed-type range is enough to require the check, and an unknown range counts as an unbounded array.
+// mixed-type set is enough to require the check, and an unknown map counts as an unbounded array.
 static std::optional<Interval> array_map_max_entries(const EbpfDomain& dom, const Reg& map_fd_reg,
                                                      const AnalysisContext& context) {
     const auto maps = dom.maps_of(map_fd_reg, context);
@@ -529,16 +529,9 @@ void EbpfChecker::operator()(const ValidMapType& s) const {
     if (dom.state.is_bottom()) {
         return;
     }
-    // The register may refer to any map in its fd range, so every one of them must be allowed;
-    // an unknown range cannot be proven compatible.
+    // Every map that the register may refer to must be allowed; an unknown one cannot be proven compatible.
     const auto maps = dom.maps_of(s.map_fd_reg, context);
     if (!maps) {
-        const int max_maps = context.runtime().max_map_fd_range;
-        const auto span = dom.state.eval_interval(reg_pack(s.map_fd_reg).map_fd).finite_size();
-        if (span && *span >= max_maps) {
-            throw_fail("map fd range exceeds " + std::to_string(max_maps) + " maps (max_map_fd_range) for " +
-                       s.helper_name);
-        }
         throw_fail("map type is not known for " + s.helper_name);
     }
     for (const EbpfMapDescriptor* map : *maps) {

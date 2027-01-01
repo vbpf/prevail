@@ -19,7 +19,6 @@ static std::optional<Number> field_of(const ConcreteState& state, const Concrete
     case DataKind::svalues: return value.type == T_NUM ? std::optional<Number>{value.position()} : std::nullopt;
     case DataKind::uvalues: return value.type == T_NUM ? std::optional<Number>{value.bits} : std::nullopt;
     case DataKind::ctx_offsets: return value.type == T_CTX ? std::optional<Number>{value.position()} : std::nullopt;
-    case DataKind::map_fds: return value.type == T_MAP ? std::optional<Number>{value.position()} : std::nullopt;
     case DataKind::packet_offsets:
         return value.type == T_PACKET ? std::optional<Number>{value.position()} : std::nullopt;
     case DataKind::shared_offsets:
@@ -50,6 +49,9 @@ EbpfDomain describe(const ConcreteState& state, const AnalysisContext& context) 
             if (const auto n = field_of(state, value, field)) {
                 constraints.value_csts.push_back(location[field] == *n);
             }
+        }
+        if (TS_REFERENCE.contains(value.type)) {
+            constraints.targets.push_back({location, value.type, {static_cast<int32_t>(value.position())}});
         }
     };
     for (size_t i = 0; i < state.registers.size(); i++) {
@@ -118,6 +120,15 @@ void PrintedState::read(const std::string& constraint, std::vector<Difference>& 
         } else { // r1.type=number
             types.emplace_back(type->first, std::set{type->second});
         }
+    } else if (const auto set = split(constraint, ".map_fd in {")) { // r1.map_fd in {1, 3}
+        std::set<int64_t> fds;
+        std::stringstream list{set->second.substr(0, set->second.size() - 1)};
+        for (std::string fd; std::getline(list, fd, ',');) {
+            fds.insert(std::stoll(fd));
+        }
+        maps.emplace_back(set->first, std::move(fds));
+    } else if (const auto fd = split(constraint, ".map_fd=")) { // r1.map_fd=1
+        maps.emplace_back(fd->first, std::set<int64_t>{std::stoll(fd->second)});
     } else if (const auto bound = split(constraint, "<=")) { // x-y<=1
         const auto difference = split(bound->first, "-");
         if (!difference || !is_number(bound->second)) {
@@ -257,6 +268,12 @@ std::optional<std::string> PrintedState::untrue_of(const ConcreteState& run) con
     for (const auto& [a, b] : same_types) {
         if (value_at(run, a).type != value_at(run, b).type) {
             return a + ".type=" + b + ".type";
+        }
+    }
+    for (const auto& [location, fds] : maps) {
+        const ConcreteValue value = value_at(run, location);
+        if (value.type == T_MAP && !fds.contains(value.position())) {
+            return "the map at " + location;
         }
     }
     // A variable without a meaning in the run may have any value: the state contains the run if there are values for

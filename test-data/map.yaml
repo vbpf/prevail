@@ -31,6 +31,77 @@ post:
   - r1.map_fd=0
   - r1.type=map_fd
 ---
+# Not map 2: the numbers of maps are names, and not a range.
+test-case: a register that holds one of two maps
+
+pre: ["r3.type=number"]
+
+code:
+  <start>: |
+    r1 = map_fd 1
+    if r3 == 0 goto <out>
+    r1 = map_fd 3
+  <out>: |
+    r2 = r1
+
+post:
+  - r1.type=map_fd
+  - r1.map_fd in {1, 3}
+  - r2.type=map_fd
+  - r2.map_fd in {1, 3}
+  - r3.type=number
+  - r3.uvalue=[0, +oo]
+---
+# From issue 1244. The slot at r10 - 40 holds map 2 at first, and map 1 may replace it in the loop. Widening a range of
+# map numbers from "2" to "1 to 2" dropped its lower bound, and then the map was not known at the last lookup.
+test-case: a loop replaces a map in the stack by another one
+
+pre: ["r8.type=number", "s[480...511].type=number",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = map_fd 2
+    *(u64 *)(r10 - 40) = r1
+    r6 = 0
+  <loop>: |
+    r6 += 1
+    if r6 < 4 goto <loop>
+    if r8 == 0 goto <lookup>
+    r7 = -1
+    r1 = map_fd 1
+    r2 = r10
+    r2 += -32
+    call 1; bpf_map_lookup_elem
+    r7 = r0
+    if r7 == 0 goto <lookup>
+    r7 = map_fd 1
+    *(u64 *)(r10 - 40) = r7
+    if r6 < 8 goto <loop>
+  <lookup>: |
+    r1 = *(u64 *)(r10 - 40)
+    r2 = r10
+    r2 += -32
+    call 1; bpf_map_lookup_elem
+    r0 = 0
+    exit
+
+post:
+  - r0.type=number
+  - r0.svalue=0
+  - r0.uvalue=0
+  - r6.type=number
+  - r6.svalue=[4, 8]
+  - r6.uvalue=r6.svalue
+  - r8.type=number
+  - r8.uvalue=[0, +oo]
+  - r10.type=stack
+  - r10.stack_offset=512
+  - r10.stack_frame_top=512
+  - s[472...479].type=map_fd
+  - s[472...479].map_fd in {1, 2}
+  - s[480...511].type=number
+---
 test-case: load_map_value_by_index
 pre: []
 code:

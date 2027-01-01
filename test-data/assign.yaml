@@ -415,7 +415,7 @@ post:
   - r1.type=func
 ---
 # A function pointer is never null, so only the null edge of a test of it is dead. Which function it points to is
-# held in func_offset, not in uvalue: with the label in uvalue, a pointer to the function at label 0 looked null,
+# held in func, not in uvalue: with the label in uvalue, a pointer to the function at label 0 looked null,
 # and the edge that runs was pruned with the code behind it unchecked.
 test-case: code behind a null test of a pointer to the function at label 0 is verified
 

@@ -75,7 +75,7 @@ Each register has multiple abstract properties:
 | `r<N>.shared_access` | What the program may do with the shared region: -1 read-only, 0 read-write (not shown), 1 write-only |
 | `r<N>.stack_numeric_size` | Number of contiguous numeric bytes at stack location |
 | `r<N>.stack_frame_top` | Top of the call frame a stack pointer points into (the `r10.stack_offset` of the function that owns it) |
-| `r<N>.map_fd` | Map file descriptor value (if type=map_fd) |
+| `r<N>.map_fd` | The map, by its descriptor (if type=map_fd): `r1.map_fd=1`, or `r1.map_fd in {1, 3}` if it may be one of several |
 
 **Interval notation**: `[min, max]` means the value is constrained to that range.
 

@@ -160,7 +160,7 @@ program need not end in `exit`.
 | `simplify` | Merge basic blocks, as the command line does by default |
 | `big_endian`, `!big_endian` | The byte order; the default is that of the machine |
 | `stack_size=N` | The size of a stack frame |
-| `max_call_stack_frames=N`, `max_inlined_calls=N`, `max_packet_size=N`, `max_loop_nesting_depth=N`, `max_loop_iterations=N`, `max_map_fd_range=N` | The limit of that name in `RuntimeConfig` |
+| `max_call_stack_frames=N`, `max_inlined_calls=N`, `max_packet_size=N`, `max_loop_nesting_depth=N`, `max_loop_iterations=N` | The limit of that name in `RuntimeConfig` |
 
 ### Observations
 

@@ -74,8 +74,6 @@ static constexpr auto S_FUNC = "func";
 std::string name_of(const DataKind kind) {
     switch (kind) {
     case DataKind::ctx_offsets: return "ctx_offset";
-    case DataKind::map_fds: return "map_fd";
-    case DataKind::map_fd_programs: return "map_fd_programs";
     case DataKind::packet_offsets: return "packet_offset";
     case DataKind::shared_offsets: return "shared_offset";
     case DataKind::shared_region_sizes: return "shared_region_size";
@@ -87,7 +85,6 @@ std::string name_of(const DataKind kind) {
     case DataKind::btf_id_offsets: return "btf_id_offset";
     case DataKind::alloc_mem_offsets: return "alloc_mem_offset";
     case DataKind::alloc_mem_sizes: return "alloc_mem_size";
-    case DataKind::func_offsets: return "func_offset";
     case DataKind::svalues: return "svalue";
     case DataKind::uvalues: return "uvalue";
     }
@@ -97,8 +94,6 @@ std::string name_of(const DataKind kind) {
 DataKind regkind(const std::string& s) {
     static const std::map<std::string, DataKind> string_to_kind{
         {"ctx_offset", DataKind::ctx_offsets},
-        {"map_fd", DataKind::map_fds},
-        {"map_fd_programs", DataKind::map_fd_programs},
         {"packet_offset", DataKind::packet_offsets},
         {"shared_offset", DataKind::shared_offsets},
         {"stack_offset", DataKind::stack_offsets},
@@ -110,7 +105,6 @@ DataKind regkind(const std::string& s) {
         {"btf_id_offset", DataKind::btf_id_offsets},
         {"alloc_mem_offset", DataKind::alloc_mem_offsets},
         {"alloc_mem_size", DataKind::alloc_mem_sizes},
-        {"func_offset", DataKind::func_offsets},
         {"svalue", DataKind::svalues},
         {"uvalue", DataKind::uvalues},
     };

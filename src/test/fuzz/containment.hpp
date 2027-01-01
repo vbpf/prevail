@@ -34,6 +34,7 @@ class PrintedState final {
     bool bottom{};
     std::vector<std::pair<std::string, std::set<std::string>>> types;
     std::vector<std::pair<std::string, std::string>> same_types;
+    std::vector<std::pair<std::string, std::set<int64_t>>> maps;
     std::vector<std::string> variables{"0"};
     std::map<std::string, size_t> index{{"0", 0}};
     /// The least known bound on the difference of each two variables, row by row.

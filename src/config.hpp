@@ -106,11 +106,6 @@ struct RuntimeConfig {
     // stay within it is rejected.
     int max_loop_iterations = 100000;
 
-    // The most map file descriptors that a register holding a map may range over for the analysis to
-    // resolve the maps it may name, checking each of them. A wider range is treated as an unknown map: its
-    // type and sizes are not known, and a helper that needs them rejects the call.
-    int max_map_fd_range = 32;
-
     // The most instruction evaluations that the analysis may spend on loops, on top of the one
     // evaluation that every instruction takes. A loop is solved by evaluating its body a few times,
     // and solved again on every such pass of each loop around it, so the work on a nest of loops
@@ -137,7 +132,6 @@ struct RuntimeConfig {
     static constexpr int MAX_PACKET_SIZE_LIMIT = (1 << 30);
     static constexpr int MAX_LOOP_NESTING_DEPTH_LIMIT = 64;
     static constexpr int MAX_LOOP_ITERATIONS_LIMIT = (1 << 30);
-    static constexpr int MAX_MAP_FD_RANGE_LIMIT = (1 << 16);
     static constexpr int MAX_FIXPOINT_EVALUATIONS_LIMIT = (1 << 30);
 
     [[nodiscard]]
@@ -194,10 +188,6 @@ struct RuntimeConfig {
             throw std::invalid_argument("max_loop_iterations must be in [1, " +
                                         std::to_string(MAX_LOOP_ITERATIONS_LIMIT) + "], got " +
                                         std::to_string(max_loop_iterations));
-        }
-        if (max_map_fd_range <= 0 || max_map_fd_range > MAX_MAP_FD_RANGE_LIMIT) {
-            throw std::invalid_argument("max_map_fd_range must be in [1, " + std::to_string(MAX_MAP_FD_RANGE_LIMIT) +
-                                        "], got " + std::to_string(max_map_fd_range));
         }
         if (max_fixpoint_evaluations <= 0 || max_fixpoint_evaluations > MAX_FIXPOINT_EVALUATIONS_LIMIT) {
             throw std::invalid_argument("max_fixpoint_evaluations must be in [1, " +

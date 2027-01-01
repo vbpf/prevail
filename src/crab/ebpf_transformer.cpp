@@ -82,7 +82,9 @@ class EbpfTransformer final {
 
     void forget_packet_pointers();
 
-    void do_load_mapfd(const Reg& dst_reg, int mapfd, bool maybe_null);
+    /// The type of a register that holds the map `fd`.
+    [[nodiscard]]
+    TypeEncoding type_of_map(int fd) const;
 
     void do_load_map_address(const Reg& dst_reg, int mapfd, int32_t offset);
 
@@ -367,14 +369,13 @@ void EbpfTransformer::operator()(const LoadPseudo& pseudo) {
     switch (pseudo.addr.kind) {
     case PseudoAddress::Kind::CODE_ADDR: {
         // The register holds the address of a function, which is never null and which the program must not
-        // learn. Which function it is, by the label of its first instruction, is known in func_offset.
-        dom.state.assign_pointer(pseudo.dst, T_FUNC);
-        dom.state.assign(reg_pack(pseudo.dst).func_offset, pseudo.addr.imm);
+        // learn. Which function it is, is known by the label of its first instruction.
+        dom.state.assign_reference(pseudo.dst, T_FUNC, {pseudo.addr.imm});
         return;
     }
     case PseudoAddress::Kind::FUNC_ADDR:
         // The address of a function that the loader did not resolve to a label: a function pointer, so not
-        // null and not a number, whose func_offset is unknown. It can be tested, copied and spilled, but
+        // null and not a number, whose target is unknown. It can be tested, copied and spilled, but
         // it is not a valid callback target.
         dom.state.assign_pointer(pseudo.dst, T_FUNC);
         return;
@@ -816,10 +817,16 @@ void EbpfTransformer::operator()(const Call& call) {
         const auto map_type = attribute(&EbpfMapDescriptor::type).singleton();
         if (map_type &&
             context.platform().get_map_type(map_type->cast_to<uint32_t>()).value_type == EbpfMapValueType::MAP) {
-            // Map-of-maps: r0 is an inner map, which one if known.
-            const auto inner_map_fd = attribute(&EbpfMapDescriptor::inner_map_fd).singleton();
-            if (inner_map_fd && *inner_map_fd != NO_INNER_MAP_FD) {
-                do_load_mapfd(r0_reg, inner_map_fd->cast_to<int32_t>(), true);
+            // Map-of-maps: r0 is one of the inner maps, if all are known. Some may be maps and others maps of programs.
+            const auto outer_maps = dom.maps_of(*maybe_fd_reg, context).value();
+            const bool all_known = std::ranges::none_of(
+                outer_maps, [](const EbpfMapDescriptor* map) { return map->inner_map_fd == NO_INNER_MAP_FD; });
+            if (all_known) {
+                std::map<TypeEncoding, TargetDomain::Targets> inner_maps;
+                for (const EbpfMapDescriptor* map : outer_maps) {
+                    inner_maps[type_of_map(map->inner_map_fd)].push_back(map->inner_map_fd);
+                }
+                dom.state.assign_reference(r0_reg, std::move(inner_maps), true);
             } else {
                 assign_unresolved_lookup_result(inner_map_types);
             }
@@ -900,24 +907,16 @@ void EbpfTransformer::operator()(const Callx& callx) {
     }
 }
 
-void EbpfTransformer::do_load_mapfd(const Reg& dst_reg, const int mapfd, const bool maybe_null) {
-    const auto& desc = context.map_descriptor(mapfd);
-    const EbpfMapType& type = context.platform().get_map_type(desc.type);
-    const RegPack& dst = reg_pack(dst_reg);
-    if (type.value_type == EbpfMapValueType::PROGRAM) {
-        dom.state.assign_pointer(dst_reg, T_MAP_PROGRAMS, maybe_null);
-        dom.state.assign(dst.map_fd_programs, mapfd);
-    } else {
-        dom.state.assign_pointer(dst_reg, T_MAP, maybe_null);
-        dom.state.assign(dst.map_fd, mapfd);
-    }
+TypeEncoding EbpfTransformer::type_of_map(const int fd) const {
+    const EbpfMapType& map_type = context.platform().get_map_type(context.map_descriptor(fd).type);
+    return map_type.value_type == EbpfMapValueType::PROGRAM ? T_MAP_PROGRAMS : T_MAP;
 }
 
 void EbpfTransformer::operator()(const LoadMapFd& ins) {
     if (dom.is_bottom()) {
         return;
     }
-    do_load_mapfd(ins.dst, ins.mapfd, false);
+    dom.state.assign_reference(ins.dst, type_of_map(ins.mapfd), {ins.mapfd});
 }
 
 void EbpfTransformer::do_load_map_address(const Reg& dst_reg, const int mapfd, const int32_t offset) {
@@ -957,13 +956,13 @@ void EbpfTransformer::add(const Reg& dst_reg, const Value& n, const bool subtrac
             EbpfTransformer transform{part, context};
             if (type == T_NUM) {
                 transform.add(dst_reg, n, subtract, finite_width);
-            } else if (type != T_UNINIT && !subtract && part.state.is_in_group(dst_reg, TS_NUM)) {
+            } else if (has_position(type) && !subtract && part.state.is_in_group(dst_reg, TS_NUM)) {
                 // number + pointer: the pointer, moved by the number.
                 part.state.assign(scratch, dst_reg);
                 part.state.assign(dst_reg, *src_reg);
                 part.move_pointer(dst_reg, type, reg_pack(scratch).svalue);
                 part.state.havoc(scratch);
-            } else if (type != T_UNINIT && subtract && part.state.get_type(dst_reg) == type) {
+            } else if (has_position(type) && subtract && part.state.get_type(dst_reg) == type) {
                 // pointer - pointer: the distance between their positions.
                 // Assertions should make sure we only perform this on non-shared pointers.
                 const auto distance = reg_pack(scratch);
@@ -983,10 +982,14 @@ void EbpfTransformer::add(const Reg& dst_reg, const Value& n, const bool subtrac
 
     // Add a number, to whatever the register may be. This changes the fields of each of its types, by an amount that
     // has a meaning in all of them, so there is no need to look at the types one at a time.
-    for (const TypeEncoding type : dom.state.iterate_types(dst_reg)) {
-        if (type == T_UNINIT) {
-            dom.state.havoc(dst_reg);
-        } else if (const auto* src_reg = std::get_if<Reg>(&n)) {
+    const std::vector<TypeEncoding> types = dom.state.iterate_types(dst_reg);
+    if (!std::ranges::all_of(types, [](const TypeEncoding type) { return type == T_NUM || has_position(type); })) {
+        // The checker has rejected this. What is next to a map or a function is neither.
+        dom.state.havoc(dst_reg);
+        return;
+    }
+    for (const TypeEncoding type : types) {
+        if (const auto* src_reg = std::get_if<Reg>(&n)) {
             const Variable amount = reg_pack(*src_reg).svalue;
             if (type != T_NUM) {
                 dom.move_pointer(dst_reg, type, subtract ? -LinearExpression{amount} : LinearExpression{amount});

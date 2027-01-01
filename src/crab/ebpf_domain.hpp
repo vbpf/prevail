@@ -145,7 +145,6 @@ class EbpfDomain final {
     bool holds_numbers(const Reg& reg, int offset, const LinearExpression& width) const;
 
     /// The maps that `reg` may refer to where it is a map, or nothing if there is no telling which.
-    /// No more than max_map_fd_range of them are looked at.
     [[nodiscard]]
     std::optional<std::vector<const EbpfMapDescriptor*>> maps_of(const Reg& reg, const AnalysisContext& context) const;
 

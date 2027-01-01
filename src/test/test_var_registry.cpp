@@ -92,7 +92,7 @@ TEST_CASE("Variables and locations are ordered by what they describe, not by whe
     std::vector<MakeVariable> variables;
     const auto add_fields = [&](const size_t first, const size_t last) {
         for (size_t i = first; i < last; i++) {
-            for (const DataKind kind : {DataKind::svalues, DataKind::uvalues, DataKind::func_offsets}) {
+            for (const DataKind kind : {DataKind::svalues, DataKind::uvalues, DataKind::alloc_mem_sizes}) {
                 variables.push_back(field(i, kind));
             }
         }
@@ -141,7 +141,7 @@ TEST_CASE("Variables and locations are ordered by what they describe, not by whe
     REQUIRE(earlier[DataKind::svalues] < earlier[DataKind::uvalues]);
     const Variable later_counter = registry.loop_counter("order test 2");
     REQUIRE(registry.loop_counter("order test 1") < later_counter);
-    REQUIRE(later[DataKind::func_offsets] < later_counter);
+    REQUIRE(later[DataKind::alloc_mem_sizes] < later_counter);
 }
 
 TEST_CASE("The largest stack has a location for each of its cells", "[var_registry]") {
