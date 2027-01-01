@@ -4486,3 +4486,274 @@ TEST_CASE("ELF loader loads the address of code as a function pointer", "[elf][h
                             Catch::Matchers::ContainsSubstring("Unresolved symbols found"));
     }
 }
+
+// A zero-byte SHT_PROGBITS section yields a non-null buffer pointer with size 0 when loaded by ELFIO.
+// vector_of<T>() constructs an empty std::vector<T> whose data() may be nullptr, so copying with
+// std::memcpy(v.data(), data, 0) without a non-empty guard invokes ISO C/C++ undefined behavior.
+TEST_CASE("ELF loader rejects zero-byte .BTF sections cleanly", "[elf][hardening]") {
+    auto build_empty_btf_object = [](const bool with_maps) {
+        ELFIO::elfio writer;
+        writer.create(ELFIO::ELFCLASS64, ELFIO::ELFDATA2LSB);
+        writer.set_os_abi(ELFIO::ELFOSABI_NONE);
+        writer.set_type(ELFIO::ET_REL);
+        writer.set_machine(ELFIO::EM_BPF);
+
+        ELFIO::section* text_sec = writer.sections.add("xdp");
+        text_sec->set_type(ELFIO::SHT_PROGBITS);
+        text_sec->set_flags(ELFIO::SHF_ALLOC | ELFIO::SHF_EXECINSTR);
+        text_sec->set_addr_align(8);
+        const std::vector<EbpfInst> insts = {test_mov_r0_0, test_exit};
+        text_sec->set_data(reinterpret_cast<const char*>(insts.data()), insts.size() * sizeof(EbpfInst));
+
+        if (with_maps) {
+            ELFIO::section* maps_sec = writer.sections.add(".maps");
+            maps_sec->set_type(ELFIO::SHT_PROGBITS);
+            maps_sec->set_flags(ELFIO::SHF_ALLOC | ELFIO::SHF_WRITE);
+            maps_sec->set_addr_align(4);
+            maps_sec->set_data(std::string(16, '\0'));
+        }
+
+        ELFIO::section* btf_sec = writer.sections.add(".BTF");
+        btf_sec->set_type(ELFIO::SHT_PROGBITS);
+        btf_sec->set_addr_align(4);
+        btf_sec->set_size(0);
+
+        ELFIO::section* str_sec = writer.sections.add(".strtab");
+        str_sec->set_type(ELFIO::SHT_STRTAB);
+        ELFIO::string_section_accessor str_writer(str_sec);
+
+        ELFIO::section* sym_sec = writer.sections.add(".symtab");
+        sym_sec->set_type(ELFIO::SHT_SYMTAB);
+        sym_sec->set_addr_align(8);
+        sym_sec->set_entry_size(writer.get_default_entry_size(ELFIO::SHT_SYMTAB));
+        sym_sec->set_link(str_sec->get_index());
+        sym_sec->set_info(1);
+        ELFIO::symbol_section_accessor sym_writer(writer, sym_sec);
+        sym_writer.add_symbol(str_writer, "prog", 0, insts.size() * sizeof(EbpfInst), ELFIO::STB_GLOBAL,
+                              ELFIO::STT_FUNC, 0, text_sec->get_index());
+
+        std::ostringstream out_stream;
+        writer.save(out_stream);
+        return out_stream.str();
+    };
+
+    auto assert_empty_btf_section = [](const std::string& object) {
+        std::istringstream check_stream(object);
+        ELFIO::elfio reader;
+        REQUIRE(reader.load(check_stream));
+        const ELFIO::section* btf_sec = reader.sections[".BTF"];
+        REQUIRE(btf_sec != nullptr);
+        REQUIRE(btf_sec->get_data() != nullptr);
+        REQUIRE(btf_sec->get_size() == 0);
+    };
+
+    SECTION("standalone zero-byte .BTF section") {
+        const std::string object = build_empty_btf_object(/*with_maps=*/false);
+        assert_empty_btf_section(object);
+        std::istringstream in_stream(object);
+        REQUIRE_THROWS_AS(read_elf(in_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux),
+                          UnmarshalError);
+        std::istringstream msg_stream(object);
+        REQUIRE_THROWS_WITH(read_elf(msg_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux),
+                            Catch::Matchers::ContainsSubstring("Unsupported or invalid BTF data"));
+    }
+
+    SECTION("zero-byte .BTF section paired with .maps") {
+        const std::string object = build_empty_btf_object(/*with_maps=*/true);
+        assert_empty_btf_section(object);
+        std::istringstream in_stream(object);
+        REQUIRE_THROWS_AS(read_elf(in_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux),
+                          UnmarshalError);
+        std::istringstream msg_stream(object);
+        REQUIRE_THROWS_WITH(read_elf(msg_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux),
+                            Catch::Matchers::ContainsSubstring("Unsupported or invalid BTF data"));
+    }
+
+    SECTION("vector_of handles zero-length spans without calling memcpy on nullptr") {
+        const char byte = 0;
+        REQUIRE(vector_of<std::byte>(&byte, 0).empty());
+        REQUIRE(vector_of<EbpfInst>(&byte, 0).empty());
+        REQUIRE_THROWS_AS(vector_of<std::byte>(nullptr, 0), UnmarshalError);
+    }
+}
+
+// Regression test: libbtf::read_btf() reads 4-byte-aligned BTF and BTF.ext records via reinterpret_cast.
+// Rejecting misaligned header or subsection offsets in validate_sections_found_by_name() prevents undefined
+// behavior (UBSan misaligned-address loads) when loading malformed .BTF or .BTF.ext sections.
+TEST_CASE("ELF loader rejects misaligned BTF and BTF.ext header or subsection offsets", "[elf][btf][hardening]") {
+    auto append_u16 = [](std::string& data, const uint16_t value, const bool little_endian = true) {
+        const uint16_t encoded =
+            little_endian ? boost::endian::native_to_little(value) : boost::endian::native_to_big(value);
+        data.append(reinterpret_cast<const char*>(&encoded), sizeof(encoded));
+    };
+    auto append_u32 = [](std::string& data, const uint32_t value, const bool little_endian = true) {
+        const uint32_t encoded =
+            little_endian ? boost::endian::native_to_little(value) : boost::endian::native_to_big(value);
+        data.append(reinterpret_cast<const char*>(&encoded), sizeof(encoded));
+    };
+    auto append_inst = [](std::string& data, const uint8_t opcode, const uint8_t dst, const int32_t imm) {
+        const uint8_t bytes[8] = {
+            opcode,
+            dst,
+            0,
+            0,
+            static_cast<uint8_t>(imm & 0xFF),
+            static_cast<uint8_t>((imm >> 8) & 0xFF),
+            static_cast<uint8_t>((imm >> 16) & 0xFF),
+            static_cast<uint8_t>((imm >> 24) & 0xFF),
+        };
+        data.append(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+    };
+
+    const auto build_elf = [&](const std::string& btf_data, const std::optional<std::string>& btf_ext_data) {
+        ELFIO::elfio writer;
+        writer.create(ELFIO::ELFCLASS64, ELFIO::ELFDATA2LSB);
+        writer.set_os_abi(ELFIO::ELFOSABI_NONE);
+        writer.set_type(ELFIO::ET_REL);
+        writer.set_machine(ELFIO::EM_BPF);
+
+        ELFIO::section* text_sec = writer.sections.add("xdp");
+        text_sec->set_type(ELFIO::SHT_PROGBITS);
+        text_sec->set_flags(ELFIO::SHF_ALLOC | ELFIO::SHF_EXECINSTR);
+        text_sec->set_addr_align(8);
+        std::string inst_data;
+        append_inst(inst_data, INST_CLS_ALU64 | INST_ALU_OP_MOV | INST_SRC_IMM, 0, 2);
+        append_inst(inst_data, INST_OP_EXIT, 0, 0);
+        text_sec->set_data(inst_data);
+
+        ELFIO::section* btf_sec = writer.sections.add(".BTF");
+        btf_sec->set_type(ELFIO::SHT_PROGBITS);
+        btf_sec->set_addr_align(4);
+        btf_sec->set_data(btf_data);
+
+        if (btf_ext_data) {
+            ELFIO::section* btf_ext_sec = writer.sections.add(".BTF.ext");
+            btf_ext_sec->set_type(ELFIO::SHT_PROGBITS);
+            btf_ext_sec->set_addr_align(4);
+            btf_ext_sec->set_data(*btf_ext_data);
+        }
+
+        ELFIO::section* str_sec = writer.sections.add(".strtab");
+        str_sec->set_type(ELFIO::SHT_STRTAB);
+        ELFIO::string_section_accessor str_writer(str_sec);
+
+        ELFIO::section* sym_sec = writer.sections.add(".symtab");
+        sym_sec->set_type(ELFIO::SHT_SYMTAB);
+        sym_sec->set_addr_align(8);
+        sym_sec->set_entry_size(writer.get_default_entry_size(ELFIO::SHT_SYMTAB));
+        sym_sec->set_link(str_sec->get_index());
+        sym_sec->set_info(1);
+        ELFIO::symbol_section_accessor sym_writer(writer, sym_sec);
+        sym_writer.add_symbol(str_writer, "prog", 0, inst_data.size(), ELFIO::STB_GLOBAL, ELFIO::STT_FUNC, 0,
+                              text_sec->get_index());
+
+        std::ostringstream out_stream;
+        writer.save(out_stream);
+        return out_stream.str();
+    };
+
+    const auto require_misaligned_btf_error = [](const std::string& elf_bytes, const VerifierOptions& options,
+                                                 const std::string& expected_section) {
+        const std::string expected = "Section " + expected_section + " of ELF file memory has misaligned 4-byte BTF";
+        std::istringstream type_stream(elf_bytes);
+        REQUIRE_THROWS_AS(read_elf(type_stream, "memory", "xdp", "", options, &g_ebpf_platform_linux), UnmarshalError);
+        std::istringstream msg_stream(elf_bytes);
+        REQUIRE_THROWS_WITH(read_elf(msg_stream, "memory", "xdp", "", options, &g_ebpf_platform_linux),
+                            Catch::Matchers::ContainsSubstring(expected));
+    };
+
+    SECTION(".BTF type_off alignment in both BTF byte orders") {
+        const bool btf_little_endian = GENERATE(true, false);
+        CAPTURE(btf_little_endian);
+
+        const auto build_btf = [&](const uint32_t type_off) {
+            std::string btf_types;
+            append_u32(btf_types, 1, btf_little_endian);        // name_off -> "int"
+            append_u32(btf_types, 1U << 24, btf_little_endian); // BTF_KIND_INT, vlen 0
+            append_u32(btf_types, 4, btf_little_endian);        // size = 4
+            append_u32(btf_types, 32, btf_little_endian);       // 32 bits, unsigned
+            const std::string btf_strings{"\0int\0\0", 6};
+
+            std::string btf_data;
+            append_u16(btf_data, 0xeb9fU, btf_little_endian);                                            // magic
+            btf_data.push_back('\x01');                                                                  // version
+            btf_data.push_back('\x00');                                                                  // flags
+            append_u32(btf_data, 24, btf_little_endian);                                                 // hdr_len
+            append_u32(btf_data, type_off, btf_little_endian);                                           // type_off
+            append_u32(btf_data, gsl::narrow<uint32_t>(btf_types.size()), btf_little_endian);            // type_len
+            append_u32(btf_data, type_off + gsl::narrow<uint32_t>(btf_types.size()), btf_little_endian); // str_off
+            append_u32(btf_data, gsl::narrow<uint32_t>(btf_strings.size()), btf_little_endian);          // str_len
+            btf_data.append(type_off, '\0');
+            btf_data += btf_types;
+            btf_data += btf_strings;
+            return btf_data;
+        };
+
+        SECTION("aligned control loads cleanly") {
+            const std::string elf_bytes = build_elf(build_btf(0), std::nullopt);
+            std::istringstream in_stream(elf_bytes);
+            const auto programs = read_elf(in_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux);
+            REQUIRE(programs.size() == 1);
+        }
+
+        SECTION("misaligned type_off is rejected") {
+            require_misaligned_btf_error(build_elf(build_btf(1), std::nullopt), VerifierOptions{}, ".BTF");
+        }
+    }
+
+    SECTION(".BTF with misaligned hdr_len") {
+        std::string btf_types;
+        append_u32(btf_types, 1);        // name_off -> "int"
+        append_u32(btf_types, 1U << 24); // BTF_KIND_INT, vlen 0
+        append_u32(btf_types, 4);        // size = 4
+        append_u32(btf_types, 32);       // 32 bits, unsigned
+        const std::string btf_strings{"\0int\0\0", 6};
+
+        std::string btf_data{"\x9f\xeb\x01\x00", 4};
+        append_u32(btf_data, 25);                                        // misaligned hdr_len
+        append_u32(btf_data, 0);                                         // type_off
+        append_u32(btf_data, gsl::narrow<uint32_t>(btf_types.size()));   // type_len = 16
+        append_u32(btf_data, gsl::narrow<uint32_t>(btf_types.size()));   // str_off = 16
+        append_u32(btf_data, gsl::narrow<uint32_t>(btf_strings.size())); // str_len = 6
+        btf_data.push_back('\0');
+        btf_data += btf_types;
+        btf_data += btf_strings;
+
+        require_misaligned_btf_error(build_elf(btf_data, std::nullopt), VerifierOptions{}, ".BTF");
+    }
+
+    SECTION(".BTF.ext with misaligned line_info_off") {
+        // Pair a valid .BTF section with the malformed .BTF.ext section so read_elf() reaches
+        // .BTF.ext line-info parsing when print_line_info is enabled.
+        const std::string btf_strings{"\0xdp\0file\0src\0\0\0", 16};
+        std::string btf_data{"\x9f\xeb\x01\x00", 4};
+        append_u32(btf_data, 24);                                        // hdr_len
+        append_u32(btf_data, 0);                                         // type_off
+        append_u32(btf_data, 0);                                         // type_len
+        append_u32(btf_data, 0);                                         // str_off
+        append_u32(btf_data, gsl::narrow<uint32_t>(btf_strings.size())); // str_len = 16
+        btf_data += btf_strings;
+
+        std::string line_info;
+        append_u32(line_info, 16);       // line_info_rec_size = sizeof(bpf_line_info_t)
+        append_u32(line_info, 1);        // sec_name_off -> "xdp"
+        append_u32(line_info, 1);        // num_info
+        append_u32(line_info, 0);        // insn_off
+        append_u32(line_info, 5);        // file_name_off -> "file"
+        append_u32(line_info, 10);       // line_off -> "src"
+        append_u32(line_info, 1U << 10); // line 1, col 0
+
+        std::string btf_ext_data{"\x9f\xeb\x01\x00", 4};
+        append_u32(btf_ext_data, 24);                                      // hdr_len
+        append_u32(btf_ext_data, 0);                                       // func_info_off
+        append_u32(btf_ext_data, 0);                                       // func_info_len
+        append_u32(btf_ext_data, 1);                                       // misaligned line_info_off
+        append_u32(btf_ext_data, gsl::narrow<uint32_t>(line_info.size())); // line_info_len = 28
+        btf_ext_data.push_back('\0');
+        btf_ext_data += line_info;
+
+        VerifierOptions options{};
+        options.verbosity_opts.print_line_info = true;
+        require_misaligned_btf_error(build_elf(btf_data, btf_ext_data), options, ".BTF.ext");
+    }
+}
