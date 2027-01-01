@@ -145,6 +145,12 @@ int main(int argc, char** argv) {
         ->group("Features")
         ->check(CLI::Range(1, RuntimeConfig::MAX_FIXPOINT_EVALUATIONS_LIMIT));
 
+    app.add_option("--max-split-states", ebpf_verifier_options.runtime.max_split_states,
+                   "Maximum number of states that are kept apart before one instruction, if joining the states of all "
+                   "paths does not show that the program is safe. 1 always joins them (default: 16)")
+        ->group("Features")
+        ->check(CLI::Range(1, RuntimeConfig::MAX_SPLIT_STATES_LIMIT));
+
     // Empty by default so that, absent --include_groups, only default_groups are
     // enabled below (which is the documented intent: no callx or packet). Pre-seeding
     // with every group name would OR all groups back in, overriding default_groups.

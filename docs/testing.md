@@ -104,7 +104,7 @@ code:
     if r0 < 10 goto <loop>
   <out>: |
     exit
-post: ["r0.type=number", "r0.svalue=pc[1]", "r0.uvalue=pc[1]", "pc[1]=10"]
+post: ["r0.type=number", "r0.svalue=pc[1]", "r0.uvalue=10", "pc[1]=10"]
 ```
 
 `pc[1]` counts the iterations of the loop whose head is instruction 1.
@@ -160,7 +160,7 @@ program need not end in `exit`.
 | `simplify` | Merge basic blocks, as the command line does by default |
 | `big_endian`, `!big_endian` | The byte order; the default is that of the machine |
 | `stack_size=N` | The size of a stack frame |
-| `max_call_stack_frames=N`, `max_inlined_calls=N`, `max_packet_size=N`, `max_loop_nesting_depth=N`, `max_loop_iterations=N`, `max_map_fd_range=N` | The limit of that name in `RuntimeConfig` |
+| `max_call_stack_frames=N`, `max_inlined_calls=N`, `max_packet_size=N`, `max_loop_nesting_depth=N`, `max_loop_iterations=N`, `max_map_fd_range=N`, `max_split_states=N` | The limit of that name in `RuntimeConfig` |
 
 ### Observations
 

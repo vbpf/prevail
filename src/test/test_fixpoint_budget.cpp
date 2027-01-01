@@ -14,7 +14,7 @@ using namespace prevail;
 // The fixpoint iterator solves a loop by evaluating its body until the state at its head is stable, and it
 // solves the loops nested in a body again on each of those evaluations. These tests pin how much of that
 // work it does, and that it stops, rejecting the program, when the work exceeds
-// RuntimeConfig::max_fixpoint_evaluations (ANT-2026-NWZE37K9).
+// RuntimeConfig::max_fixpoint_evaluations.
 
 namespace {
 
@@ -95,6 +95,32 @@ InstructionSeq loops_on_own_counters(const int depth) {
     return program.sequence;
 }
 
+/// Three loops, each inside the previous one, with counters of their own. In the innermost one is a branch of `length`
+/// instructions that is never taken:
+///     hN: rN += 1;  if r5 == 1 goto arm;  back: if rN < 100 goto hN;  ...;  exit;  arm: r6 = 0;  ...;  goto back
+InstructionSeq loops_with_a_dead_branch(const int length) {
+    ProgramBuilder program;
+    constexpr int depth = 3;
+    program.set(5, 0);
+    for (int level = 1; level <= depth; level++) {
+        program.set(level, 0);
+        program.increment(level);
+    }
+    const int back = program.next() + 1;
+    const int arm = back + depth + 2;
+    program.add(Jmp{.cond = Condition{.op = Condition::Op::EQ, .left = Reg{5}, .right = Imm{1}, .is64 = true},
+                    .target = Label{arm}});
+    for (int level = depth; level >= 1; level--) {
+        program.jump_if_below(level, 100, 2 * level);
+    }
+    program.return_zero();
+    for (int i = 0; i < length; i++) {
+        program.set(6, 0);
+    }
+    program.add(Jmp{.cond = {}, .target = Label{back}});
+    return program.sequence;
+}
+
 AnalysisResult analyze_with_budget(const InstructionSeq& sequence, const int max_fixpoint_evaluations) {
     VerifierOptions options{};
     options.runtime.max_fixpoint_evaluations = max_fixpoint_evaluations;
@@ -134,6 +160,14 @@ TEST_CASE("loops whose heads are stable are solved once each", "[fixpoint][budge
     const AnalysisResult result = analyze_with_budget(loops_on_one_counter(32), 100);
     CHECK(first_error(result) == "");
     CHECK_FALSE(result.failed);
+}
+
+TEST_CASE("instructions that no state reaches count towards the budget", "[fixpoint][budget]") {
+    // The iteration comes to the dead branch on every pass over the innermost loop, whatever it does there.
+    CHECK(first_error(analyze_with_budget(loops_with_a_dead_branch(1), 5000)) == "");
+    CHECK(first_error(analyze_with_budget(loops_with_a_dead_branch(500), 5000)) ==
+          "Program is too complex to analyze: its loops take more than 5000 instruction re-evaluations "
+          "(max_fixpoint_evaluations)");
 }
 
 TEST_CASE("a program that needs more evaluations than the budget is rejected", "[fixpoint][budget]") {

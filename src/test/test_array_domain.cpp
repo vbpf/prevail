@@ -97,7 +97,6 @@ static std::pair<TypeToNumDomain, ArrayDomain> stack_of_42() {
     REQUIRE(cell.has_value());
     state.assign_number(*cell);
     state.assign((*cell)[DataKind::svalues], 42);
-    state.assign((*cell)[DataKind::uvalues], 42);
     return {state, stack};
 }
 

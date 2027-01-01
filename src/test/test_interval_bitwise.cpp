@@ -201,9 +201,8 @@ TEST_CASE("finite domain left shift by zero preserves 64-bit interval", "[finite
     const auto r1 = reg_pack(1);
     FiniteDomain domain;
     domain.set(r1.svalue, Interval{1, 5});
-    domain.set(r1.uvalue, Interval{1, 5});
 
-    domain.shl(r1.svalue, r1.uvalue, 0, 64);
+    domain.apply(Bin::Op::LSH, r1.svalue, int64_t{0}, 64);
 
     REQUIRE(domain.eval_interval(r1.uvalue) == Interval{1, 5});
     REQUIRE(domain.eval_interval(r1.svalue) == Interval{1, 5});
@@ -215,12 +214,11 @@ TEST_CASE("finite domain 32-bit left shift by zero widens when high operand bits
     FiniteDomain domain;
     const Number uint32_max{std::numeric_limits<uint32_t>::max()};
     domain.set(r2.svalue, Interval{uint32_max, uint32_max + 1});
-    domain.set(r2.uvalue, Interval{uint32_max, uint32_max + 1});
 
-    domain.shl(r2.svalue, r2.uvalue, 0, 32);
+    domain.apply(Bin::Op::LSH, r2.svalue, int64_t{0}, 32);
 
-    REQUIRE(domain.eval_interval(r2.uvalue) == Interval::top());
-    REQUIRE(domain.eval_interval(r2.svalue) == Interval::top());
+    REQUIRE(domain.eval_interval(r2.uvalue) == Interval::unsigned_int(32));
+    REQUIRE(domain.eval_interval(r2.svalue) == Interval::unsigned_int(32));
 }
 
 TEST_CASE("finite domain left shift widens when high operand bits differ", "[finite_domain][bitwise]") {
@@ -228,10 +226,9 @@ TEST_CASE("finite domain left shift widens when high operand bits differ", "[fin
     const auto r2 = reg_pack(2);
     FiniteDomain domain;
     const Number top_bit{uint64_t{1} << 63};
-    domain.set(r2.svalue, Interval{top_bit - 1, top_bit});
     domain.set(r2.uvalue, Interval{top_bit - 1, top_bit});
 
-    domain.shl(r2.svalue, r2.uvalue, 1, 64);
+    domain.apply(Bin::Op::LSH, r2.svalue, int64_t{1}, 64);
 
     REQUIRE(domain.eval_interval(r2.uvalue) == Interval{0, std::numeric_limits<uint64_t>::max() - 1});
     REQUIRE(domain.eval_interval(r2.svalue) == Interval::top());
@@ -269,10 +266,12 @@ TEST_CASE("finite domain apply ASHR rounds toward negative infinity", "[finite_d
     domain.set(r1.svalue, Interval{-3, -1});
     domain.set(r3.svalue, Interval{2});
 
-    domain.apply(BitwiseBinOp::ASHR, r2.svalue, r1.svalue, Number{1}, 64);
+    domain.assign(r2.svalue, r1.svalue);
+    domain.apply(Bin::Op::ARSH, r2.svalue, int64_t{1}, 64);
     REQUIRE(domain.eval_interval(r2.svalue) == Interval{-2, -1});
 
-    domain.apply(BitwiseBinOp::ASHR, r2.svalue, r1.svalue, r3.svalue, 64);
+    domain.assign(r2.svalue, r1.svalue);
+    domain.apply(Bin::Op::ARSH, r2.svalue, r3.svalue, 64);
     REQUIRE(domain.eval_interval(r2.svalue) == Interval{-1, -1});
 }
 
@@ -337,7 +336,7 @@ TEST_CASE("FiniteDomain::apply UDIV does not abort on zero-crossing intervals", 
     const auto r1 = reg_pack(1);
     FiniteDomain domain;
     domain.set(r1.svalue, Interval{-10, 10});
-    domain.apply(SignedArithBinOp::UDIV, r1.svalue, r1.svalue, Number{2}, 64);
+    domain.apply(Bin::Op::UDIV, r1.svalue, int64_t{2}, 64);
     const Interval res = domain.eval_interval(r1.svalue);
     REQUIRE_FALSE(res.is_bottom());
     REQUIRE(res.contains(0));
@@ -371,17 +370,17 @@ TEST_CASE("Interval::lshr widens to top on shift counts >= 128 without throwing"
     REQUIRE(Interval{0, 1000}.lshr(Interval{1000000}) == Interval::top());
 }
 
-TEST_CASE("FiniteDomain::lshr truncates 32-bit operands modulo 2^32 without throwing", "[finite_domain][bitwise]") {
+TEST_CASE("FiniteDomain::apply RSH truncates 32-bit operands modulo 2^32 without throwing",
+          "[finite_domain][bitwise]") {
     FiniteDomain::clear_thread_local_state();
     const auto r1 = reg_pack(1);
     FiniteDomain domain;
-    domain.set(r1.uvalue, Interval{Number{0x100000000ULL}, Number{0x100000005ULL}});
     domain.set(r1.svalue, Interval{Number{0x100000000ULL}, Number{0x100000005ULL}});
-    domain.lshr(r1.svalue, r1.uvalue, 1, 32);
+    domain.apply(Bin::Op::RSH, r1.svalue, int64_t{1}, 32);
     REQUIRE(domain.eval_interval(r1.uvalue) == Interval{0, 2});
 
-    domain.set(r1.uvalue, Interval{Number{0xffffffffULL}, Number{0x100000001ULL}});
-    domain.lshr(r1.svalue, r1.uvalue, 1, 32);
+    domain.set(r1.svalue, Interval{Number{0xffffffffULL}, Number{0x100000001ULL}});
+    domain.apply(Bin::Op::RSH, r1.svalue, int64_t{1}, 32);
     const Interval wrapped = domain.eval_interval(r1.uvalue);
     REQUIRE(wrapped.contains(0));
     REQUIRE(wrapped.contains(0x7fffffffULL));

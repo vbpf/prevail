@@ -28,6 +28,10 @@ A pair of functions (abstraction α and concretization γ) relating concrete and
 
 An operation combining two abstract values into one that includes all behaviors of both. Used at merge points in the CFG.
 
+### Tested Value
+
+A register or stack slot that the program may still compare with a constant. States that differ in one can be kept apart instead of being joined. See [Keeping States Apart](abstract-interpretation.md#keeping-states-apart).
+
 ### Lattice
 
 A partially ordered set where every pair of elements has a least upper bound (join) and greatest lower bound (meet).
@@ -140,7 +144,7 @@ The top-level composite domain combining type, numeric, and memory tracking.
 
 ### FiniteDomain
 
-A numeric domain wrapping ZoneDomain with finite-width arithmetic operations (overflow, bitwise ops, signed/unsigned conversions).
+The arithmetic of 32-bit and 64-bit registers on top of ZoneDomain: overflow, bitwise operations, and the signed and unsigned view of a number.
 
 ### Guard
 

@@ -1,0 +1,335 @@
+# Copyright (c) Prevail Verifier contributors.
+# SPDX-License-Identifier: MIT
+#
+# States that differ in a value that is compared with a constant later on are kept apart until then, if the program is
+# not accepted without that. In most of these programs r1 may point past the end of the packet, a check of it is noted
+# as a number, and the packet is accessed only if that number says so.
+---
+test-case: a check is remembered as an error code
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    if r1 > r2 goto <bad>
+    r4 = 0
+    goto <join>
+  <bad>: |
+    r4 = 1
+  <join>: |
+    if w4 != 0 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size=0", "r0.svalue=0", "r0.type=number",
+       "r0.uvalue=0", "r1.packet_offset-packet_size<=8", "r1.packet_offset=8", "r1.type=packet",
+       "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=[0, 1]", "r4.type=number", "r4.uvalue=r4.svalue"]
+
+messages: []
+---
+# The same program, with the states of all paths joined.
+test-case: a check is forgotten with one state for each instruction
+
+options: ["max_split_states=1"]
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    if r1 > r2 goto <bad>
+    r4 = 0
+    goto <join>
+  <bad>: |
+    r4 = 1
+  <join>: |
+    if w4 != 0 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size=0", "r0.svalue=0", "r0.type=number",
+       "r0.uvalue=0", "r1.packet_offset-packet_size<=8", "r1.packet_offset=8", "r1.type=packet",
+       "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=[0, 1]", "r4.type=number", "r4.uvalue=r4.svalue"]
+
+messages:
+  - "5: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+# Both paths pass the test, so the access may be past the end.
+test-case: an error code that does not tell the paths apart
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    if r1 > r2 goto <bad>
+    r4 = 1
+    goto <join>
+  <bad>: |
+    r4 = 2
+  <join>: |
+    if r4 == 0 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size=8", "r0.svalue=0", "r0.type=number",
+       "r0.uvalue=0", "r1.packet_offset-packet_size<=0", "r1.packet_offset=8", "r1.type=packet",
+       "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=[1, 2]", "r4.type=number", "r4.uvalue=r4.svalue"]
+
+messages:
+  - "4:6: Code becomes unreachable (assume r4 == 0)"
+  - "5: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+# The access is on the side of the paths on which the check has failed.
+test-case: an error code that is tested the wrong way round
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    if r1 > r2 goto <bad>
+    r4 = 0
+    goto <join>
+  <bad>: |
+    r4 = -22
+  <join>: |
+    if r4 == 0 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size=8", "r0.svalue=0", "r0.type=number", "r0.uvalue=0",
+       "r1.packet_offset-packet_size<=0", "r1.packet_offset=8", "r1.type=packet", "r2.packet_offset=packet_size",
+       "r2.type=packet", "r4.svalue=0", "r4.type=number", "r4.uvalue=0"]
+
+messages:
+  - "5: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+# A third path passes the test without the check.
+test-case: an error code with a path that was not checked
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size",
+      "r3.type=number"]
+
+code:
+  <start>: |
+    r4 = 0
+    if r3 == 7 goto <join>
+    if r1 > r2 goto <bad>
+    goto <join>
+  <bad>: |
+    r4 = -22
+  <join>: |
+    if r4 != 0 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size-r4.svalue<=65534", "packet_size=0",
+       "r0.svalue=0", "r0.type=number", "r0.uvalue=0", "r1.packet_offset-packet_size<=8", "r1.packet_offset=8",
+       "r1.type=packet", "r2.packet_offset=packet_size", "r2.type=packet", "r3.type=number",
+       "r4.svalue-packet_size<=-8", "r4.svalue=[-22, 0]", "r4.type=number", "r4.uvalue=[0, 18446744073709551594]"]
+
+messages:
+  - "6: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+test-case: an error code is spilled and loaded back
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size",
+      "r10.type=stack", "r10.stack_offset=512"]
+
+code:
+  <start>: |
+    r4 = 0
+    if r1 <= r2 goto <spill>
+    r4 = 1
+  <spill>: |
+    *(u32 *)(r10 - 4) = r4
+    r4 = 5
+    r5 = *(u32 *)(r10 - 4)
+    r5 += 3
+    if r5 == 4 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size=0", "r0.svalue=0", "r0.type=number",
+       "r0.uvalue=0", "r1.packet_offset-packet_size<=8", "r1.packet_offset=8", "r1.type=packet",
+       "r10.stack_offset=512", "r10.type=stack", "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=5",
+       "r4.type=number", "r4.uvalue=5", "r5.svalue=[3, 4]", "r5.svalue=s[508...511].svalue+3", "r5.type=number",
+       "r5.uvalue=r5.svalue", "s[508...511].svalue=[0, 1]", "s[508...511].type=number",
+       "s[508...511].uvalue=s[508...511].svalue"]
+
+messages: []
+---
+# The byte that is written over the spilled number may turn a 1 into a 0.
+test-case: a spilled error code is overwritten
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size",
+      "r3.type=number", "r10.type=stack", "r10.stack_offset=512"]
+
+code:
+  <start>: |
+    r4 = 0
+    if r1 <= r2 goto <spill>
+    r4 = 1
+  <spill>: |
+    *(u32 *)(r10 - 4) = r4
+    *(u8 *)(r10 - 4) = r3
+    r5 = *(u32 *)(r10 - 4)
+    if r5 == 1 goto <out>
+    r0 = *(u64 *)(r1 - 8)
+  <out>: |
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "packet_size=0", "r0.svalue=0", "r0.type=number",
+       "r0.uvalue=0", "r1.packet_offset-packet_size<=8", "r1.packet_offset=8", "r1.type=packet",
+       "r10.stack_offset=512", "r10.type=stack", "r2.packet_offset=packet_size", "r2.type=packet", "r3.type=number",
+       "r4.svalue=[0, 1]", "r4.type=number", "r4.uvalue=r4.svalue", "r5.svalue-packet_size<=4294967287",
+       "r5.svalue=[0, 4294967295]", "r5.type=number", "r5.uvalue=r5.svalue", "s[508...511].svalue=r5.svalue",
+       "s[508...511].type=number", "s[508...511].uvalue=r5.svalue", "s[508].svalue=[0, 255]",
+       "s[508].uvalue=s[508].svalue"]
+
+messages:
+  - "7: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+# Within a loop, the states are kept apart from the head to the end of the body.
+test-case: an error code is set and tested in a loop
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    r6 = 0
+  <loop>: |
+    r4 = 0
+    if r1 <= r2 goto <join>
+    r4 = 1
+  <join>: |
+    if r4 != 0 goto <next>
+    r0 = *(u64 *)(r1 - 8)
+  <next>: |
+    r6 += 1
+    if r6 < 10 goto <loop>
+    r0 = 0
+    exit
+
+post: ["meta_offset-packet_size<=0", "meta_offset-r1.packet_offset<=-8", "meta_offset=0",
+       "packet_size-r1.packet_offset<=65526", "packet_size=0", "r0.svalue=0", "r0.type=number", "r0.uvalue=0",
+       "r1.packet_offset-packet_size<=8", "r1.packet_offset=8", "r1.type=packet", "r2.packet_offset=packet_size",
+       "r2.type=packet", "r4.svalue=[0, 1]", "r4.type=number", "r4.uvalue=r4.svalue", "r6.svalue=10",
+       "r6.type=number", "r6.uvalue=10"]
+
+messages: []
+---
+# The states are joined at the head of a loop, so what r4 tells is lost there. The access is safe and refused all the
+# same.
+test-case: an error code is set before a loop and tested in it
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    r6 = 0
+    r4 = 0
+    if r1 <= r2 goto <loop>
+    r4 = 1
+  <loop>: |
+    if r4 != 0 goto <next>
+    r0 = *(u64 *)(r1 - 8)
+  <next>: |
+    r6 += 1
+    if r6 < 10 goto <loop>
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "packet_size-r1.packet_offset<=65526", "r0.svalue=0", "r0.type=number", "r0.uvalue=0",
+       "r1.packet_offset=8", "r1.type=packet", "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=[0, 1]",
+       "r4.type=number", "r4.uvalue=r4.svalue", "r6.svalue=10", "r6.type=number", "r6.uvalue=10"]
+
+messages:
+  - "5: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+# In the second iteration, r4 is 0 whether the pointer was checked or not.
+test-case: an error code is stale in the next iteration
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r1.type=packet", "r1.packet_offset=8",
+      "r2.type=packet", "r2.packet_offset=[0, 65534]", "r2.packet_offset=packet_size"]
+
+code:
+  <start>: |
+    r6 = 0
+    r4 = 1
+  <loop>: |
+    if r4 != 0 goto <next>
+    r0 = *(u64 *)(r1 - 8)
+  <next>: |
+    r4 = 0
+    r6 += 1
+    if r6 < 10 goto <loop>
+    r0 = 0
+    exit
+
+post: ["meta_offset=0", "r0.svalue=0", "r0.type=number", "r0.uvalue=0", "r1.packet_offset=8", "r1.type=packet",
+       "r2.packet_offset=packet_size", "r2.type=packet", "r4.svalue=0", "r4.type=number", "r4.uvalue=0",
+       "r6.svalue=10", "r6.type=number", "r6.uvalue=10"]
+
+messages:
+  - "3: Upper bound must be at most packet_size (valid_access(r1.offset-8, width=8) for read)"
+---
+test-case: a function returns an error code
+
+pre: ["meta_offset=0", "packet_size=[0, 65534]",
+      "r6.type=packet", "r6.packet_offset=8",
+      "r7.type=packet", "r7.packet_offset=[0, 65534]", "r7.packet_offset=packet_size",
+      "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512"]
+
+code:
+  <start>: |
+    r1 = r6
+    r2 = r7
+    call <check>
+    if r0 != 0 goto <out>
+    r1 = *(u64 *)(r6 - 8)
+  <out>: |
+    r0 = 0
+    exit
+  <check>: |
+    r0 = 0
+    if r1 <= r2 goto <return>
+    r0 = 1
+  <return>: |
+    exit
+
+post: ["meta_offset=0", "packet_size=0", "r0.svalue=0", "r0.type=number", "r0.uvalue=0", "r10.stack_frame_top=512",
+       "r10.stack_offset=512", "r10.type=stack", "r6.packet_offset=8", "r6.type=packet",
+       "r7.packet_offset=packet_size", "r7.type=packet"]
+
+messages: []

@@ -728,13 +728,13 @@ post:
   - r0.uvalue=0
   - r7.type=number
   - r7.svalue=0
-  - r7.uvalue=0
+  - "r7.uvalue=0"
   - r10.type=stack
   - r10.stack_offset=512
   - r10.stack_frame_top=512
   - s[508...511].type=number
   - s[508...511].svalue=r7.svalue
-  - s[508...511].uvalue=r7.uvalue
+  - "s[508...511].uvalue=0"
 
 messages:
   - "4: Invalid type (r1.type in {ctx, stack, packet, shared, socket, alloc_mem})"
@@ -1141,7 +1141,6 @@ code:
 post:
   - r0.type=number
   - r6.type=number
-  - r6.uvalue=[0, +oo]
 ---
 test-case: bpf_get_netns_cookie rejects a join of ctx and a non-null number
 

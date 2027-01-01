@@ -795,6 +795,7 @@ code:
 
 post:
   - r1.type=number
+  - r1.uvalue=[0, 18446744073709486080]
 ---
 test-case: 64-bit left shift top by reg
 
@@ -807,6 +808,7 @@ code:
 
 post:
   - r1.type=number
+  - r1.uvalue=[0, 18446744073709486080]
   - r2.type=number
   - r2.svalue=16
   - r2.uvalue=16
@@ -987,6 +989,8 @@ code:
 
 post:
   - r1.type=number
+  - r1.svalue=[64, 256]
+  - r1.uvalue=r1.svalue
   - r2.type=number
   - r2.svalue=[1, 2]
   - r2.uvalue=r2.svalue
@@ -1002,6 +1006,8 @@ code:
 
 post:
   - r1.type=number
+  - r1.svalue=[64, 256]
+  - r1.uvalue=r1.svalue
   - r2.type=number
   - r2.svalue=[1, 2]
   - r2.uvalue=r2.svalue
@@ -1485,7 +1491,6 @@ post:
   - r0.svalue=0
   - r0.uvalue=0
   - r1.type=number
-  - r1.uvalue=[0, +oo]
 
 ---
 test-case: unsigned right shift when a zone bound exceeds the 64-bit range
@@ -1541,10 +1546,11 @@ post:
   - r0.type=number
   - r0.uvalue=0
   - r6.type=number
-  - r6.uvalue=[0, +oo]
   - r7.type=number
-  - r7.uvalue-r6.uvalue<=18446744073709551615
   - r8.type=number
+
+messages:
+  - "6:7: Code becomes unreachable (assume r7 > r8)"
 ---
 test-case: right shift by a register whose zone bound exceeds the 64-bit range
 
@@ -1572,7 +1578,8 @@ post:
   - r0.type=number
   - r0.uvalue=0
   - r6.type=number
-  - r6.uvalue=[0, +oo]
   - r7.type=number
-  - r7.uvalue-r6.uvalue<=18446744073709551615
   - r8.type=number
+
+messages:
+  - "6:7: Code becomes unreachable (assume r7 > r8)"

@@ -160,6 +160,10 @@ Features:
           --max-fixpoint-evaluations INT:INT in [1 - 1073741824]
                               Maximum number of instruction re-evaluations spent on loops
                               (default: 1000000)
+          --max-split-states INT:INT in [1 - 1024]
+                              Maximum number of states that are kept apart before one
+                              instruction, if joining the states of all paths does not show
+                              that the program is safe. 1 always joins them (default: 16)
           --include_groups GROUPS:{atomic32,atomic64,base32,base64,callx,divmul32,divmul64,packet}
                               Include conformance groups
           --exclude_groups GROUPS:{atomic32,atomic64,base32,base64,callx,divmul32,divmul64,packet}

@@ -594,7 +594,7 @@ TEST_CASE("derived weights do not double round after round", "[join][closure]") 
     using namespace dsl_syntax;
     // Enough rounds to overflow 128 bits by doubling, from 2^64 or from -1.
     constexpr int rounds = 140;
-    const auto var = [](const int i) { return Location::cell(8 * i, 8)[DataKind::uvalues]; };
+    const auto var = [](const int i) { return Location::cell(8 * i, 8)[DataKind::svalues]; };
     ZoneDomain dom;
 
     // high and low become copies of a pair of variables, or else are only known to be ordered.

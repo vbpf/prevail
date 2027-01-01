@@ -12,7 +12,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=384
-  - r1.uvalue=r1.svalue
+  - r1.uvalue=384
   - r2.type=number
   - r2.svalue=4294967168
   - r2.uvalue=4294967168
@@ -28,7 +28,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=98304
-  - r1.uvalue=r1.svalue
+  - r1.uvalue=98304
   - r2.type=number
   - r2.svalue=4294934528
   - r2.uvalue=4294934528
@@ -44,7 +44,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=384
-  - r1.uvalue=r1.svalue
+  - r1.uvalue=384
   - r2.type=number
   - r2.svalue=-128
   - r2.uvalue=18446744073709551488
@@ -60,7 +60,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=98304
-  - r1.uvalue=r1.svalue
+  - r1.uvalue=98304
   - r2.type=number
   - r2.svalue=-32768
   - r2.uvalue=18446744073709518848
@@ -76,7 +76,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=2147483648
-  - r1.uvalue=r1.svalue
+  - r1.uvalue=2147483648
   - r2.type=number
   - r2.svalue=-2147483648
   - r2.uvalue=18446744071562067968

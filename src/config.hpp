@@ -118,6 +118,11 @@ struct RuntimeConfig {
     // number of instructions Linux lets its own verifier process (BPF_COMPLEXITY_LIMIT_INSNS).
     int max_fixpoint_evaluations = 1'000'000;
 
+    // The most states that the analysis keeps apart before one instruction, if it cannot accept the program with one.
+    // States are kept apart if they differ in a value that the program may still compare with a constant (see
+    // SplitState). With 1, the states of all paths to an instruction are always joined.
+    int max_split_states = 16;
+
     // A tail call replaces only the frame that makes it. The frames of that function's callers stay on the
     // stack, under the frames of the target program, until the target returns to them; a chain of tail calls
     // holds them once per call. So that a chain's stack stays bounded, a tail call is allowed only where the
@@ -139,6 +144,7 @@ struct RuntimeConfig {
     static constexpr int MAX_LOOP_ITERATIONS_LIMIT = (1 << 30);
     static constexpr int MAX_MAP_FD_RANGE_LIMIT = (1 << 16);
     static constexpr int MAX_FIXPOINT_EVALUATIONS_LIMIT = (1 << 30);
+    static constexpr int MAX_SPLIT_STATES_LIMIT = (1 << 10);
 
     [[nodiscard]]
     int total_stack_size() const noexcept {
@@ -203,6 +209,10 @@ struct RuntimeConfig {
             throw std::invalid_argument("max_fixpoint_evaluations must be in [1, " +
                                         std::to_string(MAX_FIXPOINT_EVALUATIONS_LIMIT) + "], got " +
                                         std::to_string(max_fixpoint_evaluations));
+        }
+        if (max_split_states <= 0 || max_split_states > MAX_SPLIT_STATES_LIMIT) {
+            throw std::invalid_argument("max_split_states must be in [1, " + std::to_string(MAX_SPLIT_STATES_LIMIT) +
+                                        "], got " + std::to_string(max_split_states));
         }
     }
 };

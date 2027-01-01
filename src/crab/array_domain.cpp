@@ -306,10 +306,7 @@ bool ArrayDomain::assign_constant(TypeToNumDomain& state, const Location& target
         return false;
     }
     const uint64_t n = number_of_bytes(*bytes, big_endian);
-    state.assign_number(target);
-    // Only a number that fills the register can be negative.
-    state.assign(target[DataKind::svalues], cell.size == 8 ? Number{to_signed(n)} : Number{n});
-    state.assign(target[DataKind::uvalues], Number{n});
+    state.assign_number(target, Number{n});
     return true;
 }
 
@@ -331,6 +328,11 @@ void ArrayDomain::load(TypeToNumDomain& state, const Location& target, const Int
         if (is_num) {
             // What num_bytes knows of the bytes, let the state know of the cell.
             state.restrict_to(cell->location(), TS_NUM);
+            if (cell->size < 8) {
+                // The value of a cell is what a load of it yields. The cell may be known without its value, if it was
+                // just named above, or before a join of a state that knew it with one that did not.
+                state.assume_zero_extended(cell->location(), gsl::narrow<int>(cell->size) * 8);
+            }
         }
         state.assign(target, cell->location());
         return;

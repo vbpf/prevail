@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "arith/linear_constraint.hpp"
 #include "arith/variable.hpp"
@@ -15,241 +19,190 @@
 
 namespace prevail {
 
-enum class SignedArithBinOp { SDIV, UDIV, SREM, UREM };
-enum class BitwiseBinOp { AND, OR, XOR, SHL, LSHR, ASHR };
-using BinOp = std::variant<ArithBinOp, SignedArithBinOp, BitwiseBinOp>;
-
-// FiniteDomain: Wraps ZoneDomain with finite-width arithmetic operations
-// (overflow, bitwise ops, signed/unsigned conversions).
+/// The numeric state: ZoneDomain, with the numbers of the machine.
+///
+/// A register or a stack cell that holds a number holds 64 bits. They are one signed number, the `svalue`, and one
+/// unsigned number, the `uvalue`, and each tells the other: they are equal if the signed one is not negative, and
+/// differ by 2^64 if it is. So the zone has a variable for the signed number only, and the unsigned one is a view of
+/// it. What a zone can say about the unsigned number, it says about the signed one:
+///
+///     uvalue = svalue         is  0 <= svalue
+///     a.uvalue = b.uvalue     is  a.svalue = b.svalue
+///     5 <= uvalue <= 9        is  5 <= svalue <= 9
+///     2^64 - 9 <= uvalue      is  -9 <= svalue <= -1
+///
+/// What is left are the intervals of unsigned numbers that contain both 2^63 - 1 and 2^63, such as that of any number
+/// but zero, 1 <= uvalue. For the signed number this is a hole, which the zone cannot express. `spanning_` holds these
+/// intervals. How two unsigned numbers are related is not kept, unless both are known to be on the same side of 2^63,
+/// where it is the relation of the signed ones.
+///
+/// The functions that take a Variable for a number take its svalue. The uvalue is for constraints and queries.
 class FiniteDomain {
     ZoneDomain dom;
 
+    /// For the svalue of a number: an interval that contains the uvalue, and both 2^63 - 1 and 2^63. The signed
+    /// interval in the zone overlaps both of its halves; `settle` establishes this.
+    std::map<Variable, Interval> spanning_;
+
+    FiniteDomain(ZoneDomain&& dom, std::map<Variable, Interval>&& spanning)
+        : dom{std::move(dom)}, spanning_{std::move(spanning)} {}
+
   public:
-    explicit FiniteDomain(ZoneDomain&& dom) : dom{std::move(dom)} {}
-    explicit FiniteDomain(const ZoneDomain& dom) : dom{dom} {}
+    /// The second operand of an instruction: the svalue of a number, or an immediate, which is sign-extended.
+    using Operand = std::variant<Variable, int64_t>;
 
     explicit FiniteDomain() = default;
 
-    FiniteDomain(const FiniteDomain& o) = default;
-    FiniteDomain(FiniteDomain&& o) = default;
+    void set_to_top() { *this = FiniteDomain{}; }
 
-    FiniteDomain& operator=(const FiniteDomain& o) = default;
-    FiniteDomain& operator=(FiniteDomain&& o) = default;
-
-    void set_to_top() { dom.set_to_top(); }
-
-    static FiniteDomain top() { return FiniteDomain(); }
+    static FiniteDomain top() { return FiniteDomain{}; }
 
     [[nodiscard]]
     bool is_top() const {
-        return dom.is_top();
+        return dom.is_top() && spanning_.empty();
     }
 
-    void apply(ArithBinOp op, Variable x, Variable y, Variable z, int finite_width);
-    void apply(ArithBinOp op, Variable x, Variable y, const Number& k, int finite_width);
-    void apply(SignedArithBinOp op, Variable x, Variable y, const Number& z, int finite_width);
-    void apply(SignedArithBinOp op, Variable x, Variable y, Variable z, int finite_width);
-    void apply(BitwiseBinOp op, Variable x, Variable y, Variable z, int finite_width);
-    void apply(BitwiseBinOp op, Variable x, Variable y, const Number& k, int finite_width);
-    void apply(BinOp op, Variable x, Variable y, const Number& z, int finite_width);
-    void apply(BinOp op, Variable x, Variable y, Variable z, int finite_width);
-    void apply(BinOp op, Variable x, Variable y, Variable z);
+    // ------------------------------------------------------------------------
+    // Lattice
+    // ------------------------------------------------------------------------
 
-    bool operator<=(const FiniteDomain& o) const { return dom <= o.dom; }
+    bool operator<=(const FiniteDomain& o) const;
 
-    // FIXME: can be done more efficient
     void operator|=(const FiniteDomain& o) { *this = *this | o; }
-    void operator|=(FiniteDomain&& o) { *this = *this | std::move(o); }
 
-    FiniteDomain operator|(const FiniteDomain& o) const& { return FiniteDomain{dom | o.dom}; }
-
-    FiniteDomain operator|(FiniteDomain&& o) && { return FiniteDomain{std::move(dom) | std::move(o.dom)}; }
-
-    FiniteDomain operator|(const FiniteDomain& o) && { return FiniteDomain{std::move(dom) | o.dom}; }
-
-    FiniteDomain operator|(FiniteDomain&& o) const& { return FiniteDomain{dom | std::move(o.dom)}; }
+    FiniteDomain operator|(const FiniteDomain& o) const;
 
     [[nodiscard]]
-    FiniteDomain widen(const FiniteDomain& o) const {
-        return FiniteDomain{dom.widen(o.dom)};
-    }
+    FiniteDomain widen(const FiniteDomain& o) const;
 
     [[nodiscard]]
-    FiniteDomain widen(FiniteDomain&& o) const {
-        return FiniteDomain{dom.widen(std::move(o.dom))};
-    }
-
-    std::optional<FiniteDomain> meet(const FiniteDomain& o) const {
-        const auto res = dom.meet(o.dom);
-        if (!res) {
-            return {};
-        }
-        return FiniteDomain{*res};
-    }
-    std::optional<FiniteDomain> meet(FiniteDomain&& o) const {
-        const auto res = dom.meet(std::move(o.dom));
-        if (!res) {
-            return {};
-        }
-        return FiniteDomain{*res};
-    }
+    std::optional<FiniteDomain> meet(const FiniteDomain& o) const;
 
     [[nodiscard]]
-    FiniteDomain narrow(const FiniteDomain& o) const {
-        return FiniteDomain{dom.narrow(o.dom)};
-    }
+    std::optional<FiniteDomain> narrow(const FiniteDomain& o) const;
+
+    // ------------------------------------------------------------------------
+    // Queries
+    // ------------------------------------------------------------------------
 
     [[nodiscard]]
-    FiniteDomain narrow(FiniteDomain&& o) const {
-        return FiniteDomain{dom.narrow(std::move(o.dom))};
-    }
+    Interval eval_interval(Variable v) const;
 
-    Interval eval_interval(Variable v, int finite_width) const;
-    Interval eval_interval(const Variable v) const { return dom.eval_interval(v); }
-    Interval eval_interval(const LinearExpression& exp) const { return dom.eval_interval(exp); }
+    [[nodiscard]]
+    Interval eval_interval(const LinearExpression& e) const;
 
-    void assign(Variable x, const std::optional<LinearExpression>& e);
-    void assign(Variable x, Variable e);
+    /// The low `width` bits of a number, as a signed or as an unsigned number.
+    [[nodiscard]]
+    Interval signed_interval(const Operand& number, int width = 64) const;
+
+    [[nodiscard]]
+    Interval unsigned_interval(const Operand& number, int width = 64) const;
+
+    /// Return true if some state satisfies `cst`.
+    [[nodiscard]]
+    bool intersect(const LinearConstraint& cst) const;
+
+    /// Return true if every state satisfies `cst`.
+    [[nodiscard]]
+    bool entail(const LinearConstraint& cst) const;
+
+    // ------------------------------------------------------------------------
+    // Assumptions. Each returns false if no state is left.
+    // ------------------------------------------------------------------------
+
+    bool add_constraint(const LinearConstraint& cst);
+
+    /// Keep the states in which `left op right` holds, of the 64 bits of the numbers or of the low 32.
+    bool assume(Condition::Op op, bool is64, Variable left, const Operand& right);
+
+    // ------------------------------------------------------------------------
+    // Changes
+    // ------------------------------------------------------------------------
+
+    /// Forget everything we know about the value of a variable. The uvalue has nothing of its own to forget: it goes
+    /// with the svalue.
+    void havoc(Variable x);
+
+    /// Forget `xs`, but keep everything that they imply about the other variables (see ZoneDomain::project_out).
+    /// Returns false if something may be lost. This is so where a range such as "x is not 0", which is not one interval
+    /// of signed numbers, belongs to a number that is related to a variable that stays: what follows for that variable
+    /// need not be an interval in either view.
+    [[nodiscard]]
+    bool project_out(const std::vector<Variable>& xs);
+
+    /// Let `x`, which is not a uvalue, be the value of `e`.
     void assign(Variable x, const LinearExpression& e);
-    void assign(Variable x, int64_t e);
 
-    void overflow_bounds(Variable lhs, int finite_width, bool issigned);
-    void overflow_bounds(Variable svalue, Variable uvalue, int finite_width);
+    /// Let `x` be anything in `interval`. The uvalue is not free once the svalue is set: setting it as well restricts
+    /// the number, unless no number would be left. Then it has no effect.
+    void set(Variable x, const Interval& interval);
 
-    void apply_signed(const BinOp& op, Variable xs, Variable xu, Variable y, const Number& z, int finite_width);
-    void apply_signed(const BinOp& op, Variable xs, Variable xu, Variable y, Variable z, int finite_width);
-    void apply_unsigned(const BinOp& op, Variable xs, Variable xu, Variable y, const Number& z, int finite_width);
-    void apply_unsigned(const BinOp& op, Variable xs, Variable xu, Variable y, Variable z, int finite_width);
+    void rename(const std::vector<std::pair<Variable, Variable>>& renaming);
 
-    void add_overflow(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void add_overflow(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void sub_overflow(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void sub_overflow(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void neg(Variable lhss, Variable lhsu, int finite_width);
-    void mul(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void mul(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void sdiv(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void sdiv(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void udiv(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void udiv(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void srem(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void srem(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
-    void urem(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void urem(Variable lhss, Variable lhsu, const Number& op2, int finite_width);
+    /// Let `number` be `n` modulo 2^64.
+    void assign_number(Variable number, const Number& n);
 
-    void bitwise_and(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void bitwise_and(Variable lhss, Variable lhsu, const Number& op2);
-    void bitwise_or(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void bitwise_or(Variable lhss, Variable lhsu, const Number& op2);
-    void bitwise_xor(Variable lhss, Variable lhsu, Variable op2, int finite_width);
-    void bitwise_xor(Variable lhss, Variable lhsu, const Number& op2);
-    void shl_overflow(Variable lhss, Variable lhsu, Variable op2);
-    void shl_overflow(Variable lhss, Variable lhsu, const Number& op2);
-    void shl(Variable svalue, Variable uvalue, int imm, int finite_width);
-    void lshr(Variable svalue, Variable uvalue, int imm, int finite_width);
-    void ashr(Variable svalue, Variable uvalue, const LinearExpression& right_svalue, int finite_width);
-    void sign_extend(Variable svalue, Variable uvalue, const LinearExpression& right_svalue, int target_width,
-                     int source_width);
+    /// Keep the low `width` bits of `number`, zero-extended.
+    void truncate(Variable number, int width);
 
-    bool add_constraint(const LinearConstraint& cst) { return dom.add_constraint(cst); }
+    /// Let `dst` be the low `width` bits of `a - b`, zero-extended. These are any variables.
+    void assign_difference(Variable dst, Variable a, Variable b, int width);
 
-    void set(const Variable x, const Interval& intv) { dom.set(x, intv); }
+    /// dst op= src, of the low `width` bits of the numbers, 32 or 64. The result is zero-extended. For a sign
+    /// extension it is dst = src, with the low bits of `src` that `op` takes.
+    void apply(Bin::Op op, Variable dst, const Operand& src, int width);
 
-    /// Forget everything we know about the value of a variable.
-    void havoc(const Variable v) { dom.havoc(v); }
+    void negate(Variable number, int width);
 
-    /// Forget a variable, but keep everything it implies about the others. See ZoneDomain::project_out.
-    void project_out(const Variable v) { dom.project_out(v); }
+    // ------------------------------------------------------------------------
 
-    void rename(const std::vector<std::pair<Variable, Variable>>& renaming) { dom.rename(renaming); }
-
+    /// The number of vertices and edges of the zone.
     [[nodiscard]]
     std::pair<std::size_t, std::size_t> size() const {
         return dom.size();
     }
 
-    // Return true if inv intersects with cst.
     [[nodiscard]]
-    bool intersect(const LinearConstraint& cst) const {
-        return dom.intersect(cst);
-    }
+    StringInvariant to_set() const;
 
-    // Return true if entails rhs.
-    [[nodiscard]]
-    bool entail(const LinearConstraint& rhs) const {
-        return dom.entail(rhs);
-    }
-
-    friend std::ostream& operator<<(std::ostream& o, const FiniteDomain& dom) { return o << dom.dom; }
-
-    [[nodiscard]]
-    StringInvariant to_set() const {
-        return dom.to_set();
-    }
+    friend std::ostream& operator<<(std::ostream& o, const FiniteDomain& dom) { return o << dom.to_set(); }
 
     static void clear_thread_local_state() { ZoneDomain::clear_thread_local_state(); }
 
   private:
-    std::vector<LinearConstraint> assume_signed_64bit_eq(Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& right_interval,
-                                                         const LinearExpression& right_svalue,
-                                                         const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint> assume_signed_32bit_eq(Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& right_interval) const;
+    /// The svalues of the numbers of which something may be known.
+    [[nodiscard]]
+    std::vector<Variable> numbers() const;
 
-    void get_unsigned_intervals(bool is64, Variable left_svalue, Variable left_uvalue,
-                                const LinearExpression& right_uvalue, Interval& left_interval, Interval& right_interval,
-                                Interval& left_interval_low, Interval& left_interval_high) const;
-    std::vector<LinearConstraint> assume_signed_64bit_lt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& left_interval_positive,
-                                                         const Interval& left_interval_negative,
-                                                         const LinearExpression& right_svalue,
-                                                         const LinearExpression& right_uvalue,
-                                                         const Interval& right_interval) const;
-    std::vector<LinearConstraint> assume_signed_32bit_lt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& left_interval_positive,
-                                                         const LinearExpression& right_svalue,
-                                                         const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint> assume_signed_64bit_gt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& left_interval_positive,
-                                                         const Interval& left_interval_negative,
-                                                         const LinearExpression& right_svalue,
-                                                         const LinearExpression& right_uvalue,
-                                                         const Interval& right_interval) const;
-    std::vector<LinearConstraint> assume_signed_32bit_gt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                         const Interval& left_interval_positive,
-                                                         const LinearExpression& right_svalue,
-                                                         const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint> assume_signed_cst_interval(Condition::Op op, bool is64, Variable left_svalue,
-                                                             Variable left_uvalue, const LinearExpression& right_svalue,
-                                                             const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint>
-    assume_unsigned_64bit_lt(bool strict, Variable left_svalue, Variable left_uvalue, const Interval& left_interval_low,
-                             const Interval& left_interval_high, const LinearExpression& right_svalue,
-                             const LinearExpression& right_uvalue, const Interval& right_interval) const;
-    std::vector<LinearConstraint> assume_unsigned_32bit_lt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                           const LinearExpression& right_svalue,
-                                                           const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint>
-    assume_unsigned_64bit_gt(bool strict, Variable left_svalue, Variable left_uvalue, const Interval& left_interval_low,
-                             const Interval& left_interval_high, const LinearExpression& right_svalue,
-                             const LinearExpression& right_uvalue, const Interval& right_interval) const;
-    std::vector<LinearConstraint> assume_unsigned_32bit_gt(bool strict, Variable left_svalue, Variable left_uvalue,
-                                                           const LinearExpression& right_svalue,
-                                                           const LinearExpression& right_uvalue) const;
-    std::vector<LinearConstraint> assume_unsigned_cst_interval(Condition::Op op, bool is64, Variable left_svalue,
-                                                               Variable left_uvalue,
-                                                               const LinearExpression& right_svalue,
-                                                               const LinearExpression& right_uvalue) const;
+    /// Establish what `spanning_` says of its intervals: move those that the zone can express into the zone.
+    bool settle();
 
-    void get_signed_intervals(bool is64, Variable left_svalue, Variable left_uvalue,
-                              const LinearExpression& right_svalue, Interval& left_interval, Interval& right_interval,
-                              Interval& left_interval_positive, Interval& left_interval_negative) const;
+    bool restrict_signed(Variable number, const Interval& interval);
+    bool restrict_unsigned(Variable number, const Interval& interval);
 
-  public:
-    std::vector<LinearConstraint> assume_cst_imm(Condition::Op op, bool is64, Variable dst_svalue, Variable dst_uvalue,
-                                                 int64_t imm) const;
-    std::vector<LinearConstraint> assume_cst_reg(Condition::Op op, bool is64, Variable dst_svalue, Variable dst_uvalue,
-                                                 Variable src_svalue, Variable src_uvalue) const;
+    /// Whether the zone has all that is known of the variables of `e`.
+    [[nodiscard]]
+    bool is_for_zone(const LinearExpression& e) const;
+
+    /// `e` without uvalues, if it is known for each of them on which side of 2^63 it is.
+    [[nodiscard]]
+    std::optional<LinearExpression> in_signed_view(const LinearExpression& e) const;
+
+    /// Let `dst` hold the low `width` bits of a number, zero-extended. Each of the intervals has an integer that is
+    /// equal to the number modulo 2^width.
+    void set_result(Variable dst, const Interval& a, const Interval& b, int width);
+    void set_result(const Variable dst, const Interval& a, const int width) { set_result(dst, a, a, width); }
+
+    /// `dst` was assigned an integer that need not fit into a register, and is equal modulo 2^width to one in `b`.
+    /// Let it hold the low `width` bits.
+    void wrap(Variable dst, const Interval& b, int width);
+
+    bool assume_equal(Variable left, const Operand& right);
+    bool assume_not_equal(Variable left, const Operand& right);
+    bool assume_signed_less(const Operand& a, const Operand& b, bool strict);
+    bool assume_unsigned_less(const Operand& a, const Operand& b, bool strict);
+    bool assume_bits(Condition::Op op, Variable left, const Operand& right, int width) const;
+    bool assume_low_half(Condition::Op op, Variable left, const Operand& right);
 };
+
 } // namespace prevail

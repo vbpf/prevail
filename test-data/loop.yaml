@@ -18,7 +18,7 @@ code:
 post:
   - "r0.type=number"
   - "r0.svalue=4"
-  - "r0.uvalue=r0.svalue"
+  - "r0.uvalue=4"
   - "pc[1]=5"
   - "pc[1]=r0.svalue+1"
 ---
@@ -40,7 +40,7 @@ code:
 post:
   - "r0.type=number"
   - "r0.svalue=4"
-  - "r0.uvalue=r0.svalue"
+  - "r0.uvalue=4"
   - "pc[1]=5"
   - "pc[1]=r0.svalue+1"
 ---
@@ -61,7 +61,7 @@ code:
 post:
   - "r0.type=number"
   - "r0.svalue=4"
-  - "r0.uvalue=r0.svalue"
+  - "r0.uvalue=4"
   - "pc[1]=5"
   - "pc[1]=r0.svalue+1"
 
@@ -82,9 +82,9 @@ code:
     exit
 
 post:
-  - r0.uvalue=pc[1]
   - r0.svalue=pc[1]
   - r0.type=number
+  - r0.uvalue=4
   - pc[1]=4
 ---
 test-case: while loop, signed gte
@@ -104,7 +104,7 @@ code:
 post:
   - r0.type=number
   - r0.svalue=4
-  - r0.uvalue=r0.svalue
+  - r0.uvalue=4
   - pc[1]=5
   - pc[1]=r0.svalue+1
 ---
@@ -123,9 +123,9 @@ code:
     exit
 
 post:
-  - r0.uvalue=pc[1]
   - r0.svalue=pc[1]
   - r0.type=number
+  - r0.uvalue=4
   - pc[1]=4
 ---
 test-case: loop with data dependence, unsigned leq
@@ -402,9 +402,9 @@ code:
     exit
 post:
   - pc[0]=1000001
-  - r0.uvalue=pc[0]
   - r0.svalue=pc[0]
   - r0.type=number
+  - "r0.uvalue=1000001"
 messages:
   - "0 (counter): Loop counter is too large (max_loop_iterations) (pc[0] <= 100000)"
 
@@ -698,10 +698,10 @@ post:
   - r0.uvalue=4294967296
   - r2.type=number
   - r2.svalue=4294967296
-  - r2.uvalue=r2.svalue
+  - r2.uvalue=4294967296
   - r3.type=number
   - r3.svalue=r2.svalue
-  - r3.uvalue=r2.svalue
+  - r3.uvalue=4294967296
   - r10.type=stack
   - r10.stack_offset=4096
   - r10.stack_frame_top=4096
@@ -709,7 +709,7 @@ post:
   - r1.ctx_offset=0
   - s[4088...4095].type=number
   - s[4088...4095].svalue=r2.svalue
-  - s[4088...4095].uvalue=r2.svalue
+  - s[4088...4095].uvalue=4294967296
   - meta_offset=0
   - packet_size=0
 
@@ -759,18 +759,16 @@ post:
   - r10.stack_frame_top=4096
   - r10.stack_offset=4096
   - r10.type=stack
-  - r2.svalue-r4.uvalue<=-8
   - r2.svalue=10
   - r2.type=number
-  - r2.uvalue=r2.svalue
+  - "r2.uvalue=10"
   - r3.ctx_offset=0
   - r3.svalue=4104
   - r3.type in {number, ctx}
   - r3.uvalue=4104
   - r4.svalue=[-4096, 8]
   - r4.type=number
-  - r4.uvalue-r2.svalue<=18446744073709547519
-  - r4.uvalue=[18, 18446744073709547520]
+  - "r4.uvalue=[8, 18446744073709547520]"
   - r5.stack_frame_top=4096
   - r5.stack_numeric_size=8
   - r5.stack_offset=4088
@@ -820,10 +818,9 @@ post:
   - pc[6]=10
   - r0.type=number
   - r0.svalue=pc[6]
-  - r0.uvalue=pc[6]
+  - "r0.uvalue=10"
   - r1.type=number
   - r1.svalue=pc[6]
-  - r1.uvalue=pc[6]
   - r6.type=number
   - r6.svalue=10
   - r6.uvalue=10
@@ -831,9 +828,10 @@ post:
   - r10.type=stack
   - r10.stack_offset=4096
   - r10.stack_frame_top=4096
+  - "r1.uvalue=10"
   - s[4084...4087].type=number
   - s[4084...4087].svalue=pc[6]
-  - s[4084...4087].uvalue=pc[6]
+  - "s[4084...4087].uvalue=10"
   - s[4092...4095].type=number
   - s[4092...4095].svalue=0
   - s[4092...4095].uvalue=0
@@ -973,11 +971,12 @@ code:
 
 post:
   - r0.type=number
+  - "r0.svalue=[0, 4294967295]"
+  - "r0.uvalue=r0.svalue"
   - r1.type=number
   - r1.svalue=0
   - r1.uvalue=0
   - r2.type=number
-  - "r2.uvalue=[0, +oo]"
   - r6.type=shared
   - r6.shared_offset=0
   - r6.shared_region_size=4
@@ -1051,12 +1050,10 @@ post:
   - r4.type=number
   - r6.svalue-r7.shared_offset<=8
   - r6.svalue-r9.svalue<=0
-  - r6.svalue-r9.uvalue<=0
   - r6.svalue=[0, 1]
   - r6.type=number
   - r6.uvalue=r6.svalue
   - r7.shared_offset=[-8, 0]
-  - r7.shared_offset-r9.uvalue<=-1
   - r7.shared_region_size=8
   - r7.type in {number, shared}
   - r7.svalue=0
@@ -1069,10 +1066,7 @@ post:
   - r9.type=number
   - r9.svalue=[0, 8]
   - r9.svalue=r7.shared_offset+8
-  - r9.uvalue=[0, 8]
-  - r9.svalue-r9.uvalue<=7
-  - r9.uvalue-r9.svalue<=7
-  - r9.uvalue-r7.shared_offset<=15
+  - "r9.uvalue=r9.svalue"
 
 messages:
   - "12: Invalid type (r3.type in {ctx, stack, packet, shared, socket, alloc_mem})"

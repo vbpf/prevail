@@ -50,7 +50,7 @@ class ZoneDomain final {
     /// Leaving out a relation is sound: the state then describes more runs, not fewer. Registers do not count, and no
     /// relation between two of them is left out, however many cells the program has filled.
     ///
-    /// The limit is large enough for a signed and an unsigned value in each 8-byte slot of a 512-byte frame.
+    /// The limit is large enough for a number in each 4-byte slot of a 512-byte frame.
     static constexpr size_t MAX_RELATED_CELL_VARIABLES = 128;
 
     using Graph = splitdbm::AdaptGraph;
@@ -259,6 +259,19 @@ class ZoneDomain final {
     friend std::ostream& operator<<(std::ostream& o, const ZoneDomain& dom);
     [[nodiscard]]
     StringInvariant to_set() const;
+
+    /// The variables of which something may be known, in order.
+    [[nodiscard]]
+    std::vector<Variable> variables() const;
+
+    /// The variables that a constraint relates to `v` directly.
+    [[nodiscard]]
+    std::vector<Variable> related_to(Variable v) const;
+
+    /// For each variable that is known to be equal to others: the first of them in the order of printing, by which
+    /// `to_set` describes them all.
+    [[nodiscard]]
+    std::map<Variable, Variable> representatives() const;
 
   public:
     static void clear_thread_local_state();

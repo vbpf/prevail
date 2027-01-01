@@ -121,9 +121,9 @@ options: ["!big_endian"]
 
 code:
   <start>: |
-    r1 = be16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000] but currently we just lose the range
+    r1 = be16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000], but only the range of 16 bits is kept
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 65535]", "r1.uvalue=r1.svalue"]
 ---
 test-case: be16 range on big-endian
 
@@ -135,7 +135,7 @@ code:
   <start>: |
     r1 = be16 r1 ; nop. this could preserve the range but we don't support that yet
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 2]", "r1.uvalue=r1.svalue"]
 ---
 test-case: le16 singleton on little-endian
 
@@ -219,7 +219,7 @@ code:
   <start>: |
     r1 = le16 r1 ; nop. this could preserve the range but we don't support that yet
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 2]", "r1.uvalue=r1.svalue"]
 ---
 test-case: le16 range on big-endian
 
@@ -231,7 +231,7 @@ code:
   <start>: |
     r1 = le16 r1
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 2]", "r1.uvalue=r1.svalue"]
 ---
 test-case: swap16 singleton on little-endian
 
@@ -313,9 +313,9 @@ options: ["!big_endian"]
 
 code:
   <start>: |
-    r1 = swap16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000] but currently we just lose the range
+    r1 = swap16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000], but only the range of 16 bits is kept
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 65535]", "r1.uvalue=r1.svalue"]
 ---
 test-case: swap16 range on big-endian
 
@@ -325,6 +325,6 @@ options: ["big_endian"]
 
 code:
   <start>: |
-    r1 = swap16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000] but currently we just lose the range
+    r1 = swap16 r1 ; [0x0000, 0x0002] -> [0x0000, 0x2000], but only the range of 16 bits is kept
 
-post: ["r1.type=number"]
+post: ["r1.type=number", "r1.svalue=[0, 65535]", "r1.uvalue=r1.svalue"]

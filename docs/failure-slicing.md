@@ -391,7 +391,7 @@ failure point is `r0.type in {number, shared}` with `r0.svalue=0`: the number 0 
 ### Complex Case: Lost Correlations
 
 ```bash
-./bin/prevail ebpf-samples/cilium/bpf_xdp_dsr_linux.o 2/20 --failure-slice
+./bin/prevail ebpf-samples/cilium/bpf_xdp_dsr_linux.o 2/20 --failure-slice --max-split-states 1
 ```
 
 ```text
@@ -414,7 +414,9 @@ From a 240-instruction program with 2003 lines of verbose output, the slice extr
 
 The key diagnostic insight: the verifier loses the correlation between R4 (the error
 flag) and `packet_size` at the join point (block 229), so `assume r4 == 0` does not
-narrow `packet_size` — a §4.11 "Lost Correlations" pattern.
+narrow `packet_size` — a §4.11 "Lost Correlations" pattern. Without `--max-split-states 1`,
+the states of the two branches are kept apart until R4 is tested, and the program is accepted
+(see [Keeping States Apart](abstract-interpretation.md#keeping-states-apart)).
 
 ## Performance
 

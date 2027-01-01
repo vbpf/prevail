@@ -18,7 +18,9 @@
 #include "config.hpp"
 #include "crab/ebpf_domain.hpp"
 #include "crab/extrapolator.hpp"
+#include "crab/split_state.hpp"
 #include "ir/program.hpp"
+#include "ir/tested_values.hpp"
 #include "result.hpp"
 #include "verifier.hpp"
 
@@ -64,6 +66,11 @@ class InterleavedFwdFixpointIterator final {
     /// When to forget the post-states. Empty if the states are to be kept.
     const std::optional<ReleaseSchedule> _release;
 
+    /// The most states that the analysis keeps apart before one instruction, and by what it tells them apart. With a
+    /// limit of 1 it joins the states of all paths.
+    const size_t _max_split_states;
+    const std::map<Label, TestedValues> _tested_values;
+
     /// What the analysis has of a label.
     ///
     /// The iteration reads the post-state of a label when it evaluates the children of that label. It never reads a
@@ -72,18 +79,19 @@ class InterleavedFwdFixpointIterator final {
     struct Node {
         /// The state before the last evaluation, if the states are kept.
         std::optional<EbpfDomain> pre;
-        /// The state after the last evaluation, bottom if there was none yet. Empty once it is released.
-        std::optional<EbpfDomain> post{EbpfDomain::bottom()};
+        /// The states after the last evaluation, one for each state before it from which the program goes on. There are
+        /// none if there was no evaluation yet. Empty once it is released.
+        std::optional<std::vector<EbpfDomain>> post{std::vector<EbpfDomain>{}};
         std::optional<VerificationError> error;
         std::optional<InstructionDeps> deps;
 
-        /// Of the last pre-state: the types for ebpf_domain_check_instruction(), and why a loop counter that is
+        /// Of the last pre-states: the types for ebpf_domain_check_instruction(), and why a loop counter that is
         /// incremented here exceeds its bound, if it does.
         TypeSet memory_base_types;
         std::optional<VerificationError> loop_bound_error;
-        /// Where the accesses to the context end that are admitted in the last pre-state.
+        /// Where the accesses to the context end that are admitted in the last pre-states.
         int required_context_size{};
-        /// Of the last post-state: the upper bound of the sum of all loop counters.
+        /// Of the last post-states: the upper bound of the sum of all loop counters.
         ExtendedNumber loop_count{0};
     };
     std::map<Label, Node> _nodes;
@@ -99,11 +107,15 @@ class InterleavedFwdFixpointIterator final {
     /// entry state, on every such pass of each loop around it: the evaluations of a nest of loops multiply
     /// with its depth. Counting them bounds the number of evaluations by the size of the program plus a
     /// constant, whatever its shape. It does not bound the time of one evaluation, which grows with the
-    /// state the program builds.
+    /// state the program builds. An instruction is evaluated once for each of the states before it. Coming to one that
+    /// no state reaches counts as one evaluation: it costs little, but in a loop it happens on every pass.
     size_t _evaluations_left;
 
-    /// This takes no longer than a pass over `component`, which evaluates each of its labels. So if it is called once
-    /// for each pass, the limit on evaluations bounds this work too.
+    /// The analysis has ended before a fixpoint (see AnalysisGivenUp).
+    bool _given_up{};
+
+    /// This takes no longer than a pass over `component`, which counts at least one evaluation for each of its labels.
+    /// So if it is called once for each pass, the limit on evaluations bounds this work too.
     [[nodiscard]]
     bool has_failed(const CycleOrLabel& component) const {
         bool result = false;
@@ -111,29 +123,37 @@ class InterleavedFwdFixpointIterator final {
         return result;
     }
 
-    /// Replace what `place`, a pre-state or a post-state of a node, holds.
-    void hold(std::optional<EbpfDomain>& place, std::optional<EbpfDomain> state) {
-        const auto count = [&]() -> size_t { return place && !place->is_bottom(); };
+    static size_t count_states(const EbpfDomain& state) { return !state.is_bottom(); }
+    static size_t count_states(const std::vector<EbpfDomain>& states) { return states.size(); }
+
+    /// Replace what `place`, the pre-state or the post-states of a node, holds.
+    template <typename T>
+    void hold(std::optional<T>& place, std::optional<T> value) {
+        const auto count = [&]() -> size_t { return place ? count_states(*place) : 0; };
         _states_held -= count();
-        place = std::move(state);
+        place = std::move(value);
         _states_held += count();
         _peak_states_held = std::max(_peak_states_held, _states_held);
     }
 
-    /// Note that the last state before `label` is `pre`.
-    void set_pre(const Label& label, const EbpfDomain& pre) {
+    /// Note that the last states before `label` are `pre`.
+    void set_pre(const Label& label, const std::vector<EbpfDomain>& pre) {
         Node& node = _nodes.at(label);
-        node.memory_base_types = ebpf_domain_memory_base_types(pre, _prog.instruction_at(label));
-        if (context.runtime().check_for_termination) {
-            node.loop_bound_error = check_loop_bound(label, pre);
+        node.memory_base_types = TypeSet{};
+        node.loop_bound_error.reset();
+        for (const EbpfDomain& state : pre) {
+            node.memory_base_types |= ebpf_domain_memory_base_types(state, _prog.instruction_at(label));
+            if (context.runtime().check_for_termination && !node.loop_bound_error) {
+                node.loop_bound_error = check_loop_bound(label, state);
+            }
         }
         if (!_release) {
-            hold(node.pre, pre);
+            hold(node.pre, std::optional{SplitState::join(pre)});
         }
     }
 
     [[nodiscard]]
-    const EbpfDomain& get_post(const Label& label) const {
+    const std::vector<EbpfDomain>& get_post(const Label& label) const {
         const Node& node = _nodes.at(label);
         if (!node.post) {
             // A mistake in the schedule must not pass for a state.
@@ -147,13 +167,14 @@ class InterleavedFwdFixpointIterator final {
         std::visit(*this, component);
         if (_release) {
             for (const Label& label : _release->released_after(component)) {
-                hold(_nodes.at(label).post, std::nullopt);
+                hold<std::vector<EbpfDomain>>(_nodes.at(label).post, std::nullopt);
             }
         }
     }
 
-    void transform_to_post(const Label& label, EbpfDomain pre) {
-        if (_evaluations_left == 0) {
+    /// Count `n` evaluations, or give up.
+    void spend_evaluations(const size_t n) {
+        if (_evaluations_left < n) {
             // This is about the program as a whole, so the error names no instruction. It is kept at the entry,
             // which is always reachable.
             throw AnalysisGivenUp{_cfg.entry_label(),
@@ -161,50 +182,85 @@ class InterleavedFwdFixpointIterator final {
                                                     std::to_string(context.runtime().max_fixpoint_evaluations) +
                                                     " instruction re-evaluations (max_fixpoint_evaluations)"}};
         }
-        --_evaluations_left;
+        _evaluations_left -= n;
+    }
 
-        const auto& ins = _prog.instruction_at(label);
+    /// Evaluate the instruction at `label` in each of the states before it.
+    void transform_to_post(const Label& label, std::vector<EbpfDomain> pre) {
+        spend_evaluations(std::max<size_t>(pre.size(), 1));
         Node& node = _nodes.at(label);
-
-        if (!_release && context.options.verbosity_opts.collect_instruction_deps) {
-            node.deps = extract_instruction_deps(ins, pre, context.runtime().total_stack_size());
-        }
-
         // Only the last evaluation counts: the states of the earlier ones are not in the result.
         node.error.reset();
         node.required_context_size = 0;
+        node.loop_count = 0;
+        if (!_release && context.options.verbosity_opts.collect_instruction_deps) {
+            node.deps = extract_instruction_deps(_prog.instruction_at(label), SplitState::join(pre),
+                                                 context.runtime().total_stack_size());
+        }
+        std::erase_if(pre, [&](EbpfDomain& state) {
+            transform(label, node, state);
+            return state.is_bottom();
+        });
+        hold(node.post, std::optional{std::move(pre)});
+    }
+
+    /// Turn `state` from one before the instruction at `label` into the one after it, bottom if there is none.
+    void transform(const Label& label, Node& node, EbpfDomain& state) {
+        const auto& ins = _prog.instruction_at(label);
         if (!std::holds_alternative<IncrementLoopCounter>(ins)) {
+            bool has_error = false;
             for (const auto& assertion : _prog.assertions_at(label)) {
-                if (auto error = ebpf_domain_check(pre, assertion, label, context, node.required_context_size)) {
+                if (auto error = ebpf_domain_check(state, assertion, label, context, node.required_context_size)) {
+                    has_error = true;
                     if (!node.error) {
                         node.error = std::move(error);
                     }
                     // Go on with the runs in which the assertion holds.
-                    if (!ebpf_domain_assume(pre, assertion, context)) {
+                    if (!ebpf_domain_assume(state, assertion, context)) {
                         // There are none, or the domain cannot tell them apart. Nothing is passed on then, no matter
                         // whether an earlier evaluation passed: the state after that one may have been released.
-                        hold(node.post, EbpfDomain::bottom());
+                        state.set_to_bottom();
                         return;
                     }
                 }
             }
             // What was checked before an assumption still holds after it.
-            assert(!node.error || std::ranges::none_of(_prog.assertions_at(label), [&](const Assertion& assertion) {
-                return ebpf_domain_check(pre, assertion, label, context).has_value();
+            assert(!has_error || std::ranges::none_of(_prog.assertions_at(label), [&](const Assertion& assertion) {
+                return ebpf_domain_check(state, assertion, label, context).has_value();
             }));
         }
-        ebpf_domain_transform(pre, ins, context);
+        ebpf_domain_transform(state, ins, context);
 
         if (context.runtime().check_for_termination) {
-            node.loop_count = pre.get_loop_count_upper_bound(_extrapolator.loop_counters());
+            node.loop_count =
+                std::max(node.loop_count, state.get_loop_count_upper_bound(_extrapolator.loop_counters()));
         }
-        hold(node.post, std::move(pre));
     }
 
-    EbpfDomain join_all_prevs(const Label& node) const {
-        EbpfDomain res = node == _cfg.entry_label() ? _entry_state : EbpfDomain::bottom();
-        for (const Label& prev : _cfg.parents_of(node)) {
-            res |= get_post(prev);
+    /// The states in which the program comes to `label`, split by the values that it may still test.
+    [[nodiscard]]
+    std::vector<EbpfDomain> split_all_prevs(const Label& label) const {
+        static const TestedValues none;
+        const auto it = _tested_values.find(label);
+        const TestedValues& tested = it == _tested_values.end() ? none : it->second;
+        SplitState result;
+        if (label == _cfg.entry_label()) {
+            result.add(_entry_state, tested, _max_split_states);
+        }
+        for (const Label& prev : _cfg.parents_of(label)) {
+            for (const EbpfDomain& state : get_post(prev)) {
+                result.add(state, tested, _max_split_states);
+            }
+        }
+        return std::move(result).take_states();
+    }
+
+    /// The states in which the program comes to `head`, joined into one: the invariant of a loop is a single state.
+    [[nodiscard]]
+    EbpfDomain join_all_prevs(const Label& head) const {
+        EbpfDomain res = head == _cfg.entry_label() ? _entry_state : EbpfDomain::bottom();
+        for (const Label& prev : _cfg.parents_of(head)) {
+            res |= SplitState::join(get_post(prev));
         }
         return res;
     }
@@ -346,15 +402,18 @@ class InterleavedFwdFixpointIterator final {
     void solve(const std::shared_ptr<WtoCycle>& cycle, EbpfDomain entry);
 
   public:
-    InterleavedFwdFixpointIterator(const AnalysisContext& context, EbpfDomain entry_state, const States states)
+    InterleavedFwdFixpointIterator(const AnalysisContext& context, EbpfDomain entry_state, const States states,
+                                   const size_t max_split_states)
         : context(context), _prog(context.program), _cfg(context.program.cfg()),
           _wto(context.program.cfg(), context.runtime().max_loop_nesting_depth),
           _extrapolator(context, collect_loop_counters(_wto, context.runtime().check_for_termination)),
           _entry_state(std::move(entry_state)),
           _release(states == States::release ? std::make_optional<ReleaseSchedule>(_cfg, _wto) : std::nullopt),
-          // One evaluation for each instruction, and the configured number for the loops to repeat (none, if
-          // the option was set below its valid range and not validated).
-          _evaluations_left(_cfg.size() +
+          _max_split_states(max_split_states),
+          _tested_values(max_split_states > 1 ? find_tested_values(_prog) : std::map<Label, TestedValues>{}),
+          // One evaluation for each state of each instruction, and the configured number for the loops to repeat (none,
+          // if the option was set below its valid range and not validated).
+          _evaluations_left(_cfg.size() * max_split_states +
                             static_cast<size_t>(std::max(context.runtime().max_fixpoint_evaluations, 0))) {
         for (const Label& label : _cfg.labels()) {
             _nodes.try_emplace(label);
@@ -371,6 +430,13 @@ class InterleavedFwdFixpointIterator final {
 
     /// Analyze the program. To be called once.
     AnalysisSummary run();
+
+    /// Whether run() has reached one of the limits on the work, so that it may have missed the reason why the program
+    /// fails.
+    [[nodiscard]]
+    bool has_given_up() const {
+        return _given_up;
+    }
 
     /// The states that run() has kept, with States::keep.
     [[nodiscard]]
@@ -392,16 +458,42 @@ AnalysisResult analyze(const Program& prog, const VerifierOptions& options) {
 
 AnalysisResult analyze(const AnalysisContext& context) { return analyze(entry_state(context), context); }
 
+/// Analyze the program with one state for each instruction, and if it fails, with several.
+///
+/// Both analyses cover all runs, so the program is safe if either of them accepts it. The first one is enough for most
+/// programs, and takes less time. If neither accepts the program, the errors of the second one are the better ones:
+/// they leave out those that were only due to a join. It has none to show if it takes too long.
+///
+/// `result_of` makes the result from an analyzer that has run, and from its summary.
+template <typename Result>
+static Result analyze_and_split(const EbpfDomain& entry_invariant, const AnalysisContext& context, const States states,
+                                Result (*result_of)(InterleavedFwdFixpointIterator&, AnalysisSummary)) {
+    const auto analyze_with = [&](const size_t max_split_states) -> std::pair<Result, bool> {
+        InterleavedFwdFixpointIterator analyzer{context, entry_invariant, states, max_split_states};
+        AnalysisSummary summary = analyzer.run();
+        return {result_of(analyzer, std::move(summary)), analyzer.has_given_up()};
+    };
+    auto [joined, is_too_complex] = analyze_with(1);
+    if (!joined.failed || is_too_complex || context.runtime().max_split_states <= 1) {
+        return std::move(joined);
+    }
+    auto [split, is_split_too_complex] = analyze_with(gsl::narrow<size_t>(context.runtime().max_split_states));
+    return is_split_too_complex ? std::move(joined) : std::move(split);
+}
+
 AnalysisResult analyze(const EbpfDomain& entry_invariant, const AnalysisContext& context) {
-    InterleavedFwdFixpointIterator analyzer{context, entry_invariant, States::keep};
-    AnalysisSummary summary = analyzer.run();
-    return AnalysisResult{std::move(summary), analyzer.take_invariants()};
+    return analyze_and_split<AnalysisResult>(entry_invariant, context, States::keep,
+                                             [](InterleavedFwdFixpointIterator& analyzer, AnalysisSummary summary) {
+                                                 return AnalysisResult{std::move(summary), analyzer.take_invariants()};
+                                             });
 }
 
 AnalysisSummary summarize(const AnalysisContext& context) { return summarize(entry_state(context), context); }
 
 AnalysisSummary summarize(const EbpfDomain& entry_invariant, const AnalysisContext& context) {
-    return InterleavedFwdFixpointIterator{context, entry_invariant, States::release}.run();
+    return analyze_and_split<AnalysisSummary>(
+        entry_invariant, context, States::release,
+        [](InterleavedFwdFixpointIterator&, AnalysisSummary summary) { return summary; });
 }
 
 void InterleavedFwdFixpointIterator::operator()(const Label& node) {
@@ -412,7 +504,7 @@ void InterleavedFwdFixpointIterator::operator()(const Label& node) {
         return;
     }
 
-    EbpfDomain pre = join_all_prevs(node);
+    std::vector<EbpfDomain> pre = split_all_prevs(node);
 
     set_pre(node, pre);
     transform_to_post(node, std::move(pre));
@@ -440,7 +532,7 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
             // The nesting of the head leaves out the cycle itself, so an edge from the head to itself has to be
             // told apart from one that enters the cycle.
             if (prev != head && !(_wto.nesting(prev) > cycle_nesting)) {
-                inv |= get_post(prev);
+                inv |= SplitState::join(get_post(prev));
             }
         }
         return inv;
@@ -451,8 +543,9 @@ void InterleavedFwdFixpointIterator::operator()(const std::shared_ptr<WtoCycle>&
 
 EbpfDomain InterleavedFwdFixpointIterator::evaluate_body(const WtoCycle& cycle, const EbpfDomain& invariant) {
     const Label head = cycle.head();
-    set_pre(head, invariant);
-    transform_to_post(head, invariant);
+    const std::vector states = invariant.is_bottom() ? std::vector<EbpfDomain>{} : std::vector{invariant};
+    set_pre(head, states);
+    transform_to_post(head, states);
     for (const auto& component : cycle) {
         const auto plabel = std::get_if<Label>(&component);
         if (!plabel || *plabel != head) {
@@ -501,7 +594,7 @@ void InterleavedFwdFixpointIterator::solve(const std::shared_ptr<WtoCycle>& cycl
             CRAB_ERROR("A pass over a loop has failed, but not when it was repeated");
         }
     }
-    set_pre(head, *invariant);
+    set_pre(head, invariant->is_bottom() ? std::vector<EbpfDomain>{} : std::vector{*invariant});
 }
 
 AnalysisSummary InterleavedFwdFixpointIterator::run() {
@@ -511,6 +604,7 @@ AnalysisSummary InterleavedFwdFixpointIterator::run() {
         } catch (AnalysisGivenUp& given_up) {
             // An error in a component that was finished before this one stands. In this one, nothing is known yet: an
             // instruction that has failed so far might not fail in the end.
+            _given_up = true;
             for_each_label(component, [&](const Label& label) { _nodes.at(label).error.reset(); });
             if (!failed()) {
                 _nodes.at(given_up.label).error = std::move(given_up.error);
@@ -535,7 +629,7 @@ AnalysisSummary InterleavedFwdFixpointIterator::run() {
     summary.first_error = first_error();
     summary.max_call_depth = max_call_depth();
     // Nothing follows the exit, so the state after it is never released.
-    summary.exit_value = get_post(Label::exit).get_r0();
+    summary.exit_value = SplitState::join(get_post(Label::exit)).get_r0();
     summary.peak_states_held = _peak_states_held;
     return summary;
 }
@@ -548,7 +642,7 @@ std::map<Label, InvariantMapPair> InterleavedFwdFixpointIterator::take_invariant
         EbpfDomain pre = node.pre ? std::move(*node.pre) : EbpfDomain::bottom();
         invariants.emplace(label, InvariantMapPair{.pre = std::move(pre),
                                                    .error = std::move(node.error),
-                                                   .post = std::move(*node.post),
+                                                   .post = SplitState::join(*node.post),
                                                    .deps = std::move(node.deps)});
     }
     return invariants;

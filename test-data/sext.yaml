@@ -18,7 +18,8 @@ post:
   - r1.svalue=[0, 5]
   - r1.uvalue=r1.svalue
   - r2.type=number
-  - r2.uvalue=[0, 5]
+  - r2.svalue=r1.svalue
+  - r2.uvalue=r1.svalue
 ---
 test-case: small sext relational nop
 
@@ -35,6 +36,7 @@ post:
   - r1.svalue=[-5, 5]
   - r2.type=number
   - r2.svalue=r1.svalue
+  - r2.uvalue=r1.uvalue
 ---
 test-case: large zext relational is two shifts
 
@@ -51,7 +53,8 @@ post:
   - r1.svalue=[0, 4294967295]
   - r1.uvalue=r1.svalue
   - r2.type=number
-  - r2.uvalue=[0, 4294967299]
+  - r2.svalue=[0, 4294967299]
+  - r2.uvalue=r2.svalue
 ---
 test-case: large sext relational is two shifts
 
