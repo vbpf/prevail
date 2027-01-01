@@ -165,6 +165,60 @@ TEST_CASE("Subsumption keeps what a chain of absent type-specific variables impl
     require_not_subsumes(stack, {r3.stack_offset - r2.stack_offset <= limit + limit + 1}, numbers_or_stack, chain);
 }
 
+TEST_CASE("Subsumption pairs three-edge left checks with chained projection on the right", "[subsumption][lattice]") {
+    using namespace dsl_syntax;
+    // On the right, r3.stack_offset - r2.stack_offset <= 2^66 - 10 is implied only by a chain through two absent
+    // fields (r0.svalue and r1.svalue), projected out in succession in either elimination order. On the left, the
+    // intermediate bound edge through r4.stack_offset reaches >= 2^65 and is dropped by derived_weight(), so
+    // subsumption succeeds only when the 3-edge checks in SplitDBM::is_subsumed_by() and right-side project_out()
+    // work together.
+    const Number limit = Number{1} << 65;
+    const RegPack r2 = reg_pack(2);
+    const RegPack r3 = reg_pack(3);
+    const RegPack r4 = reg_pack(4);
+    const auto [first, second] = GENERATE_COPY(std::pair{r0.svalue, r1.svalue}, std::pair{r1.svalue, r0.svalue});
+    CAPTURE(first, second);
+    const TypeRestrictions stack{{r0_type, TypeSet{T_STACK}},
+                                 {r1_type, TypeSet{T_STACK}},
+                                 {Reg{2}, TypeSet{T_STACK}},
+                                 {Reg{3}, TypeSet{T_STACK}},
+                                 {Reg{4}, TypeSet{T_STACK}}};
+    const TypeRestrictions numbers_or_stack{{r0_type, TypeSet{T_NUM, T_STACK}},
+                                            {r1_type, TypeSet{T_NUM, T_STACK}},
+                                            {Reg{2}, TypeSet{T_STACK}},
+                                            {Reg{3}, TypeSet{T_STACK}},
+                                            {Reg{4}, TypeSet{T_STACK}}};
+
+    // Each 2-hop sum is 2^65 + 10 >= 2^65 (dropped on construction); projecting both absent fields retains
+    // r3.stack_offset - r2.stack_offset <= 2^66 - 10.
+    const std::vector chain{first - r2.stack_offset <= limit - 20, second - first <= 30,
+                            r3.stack_offset - second <= limit - 20};
+
+    SECTION("dropped lower bound with negative upper bound") {
+        // r2 -> r4 (limit - 1) and r4 -> 0 (limit - 1) drop r2 -> 0 at 2^66 - 2 >= 2^65.
+        // With 0 -> r3 (-8), the 3-edge path r2 -> r4 -> 0 -> r3 has weight 2^66 - 10.
+        require_subsumes(
+            stack,
+            {r4.stack_offset - r2.stack_offset <= limit - 1, r4.stack_offset >= -(limit - 1), r3.stack_offset <= -8},
+            numbers_or_stack, chain);
+        require_not_subsumes(
+            stack,
+            {r4.stack_offset - r2.stack_offset <= limit - 1, r4.stack_offset >= -(limit - 1), r3.stack_offset <= -7},
+            numbers_or_stack, chain);
+    }
+
+    SECTION("dropped upper bound with negative lower bound") {
+        // 0 -> r4 (limit - 1) and r4 -> r3 (limit - 1) drop 0 -> r3 at 2^66 - 2 >= 2^65.
+        // With r2 -> 0 (-8), the 3-edge path r2 -> 0 -> r4 -> r3 has weight 2^66 - 10.
+        require_subsumes(
+            stack, {r3.stack_offset - r4.stack_offset <= limit - 1, r4.stack_offset <= limit - 1, r2.stack_offset >= 8},
+            numbers_or_stack, chain);
+        require_not_subsumes(
+            stack, {r3.stack_offset - r4.stack_offset <= limit - 1, r4.stack_offset <= limit - 1, r2.stack_offset >= 7},
+            numbers_or_stack, chain);
+    }
+}
+
 TEST_CASE("Subsumption keeps what an absent type-specific variable implies after widening", "[subsumption][lattice]") {
     using namespace dsl_syntax;
     const RegPack r2 = reg_pack(2);
