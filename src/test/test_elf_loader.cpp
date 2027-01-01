@@ -4498,9 +4498,15 @@ TEST_CASE("ELF loader rejects zero-byte .BTF sections cleanly", "[elf][hardening
 // Rejecting misaligned header or subsection offsets in validate_sections_found_by_name() prevents undefined
 // behavior (UBSan misaligned-address loads) when loading malformed .BTF or .BTF.ext sections.
 TEST_CASE("ELF loader rejects misaligned BTF and BTF.ext header or subsection offsets", "[elf][btf][hardening]") {
-    auto append_u32 = [](std::string& data, const uint32_t value) {
-        const uint32_t le = boost::endian::native_to_little(value);
-        data.append(reinterpret_cast<const char*>(&le), sizeof(le));
+    auto append_u16 = [](std::string& data, const uint16_t value, const bool little_endian = true) {
+        const uint16_t encoded =
+            little_endian ? boost::endian::native_to_little(value) : boost::endian::native_to_big(value);
+        data.append(reinterpret_cast<const char*>(&encoded), sizeof(encoded));
+    };
+    auto append_u32 = [](std::string& data, const uint32_t value, const bool little_endian = true) {
+        const uint32_t encoded =
+            little_endian ? boost::endian::native_to_little(value) : boost::endian::native_to_big(value);
+        data.append(reinterpret_cast<const char*>(&encoded), sizeof(encoded));
     };
     auto append_inst = [](std::string& data, const uint8_t opcode, const uint8_t dst, const int32_t imm) {
         const uint8_t bytes[8] = {
@@ -4573,25 +4579,43 @@ TEST_CASE("ELF loader rejects misaligned BTF and BTF.ext header or subsection of
                             Catch::Matchers::ContainsSubstring(expected));
     };
 
-    SECTION(".BTF with misaligned type_off") {
-        std::string btf_types;
-        append_u32(btf_types, 1);        // name_off -> "int"
-        append_u32(btf_types, 1U << 24); // BTF_KIND_INT, vlen 0
-        append_u32(btf_types, 4);        // size = 4
-        append_u32(btf_types, 32);       // 32 bits, unsigned
-        const std::string btf_strings{"\0int\0\0", 6};
+    SECTION(".BTF type_off alignment in both BTF byte orders") {
+        const bool btf_little_endian = GENERATE(true, false);
+        CAPTURE(btf_little_endian);
 
-        std::string btf_data{"\x9f\xeb\x01\x00", 4};
-        append_u32(btf_data, 24);                                          // hdr_len
-        append_u32(btf_data, 1);                                           // misaligned type_off
-        append_u32(btf_data, gsl::narrow<uint32_t>(btf_types.size()));     // type_len = 16
-        append_u32(btf_data, 1 + gsl::narrow<uint32_t>(btf_types.size())); // str_off = 17
-        append_u32(btf_data, gsl::narrow<uint32_t>(btf_strings.size()));   // str_len = 6
-        btf_data.push_back('\0');
-        btf_data += btf_types;
-        btf_data += btf_strings;
+        const auto build_btf = [&](const uint32_t type_off) {
+            std::string btf_types;
+            append_u32(btf_types, 1, btf_little_endian);        // name_off -> "int"
+            append_u32(btf_types, 1U << 24, btf_little_endian); // BTF_KIND_INT, vlen 0
+            append_u32(btf_types, 4, btf_little_endian);        // size = 4
+            append_u32(btf_types, 32, btf_little_endian);       // 32 bits, unsigned
+            const std::string btf_strings{"\0int\0\0", 6};
 
-        require_misaligned_btf_error(build_elf(btf_data, std::nullopt), VerifierOptions{}, ".BTF");
+            std::string btf_data;
+            append_u16(btf_data, 0xeb9fU, btf_little_endian);                                            // magic
+            btf_data.push_back('\x01');                                                                  // version
+            btf_data.push_back('\x00');                                                                  // flags
+            append_u32(btf_data, 24, btf_little_endian);                                                 // hdr_len
+            append_u32(btf_data, type_off, btf_little_endian);                                           // type_off
+            append_u32(btf_data, gsl::narrow<uint32_t>(btf_types.size()), btf_little_endian);            // type_len
+            append_u32(btf_data, type_off + gsl::narrow<uint32_t>(btf_types.size()), btf_little_endian); // str_off
+            append_u32(btf_data, gsl::narrow<uint32_t>(btf_strings.size()), btf_little_endian);          // str_len
+            btf_data.append(type_off, '\0');
+            btf_data += btf_types;
+            btf_data += btf_strings;
+            return btf_data;
+        };
+
+        SECTION("aligned control loads cleanly") {
+            const std::string elf_bytes = build_elf(build_btf(0), std::nullopt);
+            std::istringstream in_stream(elf_bytes);
+            const auto programs = read_elf(in_stream, "memory", "xdp", "", VerifierOptions{}, &g_ebpf_platform_linux);
+            REQUIRE(programs.size() == 1);
+        }
+
+        SECTION("misaligned type_off is rejected") {
+            require_misaligned_btf_error(build_elf(build_btf(1), std::nullopt), VerifierOptions{}, ".BTF");
+        }
     }
 
     SECTION(".BTF with misaligned hdr_len") {
