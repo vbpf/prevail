@@ -764,6 +764,46 @@ static std::string to_string(const Variable vd, const Variable vs, const Weight&
     return elem.str();
 }
 
+std::vector<Variable> ZoneDomain::variables() const {
+    std::vector<Variable> res;
+    res.reserve(vert_map_.size());
+    for (const auto& [v, _] : vert_map_) {
+        res.push_back(v);
+    }
+    return res;
+}
+
+std::vector<Variable> ZoneDomain::related_to(const Variable v) const {
+    std::vector<Variable> res;
+    if (const auto vert = try_at(vert_map_, v)) {
+        const SubGraph g{core_->graph(), 0};
+        for (const VertId d : g.succs(*vert)) {
+            res.push_back(*rev_map_.at(d));
+        }
+        for (const VertId s : g.preds(*vert)) {
+            res.push_back(*rev_map_.at(s));
+        }
+    }
+    return res;
+}
+
+std::map<Variable, Variable> ZoneDomain::representatives() const {
+    std::map<Variable, Variable> res;
+    const SubGraph g{core_->graph(), 0};
+    for (const auto& [v, vert] : vert_map_) {
+        Variable least = v;
+        for (const VertId d : g.succs(vert)) {
+            // The edge alone says d - v <= 0. Only with the opposite one are the two equal.
+            const Weight* const opposite = g.lookup(d, vert);
+            if (g.edge_val(vert, d) == 0 && opposite && *opposite == 0) {
+                least = std::min(least, *rev_map_.at(d), VariableRegistry::printing_order);
+            }
+        }
+        res.emplace(v, least);
+    }
+    return res;
+}
+
 StringInvariant ZoneDomain::to_set() const {
     if (this->is_top()) {
         return StringInvariant::top();

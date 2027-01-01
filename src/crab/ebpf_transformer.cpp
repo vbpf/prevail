@@ -314,17 +314,12 @@ void EbpfTransformer::operator()(const Assume& s) {
         return;
     }
     const Condition cond = s.cond;
-    const auto left = reg_pack(cond.left);
     if (const auto right_reg = std::get_if<Reg>(&cond.right)) {
         const auto right = reg_pack(*right_reg);
         split_by_type(dom.state, cond.left, [&](TypeToNumDomain& state, const TypeEncoding left_type) {
             split_by_type(state, *right_reg, [&](TypeToNumDomain& state, const TypeEncoding right_type) {
                 if (left_type == T_NUM && right_type == T_NUM) {
-                    for (const LinearConstraint& cst : state.numbers(cond.left, {*right_reg})
-                                                           .assume_cst_reg(cond.op, cond.is64, left.svalue, left.uvalue,
-                                                                           right.svalue, right.uvalue)) {
-                        state.assume(cst);
-                    }
+                    state.assume_comparison(cond.op, cond.is64, cond.left, *right_reg);
                 } else if (left_type == right_type) {
                     if (admits_pointer_operands(cond) &&
                         offsets_decide_pointer_comparison(state, left_type, cond.left, *right_reg) &&
@@ -345,10 +340,7 @@ void EbpfTransformer::operator()(const Assume& s) {
         const int64_t imm = gsl::narrow_cast<int64_t>(std::get<Imm>(cond.right).v);
         split_by_type(dom.state, cond.left, [&](TypeToNumDomain& state, const TypeEncoding left_type) {
             if (left_type == T_NUM) {
-                for (const LinearConstraint& cst :
-                     state.numbers(cond.left).assume_cst_imm(cond.op, cond.is64, left.svalue, left.uvalue, imm)) {
-                    state.assume(cst);
-                }
+                state.assume_comparison(cond.op, cond.is64, cond.left, imm);
             } else if (imm == 0) {
                 assume_pointer_null_check(state, context, cond, left_type);
             }
@@ -390,94 +382,46 @@ void EbpfTransformer::operator()(const LoadPseudo& pseudo) {
     }
 }
 
-// Simple truncation function usable with swap_endianness().
-template <class T>
-constexpr T truncate(T x) noexcept {
-    return x;
-}
-
 void EbpfTransformer::operator()(const Un& stmt) {
     if (dom.is_bottom()) {
         return;
     }
-    if (!dom.state.is_in_group(stmt.dst, TS_NUM)) {
-        dom.state.havoc(stmt.dst);
+    TypeToNumDomain& state = dom.state;
+    if (!state.is_in_group(stmt.dst, TS_NUM)) {
+        state.havoc(stmt.dst);
         return;
     }
     const auto dst = reg_pack(stmt.dst);
-    auto swap_endianness = [&](const Variable v, auto be_or_le) {
-        const auto n = dom.state.eval_interval(v).singleton();
-        if (n && n->fits_cast_to<int64_t>()) {
-            dom.state.set(v, Interval{be_or_le(n->cast_to<int64_t>())});
-        } else {
-            dom.state.havoc(v);
+    // Keep the low `width` bits of the number, with their bytes in the other order if `swap`, and clear the others.
+    const auto convert = [&](const int width, const bool swap) {
+        if (!swap) {
+            if (width < 64) {
+                state.numbers(stmt.dst).truncate(dst.svalue, width);
+            }
+            return;
+        }
+        const auto n = state.eval_interval(dst.uvalue).singleton();
+        state.assign_number(stmt.dst);
+        if (n) {
+            // Reversing all eight bytes brings the highest ones, here those to keep, to the low end.
+            state.assign_number(stmt.dst,
+                                Number{boost::endian::endian_reverse(n->cast_to<uint64_t>() << (64 - width))});
+        } else if (width < 64) {
+            state.assume_zero_extended(stmt.dst, width);
         }
     };
-    // Swap bytes if needed.  For 64-bit types we need the weights to fit in a
-    // signed int64, but for smaller types we don't want sign extension,
-    // so we use unsigned which still fits in a signed int64.
+    const bool big_endian = context.runtime().big_endian;
     switch (stmt.op) {
-    case Un::Op::BE16:
-        if (!context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<uint16_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint16_t>);
-        } else {
-            swap_endianness(dst.svalue, truncate<uint16_t>);
-            swap_endianness(dst.uvalue, truncate<uint16_t>);
-        }
-        break;
-    case Un::Op::BE32:
-        if (!context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<uint32_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint32_t>);
-        } else {
-            swap_endianness(dst.svalue, truncate<uint32_t>);
-            swap_endianness(dst.uvalue, truncate<uint32_t>);
-        }
-        break;
-    case Un::Op::BE64:
-        if (!context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<int64_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint64_t>);
-        }
-        break;
-    case Un::Op::LE16:
-        if (context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<uint16_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint16_t>);
-        } else {
-            swap_endianness(dst.svalue, truncate<uint16_t>);
-            swap_endianness(dst.uvalue, truncate<uint16_t>);
-        }
-        break;
-    case Un::Op::LE32:
-        if (context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<uint32_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint32_t>);
-        } else {
-            swap_endianness(dst.svalue, truncate<uint32_t>);
-            swap_endianness(dst.uvalue, truncate<uint32_t>);
-        }
-        break;
-    case Un::Op::LE64:
-        if (context.runtime().big_endian) {
-            swap_endianness(dst.svalue, boost::endian::endian_reverse<int64_t>);
-            swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint64_t>);
-        }
-        break;
-    case Un::Op::SWAP16:
-        swap_endianness(dst.svalue, boost::endian::endian_reverse<uint16_t>);
-        swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint16_t>);
-        break;
-    case Un::Op::SWAP32:
-        swap_endianness(dst.svalue, boost::endian::endian_reverse<uint32_t>);
-        swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint32_t>);
-        break;
-    case Un::Op::SWAP64:
-        swap_endianness(dst.svalue, boost::endian::endian_reverse<int64_t>);
-        swap_endianness(dst.uvalue, boost::endian::endian_reverse<uint64_t>);
-        break;
-    case Un::Op::NEG: dom.state.numbers(stmt.dst).neg(dst.svalue, dst.uvalue, stmt.is64 ? 64 : 32); break;
+    case Un::Op::BE16: convert(16, !big_endian); break;
+    case Un::Op::BE32: convert(32, !big_endian); break;
+    case Un::Op::BE64: convert(64, !big_endian); break;
+    case Un::Op::LE16: convert(16, big_endian); break;
+    case Un::Op::LE32: convert(32, big_endian); break;
+    case Un::Op::LE64: convert(64, big_endian); break;
+    case Un::Op::SWAP16: convert(16, true); break;
+    case Un::Op::SWAP32: convert(32, true); break;
+    case Un::Op::SWAP64: convert(64, true); break;
+    case Un::Op::NEG: state.numbers(stmt.dst).negate(dst.svalue, stmt.is64 ? 64 : 32); break;
     }
 }
 
@@ -517,16 +461,17 @@ void EbpfTransformer::operator()(const Packet& a) {
 }
 
 // The target of a load of `width` bytes that hold a number of which nothing else is known: any number of that width.
+// This is only right for a load that runs as it is written.
 // A negative number that is sign-extended has an unsigned 64-bit view that is not one interval, so it is not kept.
-static void assign_loaded_number(TypeToNumDomain& state, const Reg& target_reg, const int width, const bool is_signed) {
-    const RegPack target = reg_pack(target_reg);
-    state.assign_number(target_reg);
-    if (is_signed && (width == 1 || width == 2 || width == 4)) {
-        state.set(target.svalue, Interval::signed_int(width * 8));
-    } else if (width == 1 || width == 2) {
-        const Interval full = Interval::unsigned_int(width * 8);
-        state.set(target.svalue, full);
-        state.set(target.uvalue, full);
+static void assign_loaded_number(TypeToNumDomain& state, const Reg& target, const int width, const bool is_signed) {
+    state.assign_number(target);
+    if (width == 8) {
+        return;
+    }
+    if (is_signed) {
+        state.set(reg_pack(target).svalue, Interval::signed_int(width * 8));
+    } else {
+        state.assume_zero_extended(target, width * 8);
     }
 }
 
@@ -542,7 +487,15 @@ static void do_load_ctx(TypeToNumDomain& state, const AnalysisContext& context, 
         return slot >= 0 && !(bytes & Interval{slot, slot + slot_width - 1}).is_bottom();
     };
     if (desc->end < 0 || !(may_read_slot(desc->data) || may_read_slot(desc->meta) || may_read_slot(desc->end))) {
-        assign_loaded_number(state, target, width, is_signed);
+        if (width == 4 && !is_signed && rewrites_ctx_access(context.program_info())) {
+            // The runtime loads the kernel field behind the offset instead. It masks the result if that field is wider
+            // than the load, but it takes the result of a four-byte load as it is, and this need not fit: older
+            // versions of Linux yield a 64-bit -1 for bpf_sock.rx_queue_mapping if no queue is recorded. So nothing is
+            // known of the number. The layouts admit a load of one or two bytes only where its result does fit.
+            state.assign_number(target);
+        } else {
+            assign_loaded_number(state, target, width, is_signed);
+        }
         return;
     }
 
@@ -968,9 +921,8 @@ void EbpfTransformer::add(const Reg& dst_reg, const Value& n, const bool subtrac
                 // Assertions should make sure we only perform this on non-shared pointers.
                 const auto distance = reg_pack(scratch);
                 part.state.assign_number(scratch);
-                part.state.numbers(scratch).apply_signed(ArithBinOp::SUB, distance.svalue, distance.uvalue,
-                                                         position_of(dst_reg, type), position_of(*src_reg, type),
-                                                         finite_width);
+                part.state.numbers(scratch).assign_difference(distance.svalue, position_of(dst_reg, type),
+                                                              position_of(*src_reg, type), finite_width);
                 part.state.assign(dst_reg, scratch);
                 part.state.havoc(scratch);
             } else {
@@ -990,10 +942,9 @@ void EbpfTransformer::add(const Reg& dst_reg, const Value& n, const bool subtrac
             const Variable amount = reg_pack(*src_reg).svalue;
             if (type != T_NUM) {
                 dom.move_pointer(dst_reg, type, subtract ? -LinearExpression{amount} : LinearExpression{amount});
-            } else if (subtract) {
-                dom.state.numbers(dst_reg, {*src_reg}).sub_overflow(dst.svalue, dst.uvalue, amount, finite_width);
             } else {
-                dom.state.numbers(dst_reg, {*src_reg}).add_overflow(dst.svalue, dst.uvalue, amount, finite_width);
+                dom.state.numbers(dst_reg, {*src_reg})
+                    .apply(subtract ? Bin::Op::SUB : Bin::Op::ADD, dst.svalue, amount, finite_width);
             }
         } else {
             // As a sign-extended 32-bit value, INT32_MIN can be negated here.
@@ -1002,82 +953,9 @@ void EbpfTransformer::add(const Reg& dst_reg, const Value& n, const bool subtrac
             if (type != T_NUM) {
                 dom.move_pointer(dst_reg, type, amount);
             } else {
-                dom.state.numbers(dst_reg).add_overflow(dst.svalue, dst.uvalue, amount, finite_width);
+                dom.state.numbers(dst_reg).apply(Bin::Op::ADD, dst.svalue, amount, finite_width);
             }
         }
-    }
-}
-
-// The number of bits that a sign-extending move extends, or 0 for any other operation.
-static int movsx_bits(const Bin::Op op) {
-    switch (op) {
-    case Bin::Op::MOVSX8: return 8;
-    case Bin::Op::MOVSX16: return 16;
-    case Bin::Op::MOVSX32: return 32;
-    default: return 0;
-    }
-}
-
-// dst op= imm, for numbers.
-static void apply_imm(FiniteDomain& values, const Bin::Op op, const RegPack& dst, const int64_t imm,
-                      const int finite_width) {
-    using namespace dsl_syntax;
-    // The BPF ISA requires masking the shift count.
-    const int shift = gsl::narrow_cast<int>(imm & (finite_width - 1));
-    switch (op) {
-    case Bin::Op::MUL: values.mul(dst.svalue, dst.uvalue, imm, finite_width); break;
-    case Bin::Op::UDIV: values.udiv(dst.svalue, dst.uvalue, imm, finite_width); break;
-    case Bin::Op::UMOD: values.urem(dst.svalue, dst.uvalue, imm, finite_width); break;
-    case Bin::Op::SDIV: values.sdiv(dst.svalue, dst.uvalue, imm, finite_width); break;
-    case Bin::Op::SMOD: values.srem(dst.svalue, dst.uvalue, imm, finite_width); break;
-    case Bin::Op::OR: values.bitwise_or(dst.svalue, dst.uvalue, imm); break;
-    case Bin::Op::XOR: values.bitwise_xor(dst.svalue, dst.uvalue, imm); break;
-    case Bin::Op::AND:
-        values.bitwise_and(dst.svalue, dst.uvalue, imm);
-        if (imm > 0) {
-            // The immediate has 32 bits, so the result is the same number as signed and as unsigned.
-            values.add_constraint(dst.svalue <= imm);
-            values.add_constraint(dst.uvalue <= imm);
-            values.add_constraint(0 <= dst.svalue);
-            values.add_constraint(0 <= dst.uvalue);
-        }
-        break;
-    case Bin::Op::LSH: values.shl(dst.svalue, dst.uvalue, shift, finite_width); break;
-    case Bin::Op::RSH: values.lshr(dst.svalue, dst.uvalue, shift, finite_width); break;
-    case Bin::Op::ARSH: values.ashr(dst.svalue, dst.uvalue, shift, finite_width); break;
-    default: CRAB_ERROR("Unsupported operation");
-    }
-}
-
-// dst op= src, for numbers.
-static void apply_reg(FiniteDomain& values, const Bin::Op op, const RegPack& dst, const RegPack& src,
-                      const int finite_width) {
-    switch (op) {
-    case Bin::Op::MUL: values.mul(dst.svalue, dst.uvalue, src.svalue, finite_width); break;
-    case Bin::Op::UDIV: values.udiv(dst.svalue, dst.uvalue, src.uvalue, finite_width); break;
-    case Bin::Op::UMOD: values.urem(dst.svalue, dst.uvalue, src.uvalue, finite_width); break;
-    case Bin::Op::SDIV: values.sdiv(dst.svalue, dst.uvalue, src.svalue, finite_width); break;
-    case Bin::Op::SMOD: values.srem(dst.svalue, dst.uvalue, src.svalue, finite_width); break;
-    case Bin::Op::OR: values.bitwise_or(dst.svalue, dst.uvalue, src.uvalue, finite_width); break;
-    case Bin::Op::AND: values.bitwise_and(dst.svalue, dst.uvalue, src.uvalue, finite_width); break;
-    case Bin::Op::XOR: values.bitwise_xor(dst.svalue, dst.uvalue, src.uvalue, finite_width); break;
-    case Bin::Op::LSH:
-    case Bin::Op::RSH:
-        if (const auto count = values.eval_interval(src.uvalue).truncate_to<uint64_t>().singleton()) {
-            if (finite_width == 32) {
-                // Use only the low 32 bits of the value.
-                values.bitwise_and(dst.svalue, dst.uvalue, std::numeric_limits<uint32_t>::max());
-            }
-            apply_imm(values, op, dst, to_signed(count->cast_to<uint64_t>()), finite_width);
-        } else if (op == Bin::Op::LSH) {
-            values.shl_overflow(dst.svalue, dst.uvalue, src.uvalue);
-        } else {
-            values.havoc(dst.svalue);
-            values.havoc(dst.uvalue);
-        }
-        break;
-    case Bin::Op::ARSH: values.ashr(dst.svalue, dst.uvalue, src.svalue, finite_width); break;
-    default: CRAB_ERROR("Unsupported operation");
     }
 }
 
@@ -1094,10 +972,39 @@ void EbpfTransformer::operator()(const Bin& bin) {
                         : bin.is64 ? to_signed(std::get<Imm>(bin.v).v)
                                    : gsl::narrow_cast<int32_t>(std::get<Imm>(bin.v).v);
 
-    const auto truncate = [&] {
+    if (bin.op == Bin::Op::MOV) {
+        if (src_reg) {
+            state.assign(bin.dst, *src_reg);
+        } else {
+            state.assign_number(bin.dst, imm);
+        }
+    } else if (bin.op == Bin::Op::ADD || bin.op == Bin::Op::SUB) {
+        if (!src_reg && imm == 0 && bin.is64) {
+            return;
+        }
+        add(bin.dst, src_reg ? bin.v : Value{Imm{to_unsigned(imm)}}, bin.op == Bin::Op::SUB, finite_width);
+    } else {
+        const bool is_sign_extension =
+            bin.op == Bin::Op::MOVSX8 || bin.op == Bin::Op::MOVSX16 || bin.op == Bin::Op::MOVSX32;
+        if ((src_reg && !state.is_in_group(*src_reg, TS_NUM)) ||
+            (!is_sign_extension && !state.is_in_group(bin.dst, TS_NUM))) {
+            // Every other operation is one on numbers. The checker rejects it for anything else, with one exception:
+            // the sign extension that models the end of a sign-extending load, which may have loaded a pointer.
+            state.havoc(bin.dst);
+            return;
+        }
+        if (is_sign_extension && bin.v != Value{bin.dst}) {
+            state.assign_number(bin.dst);
+        }
+        if (src_reg) {
+            state.numbers(bin.dst, {*src_reg}).apply(bin.op, dst.svalue, reg_pack(*src_reg).svalue, finite_width);
+        } else {
+            state.numbers(bin.dst).apply(bin.op, dst.svalue, imm, finite_width);
+        }
+    }
+    if (!bin.is64) {
         if (state.is_in_group(bin.dst, TS_NUM)) {
-            // The 32-bit result is zero-extended, so masking off the upper half models it precisely.
-            state.numbers(bin.dst).bitwise_and(dst.svalue, dst.uvalue, std::numeric_limits<uint32_t>::max());
+            state.numbers(bin.dst).truncate(dst.svalue, finite_width);
         } else {
             // The input may be a pointer, so a 32-bit op yields the low 32 bits of a (possibly
             // kernel) address. That value is neither a usable pointer (the upper half is gone)
@@ -1109,54 +1016,6 @@ void EbpfTransformer::operator()(const Bin& bin) {
             // matching the kernel, which forbids the operation outright.
             state.havoc(bin.dst);
         }
-    };
-
-    const int source_bits = movsx_bits(bin.op);
-    if (bin.op == Bin::Op::MOV) {
-        if (src_reg) {
-            state.assign(bin.dst, *src_reg);
-        } else {
-            state.assign_number(bin.dst);
-            state.assign(dst.svalue, imm);
-            state.assign(dst.uvalue, imm);
-            state.numbers(bin.dst).overflow_bounds(dst.uvalue, finite_width, false);
-        }
-    } else if (bin.op == Bin::Op::ADD || bin.op == Bin::Op::SUB) {
-        if (!src_reg && imm == 0 && bin.is64) {
-            return;
-        }
-        if (!src_reg && !bin.is64) {
-            truncate();
-        }
-        add(bin.dst, src_reg ? bin.v : Value{Imm{to_unsigned(imm)}}, bin.op == Bin::Op::SUB, finite_width);
-    } else if ((src_reg && !state.is_in_group(*src_reg, TS_NUM)) ||
-               (source_bits == 0 && !state.is_in_group(bin.dst, TS_NUM))) {
-        // Every other operation is one on numbers. The checker rejects it for anything else, with one exception: the
-        // sign extension that models the end of a sign-extending load, which may have loaded a pointer.
-        state.havoc(bin.dst);
-    } else if (source_bits != 0) {
-        if (!src_reg) {
-            CRAB_ERROR("Unsupported operation");
-        }
-        const Variable value = reg_pack(*src_reg).svalue;
-        // Keep relational information if the operation changes nothing. A 32-bit MOVSX zero-extends its result.
-        if (bin.is64 && bin.dst == *src_reg && state.eval_interval(value) <= Interval::signed_int(source_bits)) {
-            return;
-        }
-        if (bin.dst != *src_reg) {
-            state.assign_number(bin.dst);
-        }
-        state.numbers(bin.dst, {*src_reg}).sign_extend(dst.svalue, dst.uvalue, value, finite_width, source_bits);
-    } else if (src_reg) {
-        apply_reg(state.numbers(bin.dst, {*src_reg}), bin.op, dst, reg_pack(*src_reg), finite_width);
-    } else {
-        if (!bin.is64) {
-            truncate();
-        }
-        apply_imm(state.numbers(bin.dst), bin.op, dst, imm, finite_width);
-    }
-    if (!bin.is64) {
-        truncate();
     }
 }
 

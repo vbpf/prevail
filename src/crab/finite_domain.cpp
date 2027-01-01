@@ -1,7 +1,9 @@
 // Copyright (c) Prevail Verifier contributors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cassert>
 #include <optional>
+#include <sstream>
 #include <utility>
 
 #include "arith/dsl_syntax.hpp"
@@ -14,1120 +16,796 @@
 
 namespace prevail {
 
-using NumAbsDomain = ZoneDomain;
+using Operand = FiniteDomain::Operand;
 
-Interval FiniteDomain::eval_interval(const Variable v, const int finite_width) const {
-    const Interval span = dom.eval_interval(v);
-    return is_unsigned(v) ? span.zero_extend(finite_width) : span.sign_extend(finite_width);
+// ============================================================================
+// The two views of a number
+// ============================================================================
+
+// How many different numbers fit into a register: the difference between the views of a negative number.
+static const Number MODULUS = Number::max_uint(64) + 1;
+
+// The registers that are not negative as a signed number, whose two views are the same number, and those that are.
+static const Interval LOW_HALF = Interval::nonnegative(64);
+static const Interval HIGH_HALF = Interval::unsigned_high(64);
+
+static const Interval ANY_SIGNED = Interval::signed_int(64);
+static const Interval ANY_UNSIGNED = Interval::unsigned_int(64);
+
+static Interval shifted(const Interval& interval, const Number& n) { return interval + Interval{n}; }
+
+namespace {
+// The registers whose unsigned view is in some interval, as signed numbers.
+struct SignedParts {
+    Interval nonnegative;
+    Interval negative;
+
+    explicit SignedParts(const Interval& unsigned_interval)
+        : nonnegative{unsigned_interval & LOW_HALF}, negative{shifted(unsigned_interval & HIGH_HALF, -MODULUS)} {}
+};
+} // namespace
+
+static Variable svalue_of(const Variable uvalue) { return (*Location::of(uvalue))[DataKind::svalues]; }
+static Variable uvalue_of(const Variable svalue) { return (*Location::of(svalue))[DataKind::uvalues]; }
+static bool is_number(const Variable v) { return Location::kind_of(v) == DataKind::svalues; }
+
+static bool mentions_unsigned(const LinearExpression& e) {
+    return std::ranges::any_of(e.variable_terms(), [](const auto& term) { return is_unsigned(term.first); });
 }
 
-static std::vector<LinearConstraint> assume_bit_cst_interval(const Condition::Op op, const bool is64,
-                                                             const Interval& dst_interval,
-                                                             const Interval& src_interval) {
-    using namespace dsl_syntax;
-    using Op = Condition::Op;
-
-    const auto dst_n = dst_interval.singleton();
-    if (!dst_n || !dst_n.value().fits_cast_to<int64_t>()) {
-        return {};
-    }
-
-    const auto src_n = src_interval.singleton();
-    if (!src_n || !src_n->fits_cast_to<int64_t>()) {
-        return {};
-    }
-    uint64_t src_int_value = src_n.value().cast_to<uint64_t>();
-    if (!is64) {
-        src_int_value = gsl::narrow_cast<uint32_t>(src_int_value);
-    }
-
-    bool result;
-    switch (op) {
-    case Op::SET: result = (dst_n.value().cast_to<uint64_t>() & src_int_value) != 0; break;
-    case Op::NSET: result = (dst_n.value().cast_to<uint64_t>() & src_int_value) == 0; break;
-    default: throw std::exception();
-    }
-
-    return {result ? LinearConstraint::true_const() : LinearConstraint::false_const()};
+static LinearExpression in_signed_view(const Operand& operand) {
+    return std::visit([](const auto& x) { return LinearExpression{x}; }, operand);
 }
 
-std::vector<LinearConstraint> FiniteDomain::assume_signed_64bit_eq(const Variable left_svalue,
-                                                                   const Variable left_uvalue,
-                                                                   const Interval& right_interval,
-                                                                   const LinearExpression& right_svalue,
-                                                                   const LinearExpression& right_uvalue) const {
-    using namespace dsl_syntax;
-    if (right_interval <= Interval::nonnegative(64) && !right_interval.is_singleton()) {
-        return {(left_svalue == right_svalue), (left_uvalue == right_uvalue), eq(left_svalue, left_uvalue)};
-    } else {
-        return {(left_svalue == right_svalue), (left_uvalue == right_uvalue)};
+Interval FiniteDomain::signed_interval(const Operand& number, const int width) const {
+    if (const auto* imm = std::get_if<int64_t>(&number)) {
+        return Interval{*imm}.sign_extend(width);
     }
+    const Variable svalue = std::get<Variable>(number);
+    const Interval in_zone = dom.eval_interval(svalue);
+    // Either view may tell more of the low half: [2^31 - 1, 2^31] is one interval of unsigned 32-bit numbers only.
+    const Interval res = width == 64 ? in_zone & ANY_SIGNED
+                                     : in_zone.sign_extend(width) & unsigned_interval(number, 64).sign_extend(width);
+    // The closure of the zone may derive bounds that no register satisfies, in a state that is not known to be empty.
+    return res.is_bottom() ? Interval::signed_int(width) : res;
 }
 
-std::vector<LinearConstraint> FiniteDomain::assume_signed_32bit_eq(const Variable left_svalue,
-                                                                   const Variable left_uvalue,
-                                                                   const Interval& right_interval) const {
-    using namespace dsl_syntax;
+Interval FiniteDomain::unsigned_interval(const Operand& number, const int width) const {
+    if (const auto* imm = std::get_if<int64_t>(&number)) {
+        return Interval{*imm}.zero_extend(width);
+    }
+    const Variable svalue = std::get<Variable>(number);
+    const Interval in_zone = dom.eval_interval(svalue);
+    const auto it = spanning_.find(svalue);
+    const SignedParts parts{it == spanning_.end() ? ANY_UNSIGNED : it->second};
+    Interval res = (parts.nonnegative & in_zone) | shifted(parts.negative & in_zone, MODULUS);
+    if (width < 64) {
+        res = res.zero_extend(width) & in_zone.zero_extend(width);
+    }
+    return res.is_bottom() ? Interval::unsigned_int(width) : res;
+}
 
-    if (const auto rn = right_interval.singleton()) {
-        // The zone domain stores bounds as unbounded numbers, and its closure can derive a
-        // bound for an svalue from a difference constraint plus the other operand's bound.
-        // That sum is a sound but unrepresentable bound: it can land outside [INT64_MIN,
-        // INT64_MAX] even though the register itself always holds a 64-bit signed value.
-        // Read the 64-bit view, exactly as get_signed_intervals() hands one to every other
-        // assume helper, so the endpoints below can be taken as int64_t.
-        const auto left_svalue_interval = eval_interval(left_svalue).truncate_to<int64_t>();
-        if (left_svalue_interval.finite_size()) {
-            // Find the lowest 64-bit svalue whose low 32 bits match the singleton.
-
-            // Get lower bound as a 64-bit value.
-            const int64_t lb = left_svalue_interval.lb().number()->cast_to<int64_t>();
-
-            // Use the high 32-bits from the left lower bound and the low 32-bits from the right singleton.
-            // The result might be lower than the lower bound.
-            int64_t lb_match = (lb & 0xFFFFFFFF00000000) | (rn->cast_to<int64_t>() & 0xFFFFFFFF);
-            if (lb_match < lb) {
-                // The result is lower than the left interval, so try the next higher matching 64-bit value.
-                // It's ok if this goes higher than the left upper bound.
-                if (lb_match > std::numeric_limits<int64_t>::max() - 0x100000000) {
-                    return {}; // No valid matching 64-bit value exists.
-                }
-                lb_match += 0x100000000;
-            }
-
-            // Find the highest 64-bit svalue whose low 32 bits match the singleton.
-
-            // Get upper bound as a 64-bit value.
-            const int64_t ub = left_svalue_interval.ub().number()->cast_to<int64_t>();
-
-            // Use the high 32-bits from the left upper bound and the low 32-bits from the right singleton.
-            // The result might be higher than the upper bound.
-            int64_t ub_match = (ub & 0xFFFFFFFF00000000) | (rn->cast_to<int64_t>() & 0xFFFFFFFF);
-            if (ub_match > ub) {
-                // The result is higher than the left interval, so try the next lower matching 64-bit value.
-                // It's ok if this goes lower than the left lower bound.
-                if (ub_match < std::numeric_limits<int64_t>::min() + 0x100000000) {
-                    return {}; // No valid matching 64-bit value exists.
-                }
-                ub_match -= 0x100000000;
-            }
-
-            if (to_unsigned(lb_match) <= to_unsigned(ub_match)) {
-                // The interval is also valid when cast to a uvalue, meaning
-                // both bounds are positive or both are negative.
-                return {left_svalue >= lb_match, left_svalue <= ub_match, left_uvalue >= to_unsigned(lb_match),
-                        left_uvalue <= to_unsigned(ub_match)};
+bool FiniteDomain::settle() {
+    for (auto it = spanning_.begin(); it != spanning_.end();) {
+        const auto [number, interval] = *it;
+        const Interval in_zone = dom.eval_interval(number);
+        const SignedParts parts{interval};
+        const Interval nonnegative = parts.nonnegative & in_zone;
+        const Interval negative = parts.negative & in_zone;
+        if (!nonnegative.is_bottom() && !negative.is_bottom()) {
+            if (interval == ANY_UNSIGNED) {
+                it = spanning_.erase(it);
             } else {
-                // The interval can only be represented as an svalue.
-                return {left_svalue >= lb_match, left_svalue <= ub_match};
+                ++it;
             }
+            continue;
         }
+        spanning_.erase(it);
+        const Interval rest = nonnegative | negative;
+        if (rest.is_bottom() || !restrict_signed(number, rest)) {
+            return false;
+        }
+        // The zone may have learned of other numbers too.
+        it = spanning_.begin();
+    }
+    return true;
+}
+
+bool FiniteDomain::restrict_signed(const Variable number, const Interval& interval) {
+    using namespace dsl_syntax;
+    if (interval.is_bottom()) {
+        return false;
+    }
+    // The zone does not hold the bounds of the type, which are true of every number. If it did for some numbers, a
+    // widening would find this bound in one state and not in the next, and never end.
+    const Interval before = dom.eval_interval(number);
+    if (before.lb() < interval.lb() && ANY_SIGNED.lb() < interval.lb() &&
+        !dom.add_constraint(number >= *interval.lb().number())) {
+        return false;
+    }
+    if (interval.ub() < before.ub() && interval.ub() < ANY_SIGNED.ub() &&
+        !dom.add_constraint(number <= *interval.ub().number())) {
+        return false;
+    }
+    return true;
+}
+
+bool FiniteDomain::restrict_unsigned(const Variable number, const Interval& interval) {
+    if (unsigned_interval(number) <= interval) {
+        return true;
+    }
+    const auto [it, _] = spanning_.try_emplace(number, ANY_UNSIGNED);
+    it->second = it->second & interval;
+    if (it->second.is_bottom()) {
+        return false;
+    }
+    return settle();
+}
+
+std::optional<LinearExpression> FiniteDomain::in_signed_view(const LinearExpression& e) const {
+    LinearExpression res{e.constant_term()};
+    LinearExpression unknown{0};
+    for (const auto& [variable, coefficient] : e.variable_terms()) {
+        if (!is_unsigned(variable)) {
+            res = res.plus(LinearExpression{coefficient, variable});
+            continue;
+        }
+        const Variable svalue = svalue_of(variable);
+        const LinearExpression term{coefficient, svalue};
+        const Interval interval = unsigned_interval(svalue);
+        if (interval <= LOW_HALF) {
+            res = res.plus(term);
+        } else if (interval <= HIGH_HALF) {
+            res = res.plus(term).plus(coefficient * MODULUS);
+        } else {
+            unknown = unknown.plus(term);
+        }
+    }
+    // Two numbers that are equal as signed ones are equal as unsigned ones, so their difference is 0 in both views.
+    if (unknown.is_constant()) {
+        return res;
+    }
+    if (unknown.variable_terms().size() == 2 && dom.eval_interval(unknown) == Interval{0}) {
+        return res;
     }
     return {};
 }
 
-// Given left and right values, get the left and right intervals, and also split
-// the left interval into separate negative and positive intervals.
-void FiniteDomain::get_signed_intervals(bool is64, const Variable left_svalue, const Variable left_uvalue,
-                                        const LinearExpression& right_svalue, Interval& left_interval,
-                                        Interval& right_interval, Interval& left_interval_positive,
-                                        Interval& left_interval_negative) const {
-
-    using namespace dsl_syntax;
-
-    // Get intervals as 32-bit or 64-bit as appropriate.
-    left_interval = eval_interval(left_svalue);
-    right_interval = eval_interval(right_svalue);
-    if (!is64) {
-        if ((left_interval <= Interval::nonnegative(32) && right_interval <= Interval::nonnegative(32)) ||
-            (left_interval <= Interval::negative(32) && right_interval <= Interval::negative(32))) {
-            is64 = true;
-            // fallthrough as 64bit, including deduction of relational information
-        } else {
-            left_interval = left_interval.truncate_to<int32_t>();
-            right_interval = right_interval.truncate_to<int32_t>();
-            // continue as 32bit
+std::vector<Variable> FiniteDomain::numbers() const {
+    std::vector<Variable> res = dom.variables();
+    std::erase_if(res, [](const Variable v) { return !is_number(v); });
+    for (const Variable number : spanning_ | std::views::keys) {
+        const auto it = std::lower_bound(res.begin(), res.end(), number);
+        if (it == res.end() || *it != number) {
+            res.insert(it, number);
         }
     }
-
-    const int width = is64 ? 64 : 32;
-    if (!left_interval.is_top()) {
-        left_interval_positive = left_interval & Interval::nonnegative(width);
-        left_interval_negative = left_interval & Interval::negative(width);
-    } else {
-        left_interval = eval_interval(left_uvalue);
-        if (!left_interval.is_top()) {
-            // The interval is TOP as a signed interval but is represented precisely as an unsigned interval,
-            // so split into two signed intervals that can be treated separately.
-            left_interval_positive = left_interval & Interval::nonnegative(width);
-            const Number lih_ub =
-                left_interval.ub().number() ? left_interval.ub().number()->truncate_to<int64_t>() : -1;
-            left_interval_negative = Interval{std::numeric_limits<int64_t>::min(), lih_ub};
-        } else {
-            left_interval_positive = Interval::nonnegative(width);
-            left_interval_negative = Interval::negative(width);
-        }
-    }
-
-    left_interval = left_interval.truncate_to<int64_t>();
-    right_interval = right_interval.truncate_to<int64_t>();
+    return res;
 }
 
-// Given left and right values, get the left and right intervals, and also split
-// the left interval into separate low and high intervals.
-void FiniteDomain::get_unsigned_intervals(bool is64, const Variable left_svalue, const Variable left_uvalue,
-                                          const LinearExpression& right_uvalue, Interval& left_interval,
-                                          Interval& right_interval, Interval& left_interval_low,
-                                          Interval& left_interval_high) const {
+// ============================================================================
+// Lattice
+// ============================================================================
 
-    using namespace dsl_syntax;
-
-    // Get intervals as 32-bit or 64-bit as appropriate.
-    left_interval = eval_interval(left_uvalue);
-    right_interval = eval_interval(right_uvalue);
-    if (!is64) {
-        if ((left_interval <= Interval::nonnegative(32) && right_interval <= Interval::nonnegative(32)) ||
-            (left_interval <= Interval::unsigned_high(32) && right_interval <= Interval::unsigned_high(32))) {
-            is64 = true;
-            // fallthrough as 64bit, including deduction of relational information
-        } else {
-            left_interval = left_interval.truncate_to<uint32_t>();
-            right_interval = right_interval.truncate_to<uint32_t>();
-            // continue as 32bit
-        }
-    }
-
-    const int width = is64 ? 64 : 32;
-    if (!left_interval.is_top()) {
-        left_interval_low = left_interval & Interval::nonnegative(width);
-        left_interval_high = left_interval & Interval::unsigned_high(width);
-    } else {
-        left_interval = eval_interval(left_svalue);
-        if (!left_interval.is_top()) {
-            // The interval is TOP as an unsigned interval but is represented precisely as a signed interval,
-            // so split into two unsigned intervals that can be treated separately.
-            left_interval_low = Interval(0, left_interval.ub()).truncate_to<uint64_t>();
-            left_interval_high = Interval(left_interval.lb(), -1).truncate_to<uint64_t>();
-        } else {
-            left_interval_low = Interval::nonnegative(width);
-            left_interval_high = Interval::unsigned_high(width);
-        }
-    }
-
-    left_interval = left_interval.truncate_to<uint64_t>();
-    right_interval = right_interval.truncate_to<uint64_t>();
+bool FiniteDomain::operator<=(const FiniteDomain& o) const {
+    return dom <= o.dom && std::ranges::all_of(o.spanning_, [&](const auto& entry) {
+               return unsigned_interval(entry.first) <= entry.second;
+           });
 }
 
-std::vector<LinearConstraint>
-FiniteDomain::assume_signed_64bit_lt(const bool strict, const Variable left_svalue, const Variable left_uvalue,
-                                     const Interval& left_interval_positive, const Interval& left_interval_negative,
-                                     const LinearExpression& right_svalue, const LinearExpression& right_uvalue,
-                                     const Interval& right_interval) const {
-
-    using namespace dsl_syntax;
-
-    if (right_interval <= Interval::negative(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [INT_MIN, -1].
-        return {strict ? left_svalue < right_svalue : left_svalue <= right_svalue, 0 <= left_uvalue,
-                strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
-    } else if ((left_interval_negative | left_interval_positive) <= Interval::nonnegative(64) &&
-               right_interval <= Interval::nonnegative(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT_MAX].
-        return {strict ? left_svalue < right_svalue : left_svalue <= right_svalue, 0 <= left_uvalue,
-                strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
-    } else {
-        // Interval can only be represented as an svalue.
-        return {strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
+FiniteDomain FiniteDomain::operator|(const FiniteDomain& o) const {
+    std::map<Variable, Interval> spanning;
+    // A number may be negative in one operand only: 1 and -1 are joined to [-1, 1], and to "not zero".
+    for (const Variable number : numbers()) {
+        const Interval left = dom.eval_interval(number);
+        const Interval right = o.dom.eval_interval(number);
+        if ((left.lb() >= Number{0} && right.lb() >= Number{0}) || (left.ub() < Number{0} && right.ub() < Number{0})) {
+            continue;
+        }
+        const Interval joined = unsigned_interval(number) | o.unsigned_interval(number);
+        if (joined != ANY_UNSIGNED) {
+            spanning.emplace(number, joined);
+        }
     }
+    FiniteDomain res{dom | o.dom, std::move(spanning)};
+    [[maybe_unused]]
+    const bool nonempty = res.settle();
+    assert(nonempty);
+    return res;
 }
 
-std::vector<LinearConstraint> FiniteDomain::assume_signed_32bit_lt(const bool strict, const Variable left_svalue,
-                                                                   const Variable left_uvalue,
-                                                                   const Interval& left_interval_positive,
-                                                                   const LinearExpression& right_svalue,
-                                                                   const LinearExpression& right_uvalue) const {
+FiniteDomain FiniteDomain::widen(const FiniteDomain& o) const {
+    // Widen each unsigned interval to the bounds of its type. `settle` moves the result into the zone if it is on one
+    // side of 2^63, and this must not restore, time and again, what the zone gives up.
+    //
+    // It does so at most once for each number. If the widened interval is on one side, so are both operands, and then
+    // their zones hold all their bounds. The zone thus keeps those that are stable, and `settle` has nothing to add but
+    // that a number whose lower bound decreased is still not negative. From then on this is a stable bound as well.
+    std::map<Variable, Interval> spanning;
+    for (const Variable number : numbers()) {
+        const Interval before = unsigned_interval(number);
+        const Interval after = o.unsigned_interval(number);
+        const Interval widened{after.lb() < before.lb() ? ANY_UNSIGNED.lb() : before.lb(),
+                               before.ub() < after.ub() ? ANY_UNSIGNED.ub() : before.ub()};
+        if (widened != ANY_UNSIGNED) {
+            spanning.emplace(number, widened);
+        }
+    }
+    FiniteDomain res{dom.widen(o.dom), std::move(spanning)};
+    [[maybe_unused]]
+    const bool nonempty = res.settle();
+    assert(nonempty);
+    return res;
+}
 
-    using namespace dsl_syntax;
-
-    // The constraints below relate the 64-bit svalue/uvalue variables, so each branch has to
-    // establish that those variables already coincide with the 32-bit values being compared.
-    // Testing only the truncated 32-bit views is not enough: a register whose 64-bit value
-    // falls outside the 32-bit range has a 32-bit view that says nothing about how the
-    // 64-bit variables are ordered.
-    if (eval_interval(left_svalue) <= Interval::signed_int(32) &&
-        eval_interval(right_svalue) <= Interval::negative(32)) {
-        // left is a sign-extended 32-bit value and right is negative, so left < right forces left
-        // negative too: both then fit in [INT_MIN, -1], aka [INT_MAX+1, UINT_MAX], where the signed
-        // and unsigned orderings agree.
-        return {std::numeric_limits<int32_t>::max() < left_uvalue,
-                strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else if (eval_interval(left_svalue) <= Interval::nonnegative(32) &&
-               eval_interval(right_svalue) <= Interval::nonnegative(32)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT_MAX]
-        const auto lpub = left_interval_positive.truncate_to<int32_t>().ub();
-        return {left_svalue >= 0,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue,
-                left_svalue <= left_uvalue,
-                left_svalue >= left_uvalue,
-                left_uvalue >= 0,
-                strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                left_uvalue <= *lpub.number()};
-    } else if (eval_interval(left_svalue) <= Interval::signed_int(32) &&
-               eval_interval(right_svalue) <= Interval::signed_int(32)) {
-        // Interval can only be represented as an svalue.
-        return {strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else {
-        // We can't directly compare the svalues since they may differ in high order bits.
+std::optional<FiniteDomain> FiniteDomain::meet(const FiniteDomain& o) const {
+    auto zone = dom.meet(o.dom);
+    if (!zone) {
         return {};
     }
-}
-
-std::vector<LinearConstraint>
-FiniteDomain::assume_signed_64bit_gt(const bool strict, const Variable left_svalue, const Variable left_uvalue,
-                                     const Interval& left_interval_positive, const Interval& left_interval_negative,
-                                     const LinearExpression& right_svalue, const LinearExpression& right_uvalue,
-                                     const Interval& right_interval) const {
-
-    using namespace dsl_syntax;
-
-    if (right_interval <= Interval::nonnegative(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT_MAX].
-        const auto lpub = left_interval_positive.truncate_to<int64_t>().ub();
-        return {left_svalue >= 0,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue,
-                left_svalue <= left_uvalue,
-                left_svalue >= left_uvalue,
-                left_uvalue >= 0,
-                strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                left_uvalue <= *lpub.number()};
-    } else if ((left_interval_negative | left_interval_positive) <= Interval::negative(64) &&
-               right_interval <= Interval::negative(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [INT_MIN, -1],
-        // aka [INT_MAX+1, UINT_MAX].
-        return {std::numeric_limits<int64_t>::max() < left_uvalue,
-                strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else {
-        // Interval can only be represented as an svalue.
-        return {strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
+    FiniteDomain res{std::move(*zone), std::map{spanning_}};
+    for (const auto& [number, interval] : o.spanning_) {
+        if (!res.restrict_unsigned(number, interval)) {
+            return {};
+        }
     }
-}
-
-std::vector<LinearConstraint> FiniteDomain::assume_signed_32bit_gt(const bool strict, const Variable left_svalue,
-                                                                   const Variable left_uvalue,
-                                                                   const Interval& left_interval_positive,
-                                                                   const LinearExpression& right_svalue,
-                                                                   const LinearExpression& right_uvalue) const {
-
-    using namespace dsl_syntax;
-
-    // As in assume_signed_32bit_lt, each branch must establish that the 64-bit svalue/uvalue
-    // variables coincide with the 32-bit values being compared before constraining them.
-    if (eval_interval(left_svalue) <= Interval::signed_int(32) &&
-        eval_interval(right_svalue) <= Interval::nonnegative(32)) {
-        // left is a sign-extended 32-bit value and right is non-negative, so left > right forces
-        // left non-negative too: it then fits in [0, INT_MAX], where svalue and uvalue coincide.
-        const auto lpub = left_interval_positive.truncate_to<int32_t>().ub();
-        return {left_svalue >= 0,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue,
-                left_svalue <= left_uvalue,
-                left_svalue >= left_uvalue,
-                left_uvalue >= 0,
-                strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                left_uvalue <= *lpub.number()};
-    } else if (eval_interval(left_svalue) <= Interval::negative(32) &&
-               eval_interval(right_svalue) <= Interval::negative(32)) {
-        // Both operands are sign-extended negative 32-bit values, so they fit in [INT_MIN, -1],
-        // aka [INT_MAX+1, UINT_MAX], and the signed and unsigned orderings agree.
-        return {left_uvalue >= Number{std::numeric_limits<int32_t>::max()} + 1,
-                strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else if (eval_interval(left_svalue) <= Interval::signed_int(32) &&
-               eval_interval(right_svalue) <= Interval::signed_int(32)) {
-        // Interval can only be represented as an svalue.
-        return {strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else {
-        // We can't directly compare the svalues since they may differ in high order bits.
+    if (!res.settle()) {
         return {};
     }
+    return res;
 }
 
-std::vector<LinearConstraint> FiniteDomain::assume_signed_cst_interval(const Condition::Op op, const bool is64,
-                                                                       const Variable left_svalue,
-                                                                       const Variable left_uvalue,
-                                                                       const LinearExpression& right_svalue,
-                                                                       const LinearExpression& right_uvalue) const {
-
-    using namespace dsl_syntax;
-
-    Interval left_interval = Interval::bottom();
-    Interval right_interval = Interval::bottom();
-    Interval left_interval_positive = Interval::bottom();
-    Interval left_interval_negative = Interval::bottom();
-    get_signed_intervals(is64, left_svalue, left_uvalue, right_svalue, left_interval, right_interval,
-                         left_interval_positive, left_interval_negative);
-
-    if (op == Condition::Op::EQ) {
-        // Handle svalue == right.
-        if (is64) {
-            return assume_signed_64bit_eq(left_svalue, left_uvalue, right_interval, right_svalue, right_uvalue);
-        } else {
-            return assume_signed_32bit_eq(left_svalue, left_uvalue, right_interval);
-        }
+std::optional<FiniteDomain> FiniteDomain::narrow(const FiniteDomain& o) const {
+    // A bound that is not one of the type stays, so each changes at most once.
+    std::map<Variable, Interval> spanning = spanning_;
+    for (const auto& [number, interval] : o.spanning_) {
+        const Interval before = unsigned_interval(number);
+        spanning.insert_or_assign(number, Interval{before.lb() == ANY_UNSIGNED.lb() ? interval.lb() : before.lb(),
+                                                   before.ub() == ANY_UNSIGNED.ub() ? interval.ub() : before.ub()});
     }
-
-    const bool is_lt = op == Condition::Op::SLT || op == Condition::Op::SLE;
-    const bool strict = op == Condition::Op::SLT || op == Condition::Op::SGT;
-
-    const auto llb = left_interval.lb();
-    const auto lub = left_interval.ub();
-    const auto rlb = right_interval.lb();
-    const auto rub = right_interval.ub();
-    if (!is_lt && (strict ? lub <= rlb : lub < rlb)) {
-        // Left signed interval is lower than right signed interval.
-        return {LinearConstraint::false_const()};
-    } else if (is_lt && (strict ? llb >= rub : llb > rub)) {
-        // Left signed interval is higher than right signed interval.
-        return {LinearConstraint::false_const()};
-    }
-    if (is_lt && (strict ? lub < rlb : lub <= rlb)) {
-        // Left signed interval is lower than right signed interval.
-        return {LinearConstraint::true_const()};
-    } else if (!is_lt && (strict ? llb > rub : llb >= rub)) {
-        // Left signed interval is higher than right signed interval.
-        return {LinearConstraint::true_const()};
-    }
-
-    if (is64) {
-        if (is_lt) {
-            return assume_signed_64bit_lt(strict, left_svalue, left_uvalue, left_interval_positive,
-                                          left_interval_negative, right_svalue, right_uvalue, right_interval);
-        } else {
-            return assume_signed_64bit_gt(strict, left_svalue, left_uvalue, left_interval_positive,
-                                          left_interval_negative, right_svalue, right_uvalue, right_interval);
-        }
-    } else {
-        // 32-bit compare.
-        if (is_lt) {
-            return assume_signed_32bit_lt(strict, left_svalue, left_uvalue, left_interval_positive, right_svalue,
-                                          right_uvalue);
-        } else {
-            return assume_signed_32bit_gt(strict, left_svalue, left_uvalue, left_interval_positive, right_svalue,
-                                          right_uvalue);
-        }
-    }
-    return {};
-}
-
-std::vector<LinearConstraint>
-FiniteDomain::assume_unsigned_64bit_lt(const bool strict, const Variable left_svalue, const Variable left_uvalue,
-                                       const Interval& left_interval_low, const Interval& left_interval_high,
-                                       const LinearExpression& right_svalue, const LinearExpression& right_uvalue,
-                                       const Interval& right_interval) const {
-
-    using namespace dsl_syntax;
-
-    const auto rub = right_interval.ub();
-    const auto lllb = left_interval_low.truncate_to<uint64_t>().lb();
-    if (right_interval <= Interval::nonnegative(64) && (strict ? lllb >= rub : lllb > rub)) {
-        // The high interval is out of range.
-        if (const auto lsubn = eval_interval(left_svalue).ub().number()) {
-            return {left_uvalue >= 0, (strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue),
-                    left_uvalue <= *lsubn, left_svalue >= 0};
-        } else {
-            return {left_uvalue >= 0, (strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue),
-                    left_svalue >= 0};
-        }
-    }
-    const auto lhlb = left_interval_high.truncate_to<uint64_t>().lb();
-    if (right_interval <= Interval::unsigned_high(64) && (strict ? lhlb >= rub : lhlb > rub)) {
-        // The high interval is out of range.
-        if (const auto lsubn = eval_interval(left_svalue).ub().number()) {
-            return {left_uvalue >= 0, (strict ? left_uvalue < *rub.number() : left_uvalue <= *rub.number()),
-                    left_uvalue <= *lsubn, left_svalue >= 0};
-        } else {
-            return {left_uvalue >= 0, (strict ? left_uvalue < *rub.number() : left_uvalue <= *rub.number()),
-                    left_svalue >= 0};
-        }
-    }
-    if (right_interval <= Interval::signed_int(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT_MAX].
-        const auto llub = left_interval_low.truncate_to<uint64_t>().ub();
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                left_uvalue <= *llub.number(), 0 <= left_svalue,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else if (left_interval_low.is_bottom() && right_interval <= Interval::unsigned_high(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [INT_MAX+1, UINT_MAX].
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else if ((left_interval_low | left_interval_high) == Interval::unsigned_int(64)) {
-        // Interval can only be represented as a uvalue, and was TOP before.
-        return {strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
-    } else {
-        // Interval can only be represented as a uvalue.
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
-    }
-}
-
-std::vector<LinearConstraint> FiniteDomain::assume_unsigned_32bit_lt(const bool strict, const Variable left_svalue,
-                                                                     const Variable left_uvalue,
-                                                                     const LinearExpression& right_svalue,
-                                                                     const LinearExpression& right_uvalue) const {
-
-    using namespace dsl_syntax;
-
-    if (eval_interval(left_uvalue) <= Interval::nonnegative(32) &&
-        eval_interval(right_uvalue) <= Interval::nonnegative(32)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT32_MAX].
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else if (eval_interval(left_svalue) <= Interval::negative(32) &&
-               eval_interval(right_svalue) <= Interval::negative(32)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [INT32_MIN, -1].
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue,
-                strict ? left_svalue < right_svalue : left_svalue <= right_svalue};
-    } else if (eval_interval(left_uvalue) <= Interval::unsigned_int(32) &&
-               eval_interval(right_uvalue) <= Interval::unsigned_int(32)) {
-        // Interval can only be represented as a uvalue.
-        return {0 <= left_uvalue, strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
-    } else {
-        // We can't directly compare the uvalues since they may differ in high order bits.
+    FiniteDomain res{dom.narrow(o.dom), std::move(spanning)};
+    if (!res.settle()) {
         return {};
     }
+    return res;
 }
 
-std::vector<LinearConstraint>
-FiniteDomain::assume_unsigned_64bit_gt(const bool strict, const Variable left_svalue, const Variable left_uvalue,
-                                       const Interval& left_interval_low, const Interval& left_interval_high,
-                                       const LinearExpression& right_svalue, const LinearExpression& right_uvalue,
-                                       const Interval& right_interval) const {
+// ============================================================================
+// Queries
+// ============================================================================
 
-    using namespace dsl_syntax;
+Interval FiniteDomain::eval_interval(const Variable v) const {
+    return is_unsigned(v) ? unsigned_interval(svalue_of(v)) : dom.eval_interval(v);
+}
 
-    const auto rlb = right_interval.lb();
-    const auto llub = left_interval_low.truncate_to<uint64_t>().ub();
-    const auto lhlb = left_interval_high.truncate_to<uint64_t>().lb();
-
-    if (right_interval <= Interval::nonnegative(64) && (strict ? llub <= rlb : llub < rlb)) {
-        // The low interval is out of range.
-        return {strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                *lhlb.number() == std::numeric_limits<uint64_t>::max() ? left_uvalue == *lhlb.number()
-                                                                       : left_uvalue >= *lhlb.number(),
-                left_svalue < 0};
-    } else if (right_interval <= Interval::unsigned_high(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [INT_MAX+1, UINT_MAX].
-        return {0 <= left_uvalue, strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else if ((left_interval_low | left_interval_high) <= Interval::nonnegative(64) &&
-               right_interval <= Interval::nonnegative(64)) {
-        // Interval can be represented as both an svalue and a uvalue since it fits in [0, INT_MAX].
-        return {0 <= left_uvalue, strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else {
-        // Interval can only be represented as a uvalue.
-        return {0 <= left_uvalue, strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue};
+Interval FiniteDomain::eval_interval(const LinearExpression& e) const {
+    if (!mentions_unsigned(e)) {
+        return dom.eval_interval(e);
     }
-}
-
-std::vector<LinearConstraint> FiniteDomain::assume_unsigned_32bit_gt(const bool strict, const Variable left_svalue,
-                                                                     const Variable left_uvalue,
-                                                                     const LinearExpression& right_svalue,
-                                                                     const LinearExpression& right_uvalue) const {
-
-    using namespace dsl_syntax;
-
-    // Constraining left_svalue requires both operands to be sign-extended negative 32-bit
-    // values; only then do the 64-bit svalues order the same way as the 32-bit values being
-    // compared. This mirrors the corresponding branch of assume_unsigned_32bit_lt. Operands
-    // that are merely in the high half of the 32-bit range fall through to the uvalue-only
-    // branch below, which stays sound because both values are then below 2^32.
-    if (eval_interval(left_svalue) <= Interval::signed_int(32) &&
-        eval_interval(right_svalue) <= Interval::negative(32)) {
-        // left is a sign-extended 32-bit value and right's 32-bit value is in the high half, so
-        // left > right (unsigned) forces left into the high half too. Both are then sign-extended
-        // negatives, where the signed and unsigned orderings agree.
-        return {0 <= left_uvalue, strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue,
-                strict ? left_svalue > right_svalue : left_svalue >= right_svalue};
-    } else if (eval_interval(left_uvalue) <= Interval::unsigned_int(32) &&
-               eval_interval(right_uvalue) <= Interval::unsigned_int(32)) {
-        // Interval can only be represented as a uvalue.
-        return {0 <= left_uvalue, strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue};
-    } else {
-        // We can't directly compare the uvalues since they may differ in high order bits.
-        return {};
+    if (const auto in_zone = in_signed_view(e)) {
+        return dom.eval_interval(*in_zone);
     }
+    Interval res{e.constant_term()};
+    for (const auto& [variable, coefficient] : e.variable_terms()) {
+        res += Interval{coefficient} * eval_interval(variable);
+    }
+    return res;
 }
 
-std::vector<LinearConstraint> FiniteDomain::assume_unsigned_cst_interval(Condition::Op op, const bool is64,
-                                                                         const Variable left_svalue,
-                                                                         const Variable left_uvalue,
-                                                                         const LinearExpression& right_svalue,
-                                                                         const LinearExpression& right_uvalue) const {
+bool FiniteDomain::is_for_zone(const LinearExpression& e) const {
+    return std::ranges::none_of(e.variable_terms(), [&](const auto& term) {
+        return is_unsigned(term.first) || spanning_.contains(term.first);
+    });
+}
 
+bool FiniteDomain::intersect(const LinearConstraint& cst) const {
+    return is_for_zone(cst.expression()) ? dom.intersect(cst) : FiniteDomain(*this).add_constraint(cst);
+}
+
+bool FiniteDomain::entail(const LinearConstraint& cst) const {
+    if (is_for_zone(cst.expression())) {
+        return dom.entail(cst);
+    }
+    if (cst.kind() == ConstraintKind::EQUALS_ZERO) {
+        return eval_interval(cst.expression()) == Interval{0};
+    }
+    return !intersect(cst.negate());
+}
+
+// ============================================================================
+// Assumptions
+// ============================================================================
+
+bool FiniteDomain::add_constraint(const LinearConstraint& cst) {
     using namespace dsl_syntax;
-
-    Interval left_interval = Interval::bottom();
-    Interval right_interval = Interval::bottom();
-    Interval left_interval_low = Interval::bottom();
-    Interval left_interval_high = Interval::bottom();
-    get_unsigned_intervals(is64, left_svalue, left_uvalue, right_uvalue, left_interval, right_interval,
-                           left_interval_low, left_interval_high);
-
-    // Handle uvalue != right.
-    if (op == Condition::Op::NE) {
-        if (const auto rn = right_interval.singleton()) {
-            if (rn == left_interval.zero_extend(is64 ? 64 : 32).lb().number()) {
-                // "NE lower bound" is equivalent to "GT lower bound".
-                op = Condition::Op::GT;
-                right_interval = Interval{left_interval.lb()};
-            } else if (rn == left_interval.ub().number()) {
-                // "NE upper bound" is equivalent to "LT upper bound".
-                op = Condition::Op::LT;
-                right_interval = Interval{left_interval.ub()};
-            } else {
-                return {};
+    const LinearExpression& e = cst.expression();
+    if (!mentions_unsigned(e)) {
+        return dom.add_constraint(cst) && settle();
+    }
+    if (const auto in_zone = in_signed_view(e)) {
+        return dom.add_constraint(LinearConstraint(*in_zone, cst.kind())) && settle();
+    }
+    if (cst.kind() == ConstraintKind::EQUALS_ZERO && e.constant_term() == 0 && e.variable_terms().size() == 2) {
+        const auto [x, m] = *e.variable_terms().begin();
+        const auto [y, n] = *e.variable_terms().rbegin();
+        if (m == -n && (is_unsigned(x) || is_number(x)) && (is_unsigned(y) || is_number(y))) {
+            // One number is equal to another. If one of them is taken as signed, neither is negative.
+            const Variable a = is_unsigned(x) ? svalue_of(x) : x;
+            const Variable b = is_unsigned(y) ? svalue_of(y) : y;
+            if (!(is_unsigned(x) && is_unsigned(y)) && !dom.add_constraint(a >= 0)) {
+                return false;
             }
-        } else {
-            return {};
+            return a == b ? settle() : assume_equal(a, b);
         }
     }
-
-    const bool is_lt = op == Condition::Op::LT || op == Condition::Op::LE;
-    const bool strict = op == Condition::Op::LT || op == Condition::Op::GT;
-
-    auto [llb, lub] = left_interval.pair();
-    auto [rlb, rub] = right_interval.pair();
-    if (is_lt ? (strict ? llb >= rub : llb > rub) : (strict ? lub <= rlb : lub < rlb)) {
-        // Left unsigned interval is lower than right unsigned interval.
-        return {LinearConstraint::false_const()};
-    }
-    if (is_lt && (strict ? lub < rlb : lub <= rlb)) {
-        // Left unsigned interval is lower than right unsigned interval. We still add a
-        // relationship for use when widening, such as is used in the prime conformance test.
-        if (is64) {
-            return {strict ? left_uvalue < right_uvalue : left_uvalue <= right_uvalue};
+    // Give each unsigned number the interval that the rest of the constraint leaves to it.
+    for (const auto& [variable, coefficient] : e.variable_terms()) {
+        if (!is_unsigned(variable) || (coefficient != 1 && coefficient != -1)) {
+            continue;
         }
-        return {};
-    } else if (!is_lt && (strict ? llb > rub : llb >= rub)) {
-        // Left unsigned interval is higher than right unsigned interval. We still add a
-        // relationship for use when widening, such as is used in the prime conformance test.
-        if (is64) {
-            return {strict ? left_uvalue > right_uvalue : left_uvalue >= right_uvalue};
-        } else {
-            return {};
+        const Interval rest = eval_interval(e.subtract(LinearExpression{coefficient, variable}));
+        Interval left = ANY_UNSIGNED;
+        switch (cst.kind()) {
+        case ConstraintKind::EQUALS_ZERO: left = coefficient == 1 ? -rest : rest; break;
+        case ConstraintKind::LESS_THAN_OR_EQUALS_ZERO:
+        case ConstraintKind::LESS_THAN_ZERO: {
+            const Bound strict{cst.kind() == ConstraintKind::LESS_THAN_ZERO ? 1 : 0};
+            left = coefficient == 1 ? Interval{MINUS_INFINITY, -rest.lb() - strict}
+                                    : Interval{rest.lb() + strict, PLUS_INFINITY};
+            break;
         }
-    }
-
-    if (is64) {
-        if (is_lt) {
-            return assume_unsigned_64bit_lt(strict, left_svalue, left_uvalue, left_interval_low, left_interval_high,
-                                            right_svalue, right_uvalue, right_interval);
-        } else {
-            return assume_unsigned_64bit_gt(strict, left_svalue, left_uvalue, left_interval_low, left_interval_high,
-                                            right_svalue, right_uvalue, right_interval);
+        case ConstraintKind::NOT_ZERO:
+            if (const auto n = (coefficient == 1 ? -rest : rest).singleton()) {
+                const Interval interval = eval_interval(variable);
+                left = Interval{interval.lb() == Bound{*n} ? interval.lb() + Bound{1} : interval.lb(),
+                                interval.ub() == Bound{*n} ? interval.ub() - Bound{1} : interval.ub()};
+            }
+            break;
         }
-    } else {
-        if (is_lt) {
-            return assume_unsigned_32bit_lt(strict, left_svalue, left_uvalue, right_svalue, right_uvalue);
-        } else {
-            return assume_unsigned_32bit_gt(strict, left_svalue, left_uvalue, right_svalue, right_uvalue);
+        if (!restrict_unsigned(svalue_of(variable), left)) {
+            return false;
         }
     }
+    // Now it may be known on which side of 2^63 they are, and then they can be related.
+    if (const auto in_zone = in_signed_view(e)) {
+        return dom.add_constraint(LinearConstraint(*in_zone, cst.kind())) && settle();
+    }
+    return true;
 }
 
-/** Linear constraints for a comparison with a constant.
- */
-std::vector<LinearConstraint> FiniteDomain::assume_cst_imm(const Condition::Op op, const bool is64,
-                                                           const Variable dst_svalue, const Variable dst_uvalue,
-                                                           const int64_t imm) const {
+bool FiniteDomain::assume_equal(const Variable left, const Operand& right) {
     using namespace dsl_syntax;
+    if (!dom.add_constraint(LinearExpression{left} == prevail::in_signed_view(right))) {
+        return false;
+    }
+    if (const auto* variable = std::get_if<Variable>(&right)) {
+        const Interval both = unsigned_interval(left) & unsigned_interval(*variable);
+        return restrict_unsigned(left, both) && restrict_unsigned(*variable, both);
+    }
+    return settle();
+}
+
+bool FiniteDomain::assume_not_equal(const Variable left, const Operand& right) {
+    using namespace dsl_syntax;
+    // In an interval, one number can be left out only at an end. That of the unsigned view may be another one: that a
+    // number is not 0 says nothing of its signed interval, unless this starts or ends there.
+    const auto leave_out = [&](const Variable number, const std::optional<Number>& n) {
+        const Interval before = unsigned_interval(number);
+        if (n && before.lb() == Bound{*n}) {
+            return restrict_unsigned(number, Interval{*n + 1, ANY_UNSIGNED.ub()});
+        }
+        if (n && before.ub() == Bound{*n}) {
+            return restrict_unsigned(number, Interval{ANY_UNSIGNED.lb(), *n - 1});
+        }
+        return true;
+    };
+    if (!dom.add_constraint(LinearExpression{left} != prevail::in_signed_view(right)) ||
+        !leave_out(left, unsigned_interval(right).singleton())) {
+        return false;
+    }
+    if (const auto* variable = std::get_if<Variable>(&right);
+        variable && !leave_out(*variable, unsigned_interval(left).singleton())) {
+        return false;
+    }
+    return settle();
+}
+
+bool FiniteDomain::assume_signed_less(const Operand& a, const Operand& b, const bool strict) {
+    using namespace dsl_syntax;
+    const LinearExpression left = prevail::in_signed_view(a);
+    const LinearExpression right = prevail::in_signed_view(b);
+    return dom.add_constraint(strict ? left < right : left <= right) && settle();
+}
+
+bool FiniteDomain::assume_unsigned_less(const Operand& a, const Operand& b, const bool strict) {
+    // Each operand bounds the interval of the other one.
+    const Bound gap{strict ? 1 : 0};
+    const Interval below{ANY_UNSIGNED.lb(), unsigned_interval(b).ub() - gap};
+    const Interval above{unsigned_interval(a).lb() + gap, ANY_UNSIGNED.ub()};
+    if ((unsigned_interval(a) & below).is_bottom() || (unsigned_interval(b) & above).is_bottom()) {
+        return false;
+    }
+    if (const auto* variable = std::get_if<Variable>(&a); variable && !restrict_unsigned(*variable, below)) {
+        return false;
+    }
+    if (const auto* variable = std::get_if<Variable>(&b); variable && !restrict_unsigned(*variable, above)) {
+        return false;
+    }
+    // On either side of 2^63 the order of the signed numbers is the same.
+    const Interval both = unsigned_interval(a) | unsigned_interval(b);
+    if (both <= LOW_HALF || both <= HIGH_HALF) {
+        return assume_signed_less(a, b, strict);
+    }
+    return !strict || dom.eval_interval(prevail::in_signed_view(a).subtract(prevail::in_signed_view(b))) != Interval{0};
+}
+
+bool FiniteDomain::assume_bits(const Condition::Op op, const Variable left, const Operand& right,
+                               const int width) const {
+    const auto a = unsigned_interval(left, width).singleton();
+    const auto b = unsigned_interval(right, width).singleton();
+    if (!a || !b) {
+        return true;
+    }
+    const bool any = (a->cast_to<uint64_t>() & b->cast_to<uint64_t>()) != 0;
+    return any == (op == Condition::Op::SET);
+}
+
+bool FiniteDomain::assume(const Condition::Op op, const bool is64, const Variable left, const Operand& right) {
     using Op = Condition::Op;
+    if (op == Op::SET || op == Op::NSET) {
+        return assume_bits(op, left, right, is64 ? 64 : 32);
+    }
+    if (!is64) {
+        return assume_low_half(op, left, right);
+    }
     switch (op) {
-    case Op::EQ:
-    case Op::SGE:
-    case Op::SLE:
-    case Op::SGT:
-    case Op::SLT:
-        return assume_signed_cst_interval(op, is64, dst_svalue, dst_uvalue, imm, gsl::narrow_cast<uint64_t>(imm));
-    case Op::SET:
-    case Op::NSET: return assume_bit_cst_interval(op, is64, eval_interval(dst_uvalue), Interval{imm});
-    case Op::NE:
-    case Op::GE:
-    case Op::LE:
-    case Op::GT:
+    case Op::EQ: return assume_equal(left, right);
+    case Op::NE: return assume_not_equal(left, right);
     case Op::LT:
-        return assume_unsigned_cst_interval(op, is64, dst_svalue, dst_uvalue, imm, gsl::narrow_cast<uint64_t>(imm));
-    }
-    return {};
-}
-
-/** Linear constraint for a numerical comparison between registers.
- */
-std::vector<LinearConstraint> FiniteDomain::assume_cst_reg(const Condition::Op op, const bool is64,
-                                                           const Variable dst_svalue, const Variable dst_uvalue,
-                                                           const Variable src_svalue, const Variable src_uvalue) const {
-    using namespace dsl_syntax;
-    using Op = Condition::Op;
-    if (is64) {
-        switch (op) {
-        case Op::EQ: {
-            const Interval src_interval = eval_interval(src_svalue);
-            if (!src_interval.is_singleton() && src_interval <= Interval::nonnegative(64)) {
-                return {eq(dst_svalue, src_svalue), eq(dst_uvalue, src_uvalue), eq(dst_svalue, dst_uvalue)};
-            } else {
-                return {eq(dst_svalue, src_svalue), eq(dst_uvalue, src_uvalue)};
-            }
-        }
-        case Op::NE: return {neq(dst_svalue, src_svalue)};
-        case Op::SGE: return {dst_svalue >= src_svalue};
-        case Op::SLE: return {dst_svalue <= src_svalue};
-        case Op::SGT: return {dst_svalue > src_svalue};
-        // Note: reverse the test as a workaround strange lookup:
-        case Op::SLT: return {src_svalue > dst_svalue};
-        case Op::SET:
-        case Op::NSET: return assume_bit_cst_interval(op, is64, eval_interval(dst_uvalue), eval_interval(src_uvalue));
-        case Op::GE:
-        case Op::LE:
-        case Op::GT:
-        case Op::LT: return assume_unsigned_cst_interval(op, is64, dst_svalue, dst_uvalue, src_svalue, src_uvalue);
-        }
-    } else {
-        switch (op) {
-        case Op::EQ:
-        case Op::SGE:
-        case Op::SLE:
-        case Op::SGT:
-        case Op::SLT: return assume_signed_cst_interval(op, is64, dst_svalue, dst_uvalue, src_svalue, src_uvalue);
-        case Op::SET:
-        case Op::NSET: return assume_bit_cst_interval(op, is64, eval_interval(dst_uvalue), eval_interval(src_uvalue));
-        case Op::NE:
-        case Op::GE:
-        case Op::LE:
-        case Op::GT:
-        case Op::LT: return assume_unsigned_cst_interval(op, is64, dst_svalue, dst_uvalue, src_svalue, src_uvalue);
-        }
+    case Op::LE: return assume_unsigned_less(left, right, op == Op::LT);
+    case Op::GT:
+    case Op::GE: return assume_unsigned_less(right, left, op == Op::GT);
+    case Op::SLT:
+    case Op::SLE: return assume_signed_less(left, right, op == Op::SLT);
+    case Op::SGT:
+    case Op::SGE: return assume_signed_less(right, left, op == Op::SGT);
+    case Op::SET:
+    case Op::NSET: break;
     }
     std::unreachable();
 }
 
-void FiniteDomain::assign(const Variable x, const std::optional<LinearExpression>& e) { dom.assign(x, e); }
-void FiniteDomain::assign(const Variable x, const Variable e) { dom.assign(x, e); }
-void FiniteDomain::assign(const Variable x, const LinearExpression& e) { dom.assign(x, e); }
-void FiniteDomain::assign(const Variable x, const int64_t e) { dom.set(x, Interval(e)); }
-
-// As defined in the BPF ISA specification, the immediate value of an unsigned modulo and division is treated
-// differently depending on the width:
-// * for 32 bit, as a 32-bit unsigned integer
-// * for 64 bit, as a 32-bit (not 64 bit) signed integer
-static Number read_imm_for_udiv_or_umod(const Number& imm, const int width) {
-    assert(width == 32 || width == 64);
-    if (width == 32) {
-        return Number{imm.cast_to<uint32_t>()};
-    }
-    return Number{imm.cast_to<int32_t>()};
+// The numbers of `interval` that are `n` modulo 2^32, or bottom if there is none. The interval is finite.
+static Interval numbers_with_low_half(const Interval& interval, const Number& n) {
+    const auto [lb, ub] = interval.pair_number();
+    return Interval{lb + (n - lb).zero_extend(32), ub - (ub - n).zero_extend(32)};
 }
 
-void FiniteDomain::apply(const ArithBinOp op, const Variable x, const Variable y, const Variable z,
-                         const int finite_width) {
+bool FiniteDomain::assume_low_half(const Condition::Op op, const Variable left, const Operand& right) {
+    using Op = Condition::Op;
+    const bool is_signed = op == Op::SLT || op == Op::SLE || op == Op::SGT || op == Op::SGE;
+
+    // The comparison of the low halves is the one of the registers, if both are zero-extended or both sign-extended
+    // from 32 bits. An immediate is what we need it to be. The first does not hold for a signed comparison, unless
+    // both numbers are on the same side of 2^31.
+    const Interval zero_extended =
+        unsigned_interval(left) |
+        (std::holds_alternative<Variable>(right) ? unsigned_interval(right) : unsigned_interval(right, 32));
+    if (is_signed ? zero_extended <= Interval::nonnegative(32) || zero_extended <= Interval::unsigned_high(32)
+                  : zero_extended <= Interval::unsigned_int(32)) {
+        if (const auto* imm = std::get_if<int64_t>(&right)) {
+            return assume(op, true, left, static_cast<int64_t>(gsl::narrow_cast<uint32_t>(*imm)));
+        }
+        return assume(op, true, left, right);
+    }
+    if ((signed_interval(left) | signed_interval(right)) <= Interval::signed_int(32)) {
+        return assume(op, true, left, right);
+    }
+
+    // Otherwise compare the intervals of the low halves.
+    const auto view = [&](const Operand& operand) {
+        return is_signed ? signed_interval(operand, 32) : unsigned_interval(operand, 32);
+    };
+    const Interval a = view(left);
+    const Interval b = view(right);
     switch (op) {
-    case ArithBinOp::ADD: assign(x, LinearExpression(y).plus(z)); break;
-    case ArithBinOp::SUB: assign(x, LinearExpression(y).subtract(z)); break;
-    case ArithBinOp::MUL: set(x, eval_interval(y, finite_width) * eval_interval(z, finite_width)); break;
-    default: std::unreachable();
+    case Op::EQ:
+        if ((a & b).is_bottom() || (signed_interval(left, 32) & signed_interval(right, 32)).is_bottom()) {
+            return false;
+        }
+        if (const auto n = b.singleton()) {
+            return restrict_signed(left, numbers_with_low_half(signed_interval(left), *n)) && settle();
+        }
+        return true;
+    case Op::NE: return !(a.is_singleton() && a == b);
+    case Op::LT:
+    case Op::SLT: return a.lb() < b.ub();
+    case Op::LE:
+    case Op::SLE: return a.lb() <= b.ub();
+    case Op::GT:
+    case Op::SGT: return b.lb() < a.ub();
+    case Op::GE:
+    case Op::SGE: return b.lb() <= a.ub();
+    case Op::SET:
+    case Op::NSET: break;
+    }
+    std::unreachable();
+}
+
+// ============================================================================
+// Changes
+// ============================================================================
+
+void FiniteDomain::havoc(const Variable x) {
+    if (!is_unsigned(x)) {
+        dom.havoc(x);
+        spanning_.erase(x);
     }
 }
 
-void FiniteDomain::apply(const ArithBinOp op, const Variable x, const Variable y, const Number& z,
-                         const int finite_width) {
-    switch (op) {
-    case ArithBinOp::ADD: assign(x, LinearExpression(y).plus(z)); break;
-    case ArithBinOp::SUB: assign(x, LinearExpression(y).subtract(z)); break;
-    case ArithBinOp::MUL: set(x, eval_interval(y, finite_width) * Interval{z}); break;
-    default: std::unreachable();
+bool FiniteDomain::project_out(const std::vector<Variable>& xs) {
+    // Where the zone has all that is known of a variable, it can be projected out exactly. This leaves the variables
+    // with a range in `spanning_`. Such a range is not convex as a signed number, but it says nothing of the variables
+    // that stay unless something relates them to it, directly by now.
+    std::vector<Variable> spanning;
+    for (const Variable x : xs) {
+        if (spanning_.contains(x)) {
+            spanning.push_back(x);
+        } else if (!is_unsigned(x)) {
+            dom.project_out(x);
+        }
+    }
+    const bool exact = std::ranges::all_of(spanning, [&](const Variable x) {
+        return std::ranges::all_of(dom.related_to(x),
+                                   [&](const Variable y) { return std::ranges::find(spanning, y) != spanning.end(); });
+    });
+    for (const Variable x : spanning) {
+        havoc(x);
+    }
+    return exact;
+}
+
+void FiniteDomain::assign(const Variable x, const LinearExpression& e) {
+    assert(!is_unsigned(x));
+    const auto in_zone = in_signed_view(e);
+    if (!in_zone) {
+        set(x, eval_interval(e));
+        return;
+    }
+    // A copy of a number has the same unsigned view.
+    std::optional<Interval> copied;
+    if (is_number(x) && in_zone->constant_term() == 0 && in_zone->variable_terms().size() == 1) {
+        const auto& [y, coefficient] = *in_zone->variable_terms().begin();
+        if (const auto it = spanning_.find(y); coefficient == 1 && it != spanning_.end()) {
+            copied = it->second;
+        }
+    }
+    dom.assign(x, *in_zone);
+    spanning_.erase(x);
+    if (copied) {
+        spanning_.emplace(x, *copied);
     }
 }
 
-// As defined in the BPF ISA specification, the immediate value of a signed modulo and division is treated
-// differently depending on the width:
-// * for 32 bit, as a 32-bit signed integer
-// * for 64 bit, as a 64-bit signed integer
-static Number read_imm_for_sdiv_or_smod(const Number& imm, const int width) {
-    assert(width == 32 || width == 64);
-    if (width == 32) {
-        return Number{imm.cast_to<int32_t>()};
+void FiniteDomain::set(const Variable x, const Interval& interval) {
+    if (is_unsigned(x)) {
+        // The two views may each allow some numbers, and no number in common.
+        if (FiniteDomain restricted = *this; restricted.restrict_unsigned(svalue_of(x), interval)) {
+            *this = std::move(restricted);
+        }
+        return;
     }
-    return Number{imm.cast_to<int64_t>()};
+    dom.set(x, interval);
+    spanning_.erase(x);
 }
 
-void FiniteDomain::apply(const SignedArithBinOp op, const Variable x, const Variable y, const Number& k,
-                         const int finite_width) {
-    switch (op) {
-    case SignedArithBinOp::SDIV:
-        set(x, eval_interval(y, finite_width).sdiv(Interval{read_imm_for_sdiv_or_smod(k, finite_width)}));
-        break;
-    case SignedArithBinOp::UDIV:
-        set(x, eval_interval(y, finite_width).udiv(Interval{read_imm_for_udiv_or_umod(k, finite_width)}));
-        break;
-    case SignedArithBinOp::SREM:
-        set(x, eval_interval(y, finite_width).srem(Interval{read_imm_for_sdiv_or_smod(k, finite_width)}));
-        break;
-    case SignedArithBinOp::UREM:
-        set(x, eval_interval(y, finite_width).urem(Interval{read_imm_for_udiv_or_umod(k, finite_width)}));
-        break;
-    default: std::unreachable();
+void FiniteDomain::rename(const std::vector<std::pair<Variable, Variable>>& renaming) {
+    std::vector<std::pair<Variable, Variable>> in_zone;
+    std::map<Variable, Interval> renamed;
+    for (const auto& [from, to] : renaming) {
+        if (is_unsigned(from)) {
+            continue;
+        }
+        in_zone.emplace_back(from, to);
+        if (auto entry = spanning_.extract(from)) {
+            renamed.emplace(to, entry.mapped());
+        }
+    }
+    dom.rename(in_zone);
+    spanning_.merge(renamed);
+}
+
+void FiniteDomain::assign_number(const Variable number, const Number& n) { set(number, Interval{n.sign_extend(64)}); }
+
+void FiniteDomain::set_result(const Variable dst, const Interval& a, const Interval& b, const int width) {
+    // Both intervals describe the result, so their intersection does. It is not empty, unless the state is.
+    const auto meet_or_first = [](const Interval& x, const Interval& y) {
+        const Interval both = x & y;
+        return both.is_bottom() ? x : both;
+    };
+    const Interval unsigned_result = meet_or_first(a.zero_extend(width), b.zero_extend(width));
+    if (width < 64) {
+        set(dst, unsigned_result);
+        return;
+    }
+    const Interval signed_result = meet_or_first(a.sign_extend(64), b.sign_extend(64));
+    if (signed_result == ANY_SIGNED) {
+        havoc(dst);
+    } else {
+        set(dst, signed_result);
+    }
+    restrict_unsigned(dst, unsigned_result);
+}
+
+void FiniteDomain::wrap(const Variable dst, const Interval& b, const int width) {
+    const Interval a = dom.eval_interval(dst);
+    spanning_.erase(dst);
+    if (!(a <= (width == 64 ? ANY_SIGNED : Interval::unsigned_int(width)))) {
+        set_result(dst, a, b, width);
+    } else if (width == 64) {
+        // Nothing is cut off, so what relates the result to other variables is still true.
+        restrict_unsigned(dst, b.zero_extend(64));
     }
 }
 
-void FiniteDomain::apply(const SignedArithBinOp op, const Variable x, const Variable y, const Variable z,
-                         const int finite_width) {
-    switch (op) {
-    case SignedArithBinOp::SDIV: set(x, eval_interval(y, finite_width).sdiv(eval_interval(z, finite_width))); break;
-    case SignedArithBinOp::UDIV: set(x, eval_interval(y, finite_width).udiv(eval_interval(z, finite_width))); break;
-    case SignedArithBinOp::SREM: set(x, eval_interval(y, finite_width).srem(eval_interval(z, finite_width))); break;
-    case SignedArithBinOp::UREM: set(x, eval_interval(y, finite_width).urem(eval_interval(z, finite_width))); break;
-    default: std::unreachable();
+void FiniteDomain::truncate(const Variable number, const int width) {
+    const Interval interval = unsigned_interval(number);
+    if (!(interval <= Interval::unsigned_int(width))) {
+        set_result(number, unsigned_interval(number, width), width);
     }
 }
 
-void FiniteDomain::apply(const BitwiseBinOp op, const Variable x, const Variable y, const Variable z,
-                         const int finite_width) {
-    const Interval yi = dom.eval_interval(y);
-    Interval zi = dom.eval_interval(z);
-    if (op == BitwiseBinOp::SHL || op == BitwiseBinOp::LSHR || op == BitwiseBinOp::ASHR) {
-        zi.mask_shift_count(finite_width);
-    }
-
-    Interval xi = Interval::bottom();
-    switch (op) {
-    case BitwiseBinOp::AND: xi = yi.bitwise_and(zi); break;
-    case BitwiseBinOp::OR: xi = yi.bitwise_or(zi); break;
-    case BitwiseBinOp::XOR: xi = yi.bitwise_xor(zi); break;
-    case BitwiseBinOp::SHL: xi = yi.shl(zi); break;
-    case BitwiseBinOp::LSHR: xi = yi.lshr(zi); break;
-    case BitwiseBinOp::ASHR: xi = yi.ashr(zi); break;
-    default: std::unreachable();
-    }
-    xi.mask_value(finite_width);
-    set(x, xi);
-}
-
-// Apply a bitwise operator to a uvalue.
-void FiniteDomain::apply(const BitwiseBinOp op, const Variable x, const Variable y, const Number& k,
-                         const int finite_width) {
-    // Convert to intervals and perform the operation
-    const Interval yi = dom.eval_interval(y);
-    Interval zi{k.cast_to<uint64_t>()};
-    if (op == BitwiseBinOp::SHL || op == BitwiseBinOp::LSHR || op == BitwiseBinOp::ASHR) {
-        zi.mask_shift_count(finite_width);
-    }
-    Interval xi = Interval::top();
-
-    switch (op) {
-    case BitwiseBinOp::AND: xi = yi.bitwise_and(zi); break;
-    case BitwiseBinOp::OR: xi = yi.bitwise_or(zi); break;
-    case BitwiseBinOp::XOR: xi = yi.bitwise_xor(zi); break;
-    case BitwiseBinOp::SHL: xi = yi.shl(zi); break;
-    case BitwiseBinOp::LSHR: xi = yi.lshr(zi); break;
-    case BitwiseBinOp::ASHR: xi = yi.ashr(zi); break;
-    default: std::unreachable();
-    }
-    xi.mask_value(finite_width);
-    set(x, xi);
-}
-
-void FiniteDomain::apply(BinOp op, Variable x, Variable y, const Number& z, int finite_width) {
-    std::visit([&](auto top) { apply(top, x, y, z, finite_width); }, op);
-}
-
-void FiniteDomain::apply(BinOp op, Variable x, Variable y, Variable z, int finite_width) {
-    std::visit([&](auto top) { apply(top, x, y, z, finite_width); }, op);
-}
-
-void FiniteDomain::apply(const BinOp op, const Variable x, const Variable y, const Variable z) {
-    apply(op, x, y, z, 0);
-}
-
-void FiniteDomain::overflow_bounds(const Variable lhs, const int finite_width, const bool issigned) {
+void FiniteDomain::assign_difference(const Variable dst, const Variable a, const Variable b, const int width) {
     using namespace dsl_syntax;
-    const auto interval = eval_interval(lhs);
-    if (interval.size() >= Interval::unsigned_int(finite_width).size()) {
-        // Interval covers the full space.
-        havoc(lhs);
+    dom.assign(dst, a - b);
+    wrap(dst, dom.eval_interval(dst), width);
+}
+
+void FiniteDomain::negate(const Variable number, const int width) {
+    set_result(number, -signed_interval(number, width), -unsigned_interval(number, width), width);
+}
+
+void FiniteDomain::apply(const Bin::Op op, const Variable dst, const Operand& src, const int width) {
+    using Op = Bin::Op;
+    // The operands, as an instruction of this width reads them.
+    const auto signed_operands = [&] { return std::pair{signed_interval(dst, width), signed_interval(src, width)}; };
+    const auto unsigned_operands = [&] {
+        return std::pair{unsigned_interval(dst, width), unsigned_interval(src, width)};
+    };
+    // Only the low bits of a shift count are read.
+    const auto shift_count = [&] { return unsigned_interval(src, width).bitwise_and(Interval{width - 1}); };
+    switch (op) {
+    case Op::ADD:
+    case Op::SUB: {
+        // The sum of any two integers that are equal to the operands modulo 2^width is equal to the result.
+        const auto [a, b] = unsigned_operands();
+        const LinearExpression left{dst};
+        const LinearExpression right = prevail::in_signed_view(src);
+        dom.assign(dst, op == Op::ADD ? left.plus(right) : left.subtract(right));
+        wrap(dst, op == Op::ADD ? a + b : a - b, width);
         return;
     }
-    if (interval.is_bottom()) {
-        havoc(lhs);
+    case Op::MUL: {
+        const auto [a, b] = signed_operands();
+        set_result(dst, a * b, width);
         return;
     }
-    const Number lb_value = interval.lb().number().value();
-    const Number ub_value = interval.ub().number().value();
-
-    // Compute the interval, taking overflow into account.
-    // For a signed result, we need to ensure the signed and unsigned results match
-    // so for a 32-bit operation, 0x80000000 should be a positive 64-bit number not
-    // a sign extended negative one.
-    Number lb = lb_value.zero_extend(finite_width);
-    Number ub = ub_value.zero_extend(finite_width);
-    if (issigned) {
-        lb = lb.truncate_to<int64_t>();
-        ub = ub.truncate_to<int64_t>();
-    }
-    if (lb > ub) {
-        // Range wraps in the middle, so we cannot represent as an unsigned interval.
-        havoc(lhs);
+    case Op::UDIV: {
+        const auto [a, b] = unsigned_operands();
+        set_result(dst, a.udiv(b), width);
         return;
     }
-    const auto new_interval = Interval{lb, ub};
-    if (new_interval != interval) {
-        // Update the variable, which will lose any relationships to other variables.
-        dom.set(lhs, new_interval);
+    case Op::UMOD: {
+        const auto [a, b] = unsigned_operands();
+        set_result(dst, a.urem(b), width);
+        return;
     }
-}
-
-void FiniteDomain::overflow_bounds(const Variable svalue, const Variable uvalue, const int finite_width) {
-    overflow_bounds(svalue, finite_width, true);
-    overflow_bounds(uvalue, finite_width, false);
-}
-
-void FiniteDomain::apply_signed(const BinOp& op, const Variable xs, const Variable xu, const Variable y,
-                                const Number& z, const int finite_width) {
-    apply(op, xs, y, z, finite_width);
-    if (finite_width) {
-        assign(xu, xs);
-        overflow_bounds(xs, xu, finite_width);
+    case Op::SDIV: {
+        const auto [a, b] = signed_operands();
+        set_result(dst, a.sdiv(b), width);
+        return;
     }
-}
-
-void FiniteDomain::apply_signed(const BinOp& op, const Variable xs, const Variable xu, const Variable y,
-                                const Variable z, const int finite_width) {
-    apply(op, xs, y, z, finite_width);
-    if (finite_width) {
-        assign(xu, xs);
-        overflow_bounds(xs, xu, finite_width);
+    case Op::SMOD: {
+        const auto [a, b] = signed_operands();
+        set_result(dst, a.srem(b), width);
+        return;
     }
-}
-
-void FiniteDomain::apply_unsigned(const BinOp& op, const Variable xs, const Variable xu, const Variable y,
-                                  const Number& z, const int finite_width) {
-    apply(op, xu, y, z, finite_width);
-    if (finite_width) {
-        assign(xs, xu);
-        overflow_bounds(xs, xu, finite_width);
+    case Op::OR: {
+        const auto [a, b] = unsigned_operands();
+        set_result(dst, a.bitwise_or(b), width);
+        return;
     }
-}
-
-void FiniteDomain::apply_unsigned(const BinOp& op, const Variable xs, const Variable xu, const Variable y,
-                                  const Variable z, const int finite_width) {
-    apply(op, xu, y, z, finite_width);
-    if (finite_width) {
-        assign(xs, xu);
-        overflow_bounds(xs, xu, finite_width);
-    }
-}
-
-// Add/subtract with overflow are both signed and unsigned. We can use either one of the two to compute the
-// result before adjusting for overflow, though if one is top we want to use the other to retain precision.
-void FiniteDomain::add_overflow(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_signed(ArithBinOp::ADD, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);
-}
-void FiniteDomain::add_overflow(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_signed(ArithBinOp::ADD, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);
-}
-void FiniteDomain::sub_overflow(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    using namespace dsl_syntax;
-    // Ask for the difference: it may be known of two values that are not, such as copies of one register.
-    apply_signed(ArithBinOp::SUB, lhss, lhsu, !eval_interval(lhss - op2).is_top() ? lhss : lhsu, op2, finite_width);
-}
-void FiniteDomain::sub_overflow(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_signed(ArithBinOp::SUB, lhss, lhsu, !eval_interval(lhss).is_top() ? lhss : lhsu, op2, finite_width);
-}
-
-void FiniteDomain::neg(const Variable lhss, const Variable lhsu, const int finite_width) {
-    apply_signed(ArithBinOp::MUL, lhss, lhsu, lhss, -1, finite_width);
-}
-void FiniteDomain::mul(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_signed(ArithBinOp::MUL, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::mul(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_signed(ArithBinOp::MUL, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::sdiv(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_signed(SignedArithBinOp::SDIV, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::sdiv(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_signed(SignedArithBinOp::SDIV, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::udiv(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_unsigned(SignedArithBinOp::UDIV, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::udiv(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_unsigned(SignedArithBinOp::UDIV, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::srem(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_signed(SignedArithBinOp::SREM, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::srem(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_signed(SignedArithBinOp::SREM, lhss, lhsu, lhss, op2, finite_width);
-}
-void FiniteDomain::urem(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_unsigned(SignedArithBinOp::UREM, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::urem(const Variable lhss, const Variable lhsu, const Number& op2, const int finite_width) {
-    apply_unsigned(SignedArithBinOp::UREM, lhss, lhsu, lhsu, op2, finite_width);
-}
-
-void FiniteDomain::bitwise_and(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_unsigned(BitwiseBinOp::AND, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::bitwise_and(const Variable lhss, const Variable lhsu, const Number& op2) {
-    // Skip when the AND is provably a no-op: the mask is (2^n - 1) and both svalue and uvalue
-    // already fit within [0, mask] with matching intervals.
-    // Soundness: for any v in [0, 2^n - 1], v & (2^n - 1) = v, so the operation is an identity.
-    // The entailment guard ensures the svalue==uvalue relational constraint already exists in the
-    // SplitDBM; without it, skipping would lose the chance to re-establish the relation via
-    // apply_unsigned's internal assign(svalue, uvalue).
-    // Skipping preserves relational constraints in the SplitDBM that would otherwise be
-    // destroyed by the internal havoc().
-    if (op2 > 0 && (op2 & (op2 + 1)) == 0) {
-        using namespace dsl_syntax;
-        const auto mask_interval = Interval{Number{0}, op2};
-        const auto sinterval = eval_interval(lhss);
-        const auto uinterval = eval_interval(lhsu);
-        if (sinterval <= mask_interval && uinterval <= mask_interval && sinterval == uinterval &&
-            dom.entail(eq(lhss, lhsu))) {
+    case Op::AND: {
+        const auto [a, b] = unsigned_operands();
+        if (const auto mask = b.singleton(); mask && *mask == mask->fill_ones() && a <= Interval{0, *mask}) {
+            // All the bits that may be set are kept. If the upper half is cleared, that is all that happens.
+            truncate(dst, width);
             return;
         }
-    }
-    // Use finite width 64 to make the svalue be set as well as the uvalue.
-    apply_unsigned(BitwiseBinOp::AND, lhss, lhsu, lhsu, op2, 64);
-}
-void FiniteDomain::bitwise_or(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_unsigned(BitwiseBinOp::OR, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::bitwise_or(const Variable lhss, const Variable lhsu, const Number& op2) {
-    apply_unsigned(BitwiseBinOp::OR, lhss, lhsu, lhsu, op2, 64);
-}
-void FiniteDomain::bitwise_xor(const Variable lhss, const Variable lhsu, const Variable op2, const int finite_width) {
-    apply_unsigned(BitwiseBinOp::XOR, lhss, lhsu, lhsu, op2, finite_width);
-}
-void FiniteDomain::bitwise_xor(const Variable lhss, const Variable lhsu, const Number& op2) {
-    apply_unsigned(BitwiseBinOp::XOR, lhss, lhsu, lhsu, op2, 64);
-}
-void FiniteDomain::shl_overflow(const Variable lhss, const Variable lhsu, const Variable op2) {
-    apply_unsigned(BitwiseBinOp::SHL, lhss, lhsu, lhsu, op2, 64);
-}
-void FiniteDomain::shl_overflow(const Variable lhss, const Variable lhsu, const Number& op2) {
-    apply_unsigned(BitwiseBinOp::SHL, lhss, lhsu, lhsu, op2, 64);
-}
-
-void FiniteDomain::shl(const Variable svalue, const Variable uvalue, const int imm, const int finite_width) {
-    // eBPF masks shift counts before this transfer function. Large operand
-    // values are valid; only the C++ shift count must be strictly below width.
-    assert((finite_width == 32 || finite_width == 64) && "unexpected finite-width shift domain");
-    assert(0 <= imm && imm < finite_width && "left shift count must be masked before FiniteDomain::shl");
-
-    const auto uinterval = eval_interval(uvalue);
-    if (!uinterval.finite_size()) {
-        shl_overflow(svalue, uvalue, imm);
+        set_result(dst, a.bitwise_and(b), width);
         return;
     }
-    // Zone weights are unbounded numbers, so closing a difference constraint against the
-    // other operand's bound can give uvalue a finite bound outside [0, UINT64_MAX], or a
-    // negative one that has not yet been re-established as non-negative. Both are sound
-    // but not representable, so read the 64-bit unsigned view of the endpoints.
-    auto [lb_n, ub_n] = uinterval.truncate_to<uint64_t>().pair<uint64_t>();
-    const uint64_t uint_max = finite_width == 64 ? uint64_t{std::numeric_limits<uint64_t>::max()}
-                                                 : uint64_t{std::numeric_limits<uint32_t>::max()};
-    const int unpreserved_bit_count = finite_width - imm;
-    const bool unpreserved_bits_differ =
-        unpreserved_bit_count < 64 && (lb_n >> unpreserved_bit_count) != (ub_n >> unpreserved_bit_count);
-    if (unpreserved_bits_differ) {
-        // The bits that will be shifted out to the left are different,
-        // which means all combinations of remaining bits are possible.
-        lb_n = 0;
-        ub_n = uint_max << imm & uint_max;
-    } else {
-        // The bits that will be shifted out to the left are identical
-        // for all values in the interval, so we can safely shift left
-        // to get a new interval.
-        lb_n = lb_n << imm & uint_max;
-        ub_n = ub_n << imm & uint_max;
+    case Op::XOR: {
+        const auto [a, b] = unsigned_operands();
+        set_result(dst, a.bitwise_xor(b), width);
+        return;
     }
-    set(uvalue, Interval{lb_n, ub_n});
-    assign(svalue, uvalue);
-    overflow_bounds(svalue, uvalue, finite_width);
+    case Op::LSH: {
+        const Interval count = shift_count();
+        const Interval a = unsigned_interval(dst, width);
+        const auto n = count.singleton();
+        if (!n) {
+            set_result(dst, Interval::unsigned_int(width), width);
+            return;
+        }
+        // The bits that stay. If the ones that are shifted out may differ, these can be anything.
+        const Number stay = Number::max_uint(width - n->narrow<int>()) + 1;
+        const auto [lb, ub] = a.pair_number();
+        const Interval kept = lb / stay == ub / stay ? Interval{lb % stay, ub % stay} : Interval{0, stay - 1};
+        set_result(dst, kept.shl(count), width);
+        return;
+    }
+    case Op::RSH: {
+        const auto [lb, ub] = unsigned_interval(dst, width).pair_number();
+        const auto [least, most] = shift_count().pair<int>();
+        set_result(dst, Interval{lb >> most, ub >> least}, width);
+        return;
+    }
+    case Op::ARSH: {
+        const auto [lb, ub] = signed_interval(dst, width).pair_number();
+        const auto [least, most] = shift_count().pair<int>();
+        // A shift moves a number towards 0, or -1 if it is negative.
+        set_result(dst, Interval{std::min(lb >> least, lb >> most), std::max(ub >> least, ub >> most)}, width);
+        return;
+    }
+    case Op::MOVSX8:
+    case Op::MOVSX16:
+    case Op::MOVSX32: {
+        const int source_width = op == Op::MOVSX8 ? 8 : op == Op::MOVSX16 ? 16 : 32;
+        if (const auto* number = std::get_if<Variable>(&src);
+            number && width == 64 && signed_interval(src) <= Interval::signed_int(source_width)) {
+            assign(dst, *number);
+            return;
+        }
+        set_result(dst, signed_interval(src, source_width), width);
+        return;
+    }
+    case Op::MOV: break;
+    }
+    CRAB_ERROR("Not an operation on two numbers");
 }
 
-void FiniteDomain::lshr(const Variable svalue, const Variable uvalue, const int imm, const int finite_width) {
-    const auto uinterval = eval_interval(uvalue);
-    if (uinterval.finite_size()) {
-        // See shl(): a finite stored bound need not fit in finite_width bits.
-        if (finite_width == 64) {
-            auto [lb_n, ub_n] = uinterval.truncate_to<uint64_t>().pair_number();
-            lb_n = lb_n.cast_to<uint64_t>() >> imm;
-            ub_n = ub_n.cast_to<uint64_t>() >> imm;
-            set(uvalue, Interval{lb_n, ub_n});
+// ============================================================================
+// Printing
+// ============================================================================
+
+StringInvariant FiniteDomain::to_set() const {
+    const std::map<Variable, Variable> representatives = dom.representatives();
+    std::set<std::string> result;
+    for (const Variable number : numbers()) {
+        const auto it = representatives.find(number);
+        const Variable representative = it == representatives.end() ? number : it->second;
+        const Interval interval = unsigned_interval(number);
+        std::stringstream s;
+        s << uvalue_of(number) << "=";
+        if (interval.is_singleton()) {
+            s << interval.lb();
+        } else if (interval <= LOW_HALF) {
+            s << representative;
+        } else if (is_number(representative) && representative != number) {
+            // The same number, so the same unsigned one.
+            s << uvalue_of(representative);
+        } else if (interval <= HIGH_HALF) {
+            s << interval;
+        } else if (interval != ANY_UNSIGNED) {
+            // The upper bound of the type says nothing.
+            s << Interval{interval.lb(), interval.ub() == ANY_UNSIGNED.ub() ? PLUS_INFINITY : interval.ub()};
         } else {
-            auto [lb_n, ub_n] = uinterval.zero_extend(finite_width).pair_number();
-            lb_n = lb_n.cast_to<uint32_t>() >> imm;
-            ub_n = ub_n.cast_to<uint32_t>() >> imm;
-            set(uvalue, Interval{lb_n, ub_n});
+            continue;
         }
-    } else {
-        set(uvalue, Interval{0, std::numeric_limits<uint64_t>::max() >> imm});
+        result.insert(s.str());
     }
-    assign(svalue, uvalue);
-    overflow_bounds(svalue, uvalue, finite_width);
-}
-
-void FiniteDomain::ashr(const Variable svalue, const Variable uvalue, const LinearExpression& right_svalue,
-                        const int finite_width) {
-    Interval left_interval = Interval::bottom();
-    Interval right_interval = Interval::bottom();
-    Interval left_interval_positive = Interval::bottom();
-    Interval left_interval_negative = Interval::bottom();
-    get_signed_intervals(finite_width == 64, svalue, uvalue, right_svalue, left_interval, right_interval,
-                         left_interval_positive, left_interval_negative);
-    if (const auto sn = right_interval.singleton()) {
-        // The BPF ISA requires masking the imm.
-        const int64_t imm = sn->cast_to<int64_t>() & (finite_width - 1);
-
-        int64_t lb_n = std::numeric_limits<int64_t>::min() >> imm;
-        int64_t ub_n = std::numeric_limits<int64_t>::max() >> imm;
-        if (left_interval.finite_size()) {
-            const auto [lb, ub] = left_interval.pair_number();
-            if (finite_width == 64) {
-                lb_n = lb.cast_to<int64_t>() >> imm;
-                ub_n = ub.cast_to<int64_t>() >> imm;
-            } else {
-                const Number lb_w = lb.cast_to_sint(finite_width) >> gsl::narrow<int>(imm);
-                const Number ub_w = ub.cast_to_sint(finite_width) >> gsl::narrow<int>(imm);
-                if (lb_w.cast_to<uint32_t>() <= ub_w.cast_to<uint32_t>()) {
-                    lb_n = lb_w.cast_to<uint32_t>();
-                    ub_n = ub_w.cast_to<uint32_t>();
-                }
-            }
-        }
-        set(svalue, Interval{lb_n, ub_n});
-        assign(uvalue, svalue);
-        overflow_bounds(svalue, uvalue, finite_width);
-    } else {
-        havoc(svalue);
-        havoc(uvalue);
-    }
-}
-
-void FiniteDomain::sign_extend(const Variable svalue, const Variable uvalue, const LinearExpression& right_svalue,
-                               const int target_width, const int source_width) {
-    const Interval right_interval = eval_interval(right_svalue);
-    const Interval extended = right_interval.sign_extend(source_width);
-    if (extended.is_bottom()) {
-        CRAB_ERROR("Sign extension failed ", right_interval, source_width, " becomes bottom");
-    }
-    set(svalue, extended);
-    assign(uvalue, svalue);
-    overflow_bounds(svalue, uvalue, target_width);
+    return dom.to_set() + StringInvariant{std::move(result)};
 }
 
 } // namespace prevail

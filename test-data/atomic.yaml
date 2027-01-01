@@ -625,11 +625,10 @@ code:
   <start>: |
     lock *(u32 *)(r2 + 4) cx= r1
 
-post: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1",
-       "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
-       "r2.type=stack", "r2.stack_offset=0", "r2.stack_frame_top=512",
-       "r10.type=stack", "r10.stack_offset=512", "r10.stack_frame_top=512",
-       "s[4...7].type=number"]
+post: ["r0.type=number", "r0.svalue=1", "r0.uvalue=1", "r1.type=number", "r1.svalue=2", "r1.uvalue=2",
+       "r2.type=stack", "r2.stack_offset=0", "r2.stack_frame_top=512", "r10.type=stack", "r10.stack_offset=512",
+       "r10.stack_frame_top=512", "s[4...7].type=number", "s[4...7].svalue=[0, 4294967295]",
+       "s[4...7].uvalue=s[4...7].svalue"]
 ---
 test-case: atomic 64-bit CMPXCHG stack
 

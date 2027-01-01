@@ -30,8 +30,6 @@ post:
   - r2.type=number
   - r2.svalue=9223372036854775807
   - r2.uvalue=9223372036854775807
-  - r1.uvalue-r2.svalue<=9223372036854775807
-  - r2.svalue-r1.uvalue<=-9223372036854775805
 ---
 test-case: compute an interval that can only be represented using an unsigned interval
 
@@ -70,7 +68,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=[0, 1]
-  - r1.uvalue=[0, 1]
+  - r1.uvalue=r1.svalue
 ---
 test-case: assume [-3, 3] < 2 yields [0, 1]
 
@@ -83,7 +81,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=[0, 1]
-  - r1.uvalue=[0, 1]
+  - r1.uvalue=r1.svalue
 ---
 test-case: cast unsigned interval crossing ((uint64_t)INT64_MAX) to signed
 
@@ -96,8 +94,8 @@ code:
 
 post:
   - r1.type=number
-  - r1.svalue=9223372036854775807
-  - r1.uvalue=r1.svalue
+  - r1.svalue=[9223372036854775807, +oo]
+  - r1.uvalue=9223372036854775807
 ---
 test-case: not equal 0
 
@@ -122,7 +120,7 @@ code:
 post:
   - r0.type=number
   - r0.svalue=0
-  - r0.uvalue=r0.svalue
+  - r0.uvalue=0
 ---
 test-case: create unsigned infinite interval
 
@@ -146,8 +144,8 @@ code:
 
 post:
   - r0.type=number
-  - r0.svalue=[1, 9223372036854775807]
   - r0.uvalue=r0.svalue
+  - r0.svalue=[1, +oo]
 ---
 test-case: addition with signed infinite interval
 

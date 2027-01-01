@@ -619,20 +619,17 @@ std::optional<Failure> run_yaml_test_case(TestCase test_case, bool debug) {
     }
 }
 
-template <std::signed_integral TS>
+template <std::unsigned_integral T>
 void add_stack_variable(std::set<std::string>& more, int& offset, const std::vector<std::byte>& memory_bytes,
                         const int total_stack_size) {
-    using TU = std::make_unsigned_t<TS>;
-    constexpr size_t size = sizeof(TS);
-    static_assert(sizeof(TU) == size);
+    constexpr size_t size = sizeof(T);
     const auto src = memory_bytes.data() + offset + memory_bytes.size() - total_stack_size;
-    TS svalue;
-    std::memcpy(&svalue, src, size);
-    TU uvalue;
-    std::memcpy(&uvalue, src, size);
+    T value;
+    std::memcpy(&value, src, size);
     const auto range = "s[" + std::to_string(offset) + "..." + std::to_string(offset + size - 1) + "]";
-    more.insert(range + ".svalue=" + std::to_string(svalue));
-    more.insert(range + ".uvalue=" + std::to_string(uvalue));
+    // Only a number that fills a register can be negative. The others are extended with zeros when they are loaded.
+    more.insert(range + ".svalue=" + std::to_string(static_cast<int64_t>(value)));
+    more.insert(range + ".uvalue=" + std::to_string(value));
     offset += size;
 }
 
@@ -649,16 +646,16 @@ StringInvariant stack_contents_invariant(const std::vector<std::byte>& memory_by
 
     int offset = total_stack_size - gsl::narrow<int>(memory_bytes.size());
     if (offset % 2 != 0) {
-        add_stack_variable<int8_t>(more, offset, memory_bytes, total_stack_size);
+        add_stack_variable<uint8_t>(more, offset, memory_bytes, total_stack_size);
     }
     if (offset % 4 != 0) {
-        add_stack_variable<int16_t>(more, offset, memory_bytes, total_stack_size);
+        add_stack_variable<uint16_t>(more, offset, memory_bytes, total_stack_size);
     }
     if (offset % 8 != 0) {
-        add_stack_variable<int32_t>(more, offset, memory_bytes, total_stack_size);
+        add_stack_variable<uint32_t>(more, offset, memory_bytes, total_stack_size);
     }
     while (offset < total_stack_size) {
-        add_stack_variable<int64_t>(more, offset, memory_bytes, total_stack_size);
+        add_stack_variable<uint64_t>(more, offset, memory_bytes, total_stack_size);
     }
 
     return StringInvariant(std::move(more));

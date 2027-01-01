@@ -104,7 +104,7 @@ code:
     if r0 < 10 goto <loop>
   <out>: |
     exit
-post: ["r0.type=number", "r0.svalue=pc[1]", "r0.uvalue=pc[1]", "pc[1]=10"]
+post: ["r0.type=number", "r0.svalue=pc[1]", "r0.uvalue=10", "pc[1]=10"]
 ```
 
 `pc[1]` counts the iterations of the loop whose head is instruction 1.

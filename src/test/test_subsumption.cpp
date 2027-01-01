@@ -140,6 +140,20 @@ TEST_CASE("Subsumption keeps what an absent type-specific variable implies", "[s
     require_subsumes(stack, relation, stack, relation);
 }
 
+TEST_CASE("Subsumption keeps what an absent number that is not zero implies", "[subsumption][lattice]") {
+    using namespace dsl_syntax;
+    // "Not zero" is no interval of the signed number, so the zone does not hold it. If r1 is a copy of r0, it is not
+    // zero either, and that must not be lost where r0 is a stack pointer.
+    const TypeRestrictions stack{{r0_type, TypeSet{T_STACK}}, {r1_type, TypeSet{T_NUM}}};
+    const TypeRestrictions number_or_stack{{r0_type, TypeSet{T_NUM, T_STACK}}, {r1_type, TypeSet{T_NUM}}};
+    const std::vector copy_of_nonzero{r0.uvalue >= 1, eq(r1.svalue, r0.svalue)};
+    require_not_subsumes(stack, {r1.svalue == 0}, number_or_stack, copy_of_nonzero);
+
+    // Without a relation, r0 says nothing of r1.
+    require_subsumes(stack, {r1.svalue == 0}, number_or_stack, {r0.uvalue >= 1});
+    require_subsumes(stack, {r1.svalue == 0}, number_or_stack, {r0.uvalue >= 1, r1.svalue <= 0});
+}
+
 TEST_CASE("Subsumption keeps what a chain of absent type-specific variables implies", "[subsumption][lattice]") {
     using namespace dsl_syntax;
     // The only path between the two offsets leads through both numbers. Setting one of them aside adds an edge that
@@ -174,16 +188,16 @@ TEST_CASE("Subsumption keeps what an absent type-specific variable implies after
         return EbpfDomain::from_constraints(types, csts);
     };
 
-    // Widening leaves a zone unclosed with small weights too. After the join, r2.uvalue - r1.uvalue <= 20 follows from
-    // the bounds and has no edge of its own. Widening drops the bound of r2.uvalue, and then only the path through
+    // Widening leaves a zone unclosed with small weights too. After the join, r2.svalue - r1.svalue <= 20 follows from
+    // the bounds and has no edge of its own. Widening drops the bound of r2.svalue, and then only the path through
     // r0.svalue implies the relation.
-    EbpfDomain joined = state(number_or_stack, {r1.uvalue == 0, r0.svalue == 5, r2.uvalue == 20});
-    joined |= state(number_or_stack, {r1.uvalue == 10, r0.svalue >= 0, r0.svalue <= 10, r2.uvalue == 0});
+    EbpfDomain joined = state(number_or_stack, {r1.svalue == 0, r0.svalue == 5, r2.svalue == 20});
+    joined |= state(number_or_stack, {r1.svalue == 10, r0.svalue >= 0, r0.svalue <= 10, r2.svalue == 0});
     const EbpfDomain widened =
-        joined.widen(state(number_or_stack, {r1.uvalue >= 0, r1.uvalue <= 10, r0.svalue >= 0, r0.svalue <= 10,
-                                             r2.uvalue >= 0, r0.svalue - r1.uvalue <= 5, r2.uvalue - r0.svalue <= 15}));
-    REQUIRE(state(stack, {r1.uvalue == 0, r2.uvalue == 20}) <= widened);
-    REQUIRE_FALSE(state(stack, {r1.uvalue == 0, r2.uvalue == 25}) <= widened);
+        joined.widen(state(number_or_stack, {r1.svalue >= 0, r1.svalue <= 10, r0.svalue >= 0, r0.svalue <= 10,
+                                             r2.svalue >= 0, r0.svalue - r1.svalue <= 5, r2.svalue - r0.svalue <= 15}));
+    REQUIRE(state(stack, {r1.svalue == 0, r2.svalue == 20}) <= widened);
+    REQUIRE_FALSE(state(stack, {r1.svalue == 0, r2.svalue == 25}) <= widened);
 }
 
 TEST_CASE("Edge case subsumption with bottom and mixed types", "[subsumption][lattice]") {

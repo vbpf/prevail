@@ -140,7 +140,7 @@ The top-level composite domain combining type, numeric, and memory tracking.
 
 ### FiniteDomain
 
-A numeric domain wrapping ZoneDomain with finite-width arithmetic operations (overflow, bitwise ops, signed/unsigned conversions).
+The arithmetic of 32-bit and 64-bit registers on top of ZoneDomain: overflow, bitwise operations, and the signed and unsigned view of a number.
 
 ### Guard
 

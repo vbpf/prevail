@@ -10,9 +10,8 @@ code:
   <start>: |
     r2 = *(u8 *)(r1 + 0)
 
-post: ["meta_offset=0", "packet_size=20",
-       "r1.type=packet", "r1.packet_offset=0",
-       "r2.type=number", "r2.svalue=[0, 255]", "r2.uvalue=[0, 255]"]
+post: ["meta_offset=0", "packet_size=20", "r1.type=packet", "r1.packet_offset=0", "r2.type=number",
+       "r2.svalue=[0, 255]", "r2.uvalue=r2.svalue"]
 messages: []
 ---
 test-case: read 16bit is unsigned
@@ -24,9 +23,8 @@ code:
   <start>: |
     r2 = *(u16 *)(r1 + 0)
 
-post: ["meta_offset=0", "packet_size=20",
-       "r1.type=packet", "r1.packet_offset=0",
-       "r2.type=number", "r2.svalue=[0, 65535]", "r2.uvalue=[0, 65535]"]
+post: ["meta_offset=0", "packet_size=20", "r1.type=packet", "r1.packet_offset=0", "r2.type=number",
+       "r2.svalue=[0, 65535]", "r2.uvalue=r2.svalue"]
 messages: []
 
 ---
@@ -357,7 +355,7 @@ post:
   - packet_size=-3997
   - r0.svalue=[0, 255]
   - r0.type=number
-  - r0.uvalue=[0, 255]
+  - "r0.uvalue=r0.svalue"
   - r1.svalue=[101, 4098]
   - r1.type=number
   - r1.uvalue=r1.svalue

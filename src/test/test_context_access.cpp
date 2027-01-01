@@ -221,6 +221,36 @@ TEST_CASE("Flat context platforms retain shifted base accesses", "[context][plat
     CHECK(accepts_context_program(flat, {"r2 = 1", "lock *(u32 *)(r1 + 8) += r2"}, writable_ctx_section));
 }
 
+TEST_CASE("A four-byte load is bounded by its width only if it runs as written", "[context][platform]") {
+    // At offset 76 is rx_queue_mapping. Linux replaces the load of it, and older versions yield a 64-bit -1.
+    const auto loaded = [](const ebpf_platform_t& platform, const std::string& load) {
+        const ProgramInfo info{.platform = &platform, .type = platform.get_program_type("cgroup/sock_create", "")};
+        InstructionSeq instructions;
+        int index = 0;
+        for (const std::string& line :
+             {std::string{"*(u64 *)(r10 - 8) = r1"}, std::string{"r2 = 0"}, std::string{"*(u64 *)(r10 - 16) = r2"},
+              std::string{"call 7"}, std::string{"*(u64 *)(r10 - 16) = r0"}, std::string{"r1 = *(u64 *)(r10 - 8)"},
+              load, std::string{"r0 = 1"}, std::string{"exit"}}) {
+            instructions.emplace_back(Label{index++}, parse_instruction(line, {}, info.type), std::nullopt);
+        }
+        const AnalysisResult result = analyze({Program::from_sequence(instructions, info, {}), {}});
+        REQUIRE_FALSE(result.failed);
+        return result.invariants.at(Label{7}).pre.state.eval_interval(reg_pack(3).svalue);
+    };
+    auto flat = g_ebpf_platform_linux;
+    flat.runs_ctx_access_as_written = true;
+    const Interval word = Interval::unsigned_int(32);
+
+    const Interval from_context = loaded(g_ebpf_platform_linux, "r3 = *(u32 *)(r1 + 76)");
+    CHECK(from_context.contains(-1));
+    CHECK(from_context.contains(Number{1} << 32));
+    CHECK(loaded(flat, "r3 = *(u32 *)(r1 + 76)") == word);
+    CHECK(loaded(g_ebpf_platform_linux, "r3 = *(u32 *)(r10 - 16)") == word);
+
+    // A narrower load is masked, and a program extends the sign itself.
+    CHECK(loaded(g_ebpf_platform_linux, "r3 = *(u8 *)(r1 + 76)") == Interval::unsigned_int(8));
+}
+
 TEST_CASE("A platform that states no permission grants none", "[context][platform]") {
     // An embedder that fills these structures in field by field, or that was written before a field existed, gets the
     // value a field has when nobody states it. That value must be the one that refuses.

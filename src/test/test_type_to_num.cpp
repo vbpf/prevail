@@ -23,7 +23,6 @@ TEST_CASE("TypeToNumDomain register assignment clears stale destination kind val
 
     dom.assign_number(r0);
     dom.assign(dst.svalue, 7);
-    dom.assign(dst.uvalue, 7);
 
     dom.assign_pointer(r1, T_SHARED);
     dom.assign(src.shared_offset, 4);
@@ -32,7 +31,7 @@ TEST_CASE("TypeToNumDomain register assignment clears stale destination kind val
     dom.assign(r0, r1);
 
     REQUIRE(dom.get_type(r0) == T_SHARED);
-    REQUIRE(dom.eval_interval(dst.uvalue).is_top());
+    REQUIRE(dom.eval_interval(dst.uvalue) == Interval::unsigned_int(64));
     REQUIRE(dom.eval_interval(dst.shared_offset) == Interval{4});
     REQUIRE(dom.entail(eq(dst.shared_region_size, src.shared_region_size)));
     REQUIRE(dom.entail(dst.shared_region_size >= 16));
@@ -110,13 +109,12 @@ TEST_CASE("TypeToNumDomain self assignment keeps kind values", "[type_to_num]") 
 
     dom.assign_number(r0);
     dom.assign(pack.svalue, -3);
-    dom.assign(pack.uvalue, 7);
 
     dom.assign(r0, r0);
 
     REQUIRE(dom.get_type(r0) == T_NUM);
     REQUIRE(dom.eval_interval(pack.svalue) == Interval{-3});
-    REQUIRE(dom.eval_interval(pack.uvalue) == Interval{7});
+    REQUIRE(dom.eval_interval(pack.uvalue) == Interval{Number::max_uint(64) - 2});
 }
 
 // r0 is either the number 0 or a pointer to the start of the context.
@@ -220,13 +218,39 @@ TEST_CASE("A field of a ruled out type does not come back with the type", "[type
     REQUIRE(dom.eval_interval(pack.svalue) == Interval{5, 6});
 }
 
+TEST_CASE("A number that is not zero is so beside a pointer", "[type_to_num][null]") {
+    using namespace dsl_syntax;
+    TypeToNumDomain number;
+    number.assign_number(r0);
+    number.assume_comparison(Condition::Op::NE, true, r0, int64_t{0});
+    TypeToNumDomain pointer;
+    pointer.assign_pointer(r0, T_CTX);
+    pointer.assign(reg_pack(r0).ctx_offset, 0);
+
+    TypeToNumDomain joined = number;
+    joined |= pointer;
+    TypeToNumDomain joined_other_way = pointer;
+    joined_other_way |= number;
+    TypeToNumDomain ordinary = number;
+    ordinary.assign_number(r0);
+    ordinary |= pointer;
+    for (const TypeToNumDomain& res :
+         {joined, joined_other_way, pointer.widen(joined), joined & ordinary, ordinary & joined, joined & joined}) {
+        CHECK(res.iterate_types(r0) == std::vector{T_NUM, T_CTX});
+        CHECK(res.eval_interval(reg_pack(r0).uvalue).lb() == Number{1});
+        CHECK(res.eval_interval(reg_pack(r0).ctx_offset) == Interval{0});
+        CHECK(number <= res);
+        CHECK(pointer <= res);
+    }
+}
+
 TEST_CASE("A field of a type that its location cannot have is not assigned", "[type_to_num]") {
     TypeToNumDomain dom;
     dom.assign_pointer(r0, T_CTX);
     dom.assign(reg_pack(r0).svalue, 7);
     dom.set(reg_pack(r0).uvalue, Interval{7});
     REQUIRE(dom.eval_interval(reg_pack(r0).svalue).is_top());
-    REQUIRE(dom.eval_interval(reg_pack(r0).uvalue).is_top());
+    REQUIRE(dom.eval_interval(reg_pack(r0).uvalue) == Interval::unsigned_int(64));
 }
 
 TEST_CASE("assume does not relate what always has a meaning through what may have none", "[type_to_num]") {
@@ -320,7 +344,6 @@ TEST_CASE("A pointer that may be null is the number 0 or a pointer", "[type_to_n
     // Whatever the register held before says nothing about the pointer.
     dom.assign_number(r0);
     dom.assign(reg_pack(r0).svalue, 7);
-    dom.assign(reg_pack(r0).uvalue, 7);
 
     assign_lookup_result(dom, r0);
     CHECK(dom.iterate_types(r0) == std::vector{T_NUM, T_SHARED});
@@ -332,7 +355,7 @@ TEST_CASE("A pointer that may be null is the number 0 or a pointer", "[type_to_n
     dom.assign_pointer(r0, T_SHARED);
     CHECK(dom.get_type(r0) == T_SHARED);
     CHECK(dom.eval_interval(reg_pack(r0).svalue).is_top());
-    CHECK(dom.eval_interval(reg_pack(r0).uvalue).is_top());
+    CHECK(dom.eval_interval(reg_pack(r0).uvalue) == Interval::unsigned_int(64));
     CHECK_FALSE(dom.is_nullable_pointer(r0));
 
     // Neither the number 0 nor a register that may be another number is a nullable pointer.
@@ -367,7 +390,6 @@ TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_n
     TypeToNumDomain zero;
     zero.assign_number(r0);
     zero.assign(reg_pack(r0).svalue, 0);
-    zero.assign(reg_pack(r0).uvalue, 0);
 
     TypeToNumDomain joined = pointer;
     joined |= zero;
@@ -393,7 +415,6 @@ TEST_CASE("Zero joined or widened with a pointer is a null pointer", "[type_to_n
     // A type that the register had already is widened as usual.
     TypeToNumDomain one = zero;
     one.assign(reg_pack(r0).svalue, 1);
-    one.assign(reg_pack(r0).uvalue, 1);
     const TypeToNumDomain widened = pointer.widen(joined).widen(one);
     CHECK_FALSE(widened.is_nullable_pointer(r0));
     CHECK(one <= widened);

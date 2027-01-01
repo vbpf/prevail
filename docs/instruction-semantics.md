@@ -66,7 +66,7 @@ amount:
 ```cpp
 for (const TypeEncoding type : state.iterate_types(dst)) {
     if (type == T_NUM) {
-        state.numbers(dst, {src}).add_overflow(dst.svalue, dst.uvalue, src.svalue, finite_width);
+        state.numbers(dst, {src}).apply(Bin::Op::ADD, dst.svalue, src.svalue, finite_width);
     } else {
         move_pointer(dst, type, src.svalue); // The position of the pointer, and what depends on it.
     }
@@ -89,13 +89,19 @@ Per RFC 9669, division/modulo by zero produces:
 - SDIV: `dst = 0`
 - SMOD: `dst = dst` (unchanged)
 
-The numeric domain does this (`FiniteDomain::sdiv`, `srem`), for registers whose divisor may be zero. Whether the program
+The numeric domain does this (`FiniteDomain::apply`), for registers whose divisor may be zero. Whether the program
 is allowed to divide by zero is up to the checker (`ValidDivisor`).
 
 ### 32-bit Operations
 
 32-bit operations zero the upper 32 bits. The result is therefore the same number in both views, between 0 and
-0xFFFFFFFF: after `w1 = -1`, `r1.svalue` and `r1.uvalue` are both 4294967295.
+0xFFFFFFFF: after `w1 = -1`, `r1.svalue` and `r1.uvalue` are both 4294967295. This is so whatever the operands were, so
+the result has these bounds even if nothing is known of them. The same is true of every number narrower than a register
+that is zero-extended: one that is loaded from 1, 2 or 4 bytes, and the result of a byte swap of 16 or 32 bits.
+
+A load says this only if it runs as it is written. Linux replaces a load from a context or a socket by a load of the
+kernel field behind it, whose result need not fit the width of the load that it replaces. So nothing is known of a
+number from a socket, or of one that is loaded from four bytes of a context.
 
 ### Sign Extension (MOVSX)
 
@@ -103,7 +109,7 @@ Sign extension takes the low 8, 16 or 32 bits of the source as a signed number:
 
 ```cpp
 state.assign_number(dst);
-state.numbers(dst, {src}).sign_extend(dst.svalue, dst.uvalue, src.svalue, finite_width, source_bits);
+state.numbers(dst, {src}).apply(Bin::Op::MOVSX8, dst.svalue, src.svalue, finite_width);
 ```
 
 As for every 32-bit operation, the upper 32 bits of a 32-bit result are zero.
@@ -128,13 +134,13 @@ struct Un {
 ### Negation
 
 ```cpp
-state.numbers(dst).neg(dst.svalue, dst.uvalue, finite_width);
+state.numbers(dst).negate(dst.svalue, finite_width);
 ```
 
 ### Byte Swaps
 
-The result of a byte swap is computed if the number is known. Otherwise nothing is known of the result but that it is a
-number.
+The result of a byte swap is computed if the number is known. Otherwise only its width is known: a swap of 16 or 32 bits
+clears the bits above them. Where the byte order is already the wanted one, `be16` and its kin only clear those bits.
 
 ## Memory Operations (Mem)
 
@@ -234,13 +240,8 @@ struct Assume {
 ```
 
 The condition is assumed of the alternatives in which it has a meaning, one at a time if there are several. For two
-numbers, `FiniteDomain` gives the constraints that follow from the condition, on both views of the values:
-
-```cpp
-for (const LinearConstraint& cst : /* what `left > right` says of left.svalue, left.uvalue, ... */) {
-    state.assume(cst);
-}
-```
+numbers, `FiniteDomain::assume` keeps those that satisfy it. A 32-bit condition is about the low halves of the registers.
+It says something about the registers themselves if their upper halves are known, as they are after a 32-bit operation.
 
 For two pointers into one region, the condition compares their positions. A pointer is compared with a number only to
 check whether it is null: null is the number 0, so `if r0 == 0` keeps the numbers in one branch, and what is not the
@@ -321,7 +322,7 @@ Each register (R0-R10) is tracked with multiple variables:
 struct RegPack {
     // The value of a number. Nothing holds the address of a pointer
     Var svalue;              // For T_NUM: signed interpretation
-    Var uvalue;              // For T_NUM: unsigned interpretation
+    Var uvalue;              // For T_NUM: unsigned interpretation of the same bits
 
     // Type-specific offsets
     Var ctx_offset;          // For T_CTX
@@ -348,7 +349,8 @@ struct RegPack {
 
 ### Dual Value Tracking
 
-Both signed and unsigned interpretations are tracked:
+A number has a signed and an unsigned interpretation. The domain stores the first and derives the second from it (see
+[Two Views of One Number](abstract-domains.md#two-views-of-one-number)):
 
 ```cpp
 // Example: after "r1 = -1"

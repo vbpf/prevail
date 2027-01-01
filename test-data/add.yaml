@@ -125,8 +125,8 @@ post:
   - r2.type=packet
   - r2.packet_offset=[3, 5]
   - r7.type=number
-  - r7.uvalue=[3, 5]
   - r7.svalue=r2.packet_offset
+  - r7.uvalue=r2.packet_offset
 
 ---
 test-case: add constant register pointer to interval number

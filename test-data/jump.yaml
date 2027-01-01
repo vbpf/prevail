@@ -35,8 +35,6 @@ post:
   - r0.type=number
   - r0.svalue=[0, 1]
   - r0.uvalue=r0.svalue
-  - r1.uvalue=[0, +oo]
-  - r0.svalue-r1.uvalue<=0
   - r1.type=number
 ---
 test-case: simple unconditional jump forward
@@ -150,7 +148,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=[0, 9]
-  - r1.uvalue=[0, 9]
+  - r1.uvalue=r1.svalue
 ---
 test-case: assume interval < imm
 
@@ -163,7 +161,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=[0, 1]
-  - r1.uvalue=[0, 1]
+  - r1.uvalue=r1.svalue
 ---
 test-case: assume interval <= imm
 
@@ -176,7 +174,7 @@ code:
 post:
   - r1.type=number
   - r1.svalue=[0, 2]
-  - r1.uvalue=[0, 2]
+  - r1.uvalue=r1.svalue
 ---
 test-case: jslt-imm
 
@@ -261,7 +259,6 @@ code:
 
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r1.type=packet
   - r1.packet_offset=8
   - r2.type=stack
@@ -301,7 +298,6 @@ code:
 
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r1.ctx_offset=4
   - r1.svalue=1
   - r1.uvalue=1
@@ -310,6 +306,7 @@ post:
   - r2.ctx_offset=0
   - r2.uvalue=[1, +oo]
   - r3.type=number
+  - r3.uvalue=[0, 18446744073709551614]
   - r8.ctx_offset=4
   - r8.type=ctx
   - r9.ctx_offset=0
@@ -368,7 +365,6 @@ code:
 
 post:
   - r0.type=number
-  - r0.uvalue=[0, +oo]
   - r1.type=number
   - r1.svalue=4
   - r1.uvalue=4

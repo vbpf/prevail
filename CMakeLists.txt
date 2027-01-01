@@ -309,6 +309,7 @@ if (prevail_ENABLE_TESTS)
     src/test/test_failure_slice.cpp
     src/test/test_fixpoint_budget.cpp
     src/test/test_int128.cpp
+    src/test/test_finite_domain.cpp
     src/test/test_interval_bitwise.cpp
     src/test/test_join.cpp
     src/test/test_marshal.cpp

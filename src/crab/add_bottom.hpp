@@ -75,28 +75,10 @@ class AddBottom final {
         (*dom) |= *o.dom;
     }
 
-    void operator|=(AddBottom&& o) {
-        if (!o.dom) {
-            return;
-        }
-        if (!dom) {
-            dom = std::move(o.dom);
-            return;
-        }
-        *dom |= std::move(*o.dom);
-    }
-
-    template <typename Left, typename Right>
-    friend AddBottom operator|(Left&& left, Right&& right) {
-        using LDOM = decltype(*std::forward<Left>(left).dom);
-        using RDOM = decltype(*std::forward<Right>(right).dom);
-        if (!left.dom) {
-            return std::forward<Right>(right);
-        }
-        if (!right.dom) {
-            return std::forward<Left>(left);
-        }
-        return AddBottom(std::forward<LDOM>(*left.dom) | std::forward<RDOM>(*right.dom));
+    friend AddBottom operator|(const AddBottom& left, const AddBottom& right) {
+        AddBottom res = left;
+        res |= right;
+        return res;
     }
 
     [[nodiscard]]
@@ -120,30 +102,15 @@ class AddBottom final {
         return bottom();
     }
 
-    AddBottom operator&(AddBottom&& o) const {
-        if (!dom || !o.dom) {
-            return bottom();
-        }
-        if (auto res = dom->meet(std::move(*o.dom))) {
-            return AddBottom(*res);
-        }
-        return bottom();
-    }
-
     [[nodiscard]]
     AddBottom narrow(const AddBottom& o) const {
         if (!dom || !o.dom) {
             return bottom();
         }
-        return AddBottom(dom->narrow(*o.dom));
-    }
-
-    [[nodiscard]]
-    AddBottom narrow(AddBottom&& o) const {
-        if (!dom || !o.dom) {
-            return bottom();
+        if (auto res = dom->narrow(*o.dom)) {
+            return AddBottom(*res);
         }
-        return AddBottom(dom->narrow(std::move(*o.dom)));
+        return bottom();
     }
 
     [[nodiscard]]
@@ -164,10 +131,9 @@ class AddBottom final {
         }
     }
 
-    void project_out(const Variable v) {
-        if (dom) {
-            dom->project_out(v);
-        }
+    [[nodiscard]]
+    bool project_out(const std::vector<Variable>& xs) {
+        return !dom || dom->project_out(xs);
     }
 
     void rename(const std::vector<std::pair<Variable, Variable>>& renaming) {
@@ -212,13 +178,6 @@ class AddBottom final {
             // XXX: maybe needs to return false when becomes bottom
             // is this possible?
             dom->assign(x, value);
-        }
-    }
-
-    template <typename Op, typename Left, typename Right>
-    void apply(Op op, Variable x, const Left& left, const Right& right, int finite_width) {
-        if (dom) {
-            dom->apply(op, x, left, right, finite_width);
         }
     }
 

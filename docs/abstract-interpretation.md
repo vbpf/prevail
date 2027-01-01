@@ -252,8 +252,7 @@ Transfer functions model how instructions affect abstract state.
 ```cpp
 void EbpfTransformer::operator()(const Bin& bin) {
     if (bin.op == Bin::Op::ADD) {
-        // dst.svalue = dst.svalue + src.svalue
-        // Also update uvalue with wrapping arithmetic
+        // dst.svalue = dst.svalue + src.svalue, modulo 2^32 or 2^64
         // If either is a pointer, update offset instead
     }
 }
