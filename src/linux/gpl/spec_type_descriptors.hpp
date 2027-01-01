@@ -132,13 +132,24 @@ inline constexpr std::array bpf_sock_fields{
     exact_field(bpf_sock_field::rx_queue_mapping, 1),
 };
 
-// bpf_sock_common_is_valid_access(): a socket reached through a pointer, which may be one of several kinds of
-// socket, so the fields from type to priority are withheld. Prevail collapses Linux's PTR_TO_SOCK_COMMON and
-// PTR_TO_SOCKET into one T_SOCKET, so direct socket access uses this common subset.
+// The loads through a pointer to a full socket (PTR_TO_SOCKET).
+inline constexpr EbpfStructDescriptor bpf_sock_layout = struct_layout(cgroup_sock_regions, bpf_sock_fields);
+
+// bpf_sock_common_is_valid_access(): the loads through a pointer to what may be less than a full socket, such as one
+// that waits for a connection to close (PTR_TO_SOCK_COMMON). That has none of the fields from type to priority.
 inline constexpr auto bpf_sock_common_fields =
     select_fields(bpf_sock_fields, {{bpf_sock_field::type, bpf_sock_field::src_ip4}});
 inline constexpr EbpfStructDescriptor bpf_sock_common_layout =
     struct_layout(cgroup_sock_regions, bpf_sock_common_fields);
+
+// bpf_tcp_sock_is_valid_access(): the loads through a pointer to a struct bpf_tcp_sock (PTR_TO_TCP_SOCK). Linux runs
+// each as a load of the whole kernel field and masks nothing, so the fields admit no narrow load.
+inline constexpr std::array bpf_tcp_sock_fields{
+    array_of(exact_field(0, 4), 20), // snd_cwnd to sacked_out
+    array_of(exact_field(80, 8), 2), // bytes_received and bytes_acked
+    array_of(exact_field(96, 4), 4), // dsack_dups, delivered, delivered_ce and icsk_retransmits
+};
+inline constexpr EbpfStructDescriptor bpf_tcp_sock_layout = struct_layout(112, bpf_tcp_sock_fields);
 
 // sock_filter_is_valid_access() for the sock_create and sock_release attach points of cgroup_sock, where the
 // socket is not bound yet or no longer: no source address, and the three fields a hook may set are writable

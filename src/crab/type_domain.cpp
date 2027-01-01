@@ -49,8 +49,8 @@ const TypeSet TS_MAP{T_MAP};
 const TypeSet TS_POINTER{T_CTX, T_PACKET, T_STACK, T_SHARED};
 const TypeSet TS_SINGLETON_PTR{T_CTX, T_PACKET, T_STACK};
 const TypeSet TS_MEM{T_PACKET, T_STACK, T_SHARED};
-const TypeSet TS_DEREFERENCEABLE{T_CTX, T_PACKET, T_STACK, T_SHARED, T_SOCKET, T_ALLOC_MEM};
-const TypeSet TS_SOCKET{T_SOCKET};
+const TypeSet TS_DEREFERENCEABLE{T_CTX, T_PACKET, T_STACK, T_SHARED, T_SOCK_COMMON, T_SOCK, T_TCP_SOCK, T_ALLOC_MEM};
+const TypeSet TS_SOCKET{T_SOCK_COMMON, T_SOCK, T_TCP_SOCK};
 const TypeSet TS_BTF_ID{T_BTF_ID};
 const TypeSet TS_ALLOC_MEM{T_ALLOC_MEM};
 
@@ -66,7 +66,9 @@ static constexpr auto S_MAP_PROGRAMS = "map_fd_programs";
 static constexpr auto S_MAP = "map_fd";
 static constexpr auto S_NUM = "number";
 static constexpr auto S_SHARED = "shared";
-static constexpr auto S_SOCKET = "socket";
+static constexpr auto S_SOCK_COMMON = "sock_common";
+static constexpr auto S_SOCK = "sock";
+static constexpr auto S_TCP_SOCK = "tcp_sock";
 static constexpr auto S_BTF_ID = "btf_id";
 static constexpr auto S_ALLOC_MEM = "alloc_mem";
 static constexpr auto S_FUNC = "func";
@@ -83,7 +85,9 @@ std::string name_of(const DataKind kind) {
     case DataKind::stack_numeric_sizes: return "stack_numeric_size";
     case DataKind::stack_frame_tops: return "stack_frame_top";
     case DataKind::stack_offsets: return "stack_offset";
-    case DataKind::socket_offsets: return "socket_offset";
+    case DataKind::sock_common_offsets: return "sock_common_offset";
+    case DataKind::sock_offsets: return "sock_offset";
+    case DataKind::tcp_sock_offsets: return "tcp_sock_offset";
     case DataKind::btf_id_offsets: return "btf_id_offset";
     case DataKind::alloc_mem_offsets: return "alloc_mem_offset";
     case DataKind::alloc_mem_sizes: return "alloc_mem_size";
@@ -106,7 +110,9 @@ DataKind regkind(const std::string& s) {
         {"shared_access", DataKind::shared_accesses},
         {"stack_numeric_size", DataKind::stack_numeric_sizes},
         {"stack_frame_top", DataKind::stack_frame_tops},
-        {"socket_offset", DataKind::socket_offsets},
+        {"sock_common_offset", DataKind::sock_common_offsets},
+        {"sock_offset", DataKind::sock_offsets},
+        {"tcp_sock_offset", DataKind::tcp_sock_offsets},
         {"btf_id_offset", DataKind::btf_id_offsets},
         {"alloc_mem_offset", DataKind::alloc_mem_offsets},
         {"alloc_mem_size", DataKind::alloc_mem_sizes},
@@ -130,7 +136,9 @@ std::ostream& operator<<(std::ostream& os, const TypeEncoding s) {
     case T_MAP: return os << S_MAP;
     case T_MAP_PROGRAMS: return os << S_MAP_PROGRAMS;
     case T_UNINIT: return os << S_UNINIT;
-    case T_SOCKET: return os << S_SOCKET;
+    case T_SOCK_COMMON: return os << S_SOCK_COMMON;
+    case T_SOCK: return os << S_SOCK;
+    case T_TCP_SOCK: return os << S_TCP_SOCK;
     case T_BTF_ID: return os << S_BTF_ID;
     case T_ALLOC_MEM: return os << S_ALLOC_MEM;
     case T_FUNC: return os << S_FUNC;
@@ -148,7 +156,9 @@ TypeEncoding string_to_type_encoding(const std::string& s) {
         {S_STACK, T_STACK},
         {S_PACKET, T_PACKET},
         {S_SHARED, T_SHARED},
-        {S_SOCKET, T_SOCKET},
+        {S_SOCK_COMMON, T_SOCK_COMMON},
+        {S_SOCK, T_SOCK},
+        {S_TCP_SOCK, T_TCP_SOCK},
         {S_BTF_ID, T_BTF_ID},
         {S_ALLOC_MEM, T_ALLOC_MEM},
         {S_FUNC, T_FUNC},
@@ -221,7 +231,7 @@ TypeSet to_typeset(const TypeGroup group) {
     case TypeGroup::stack: return TypeSet{T_STACK};
     case TypeGroup::shared: return TypeSet{T_SHARED};
     case TypeGroup::map_fd_programs: return TypeSet{T_MAP_PROGRAMS};
-    case TypeGroup::socket: return TypeSet{T_SOCKET};
+    case TypeGroup::socket: return TS_SOCKET;
     case TypeGroup::btf_id: return TypeSet{T_BTF_ID};
     case TypeGroup::alloc_mem: return TypeSet{T_ALLOC_MEM};
     case TypeGroup::func: return TypeSet{T_FUNC};
@@ -241,12 +251,10 @@ TypeSet to_typeset(const TypeGroup group) {
     CRAB_ERROR("Unsupported type group");
 }
 
-/// Whether a TypeGroup maps to a single TypeEncoding value (singleton TypeSet),
-/// NOT whether there is a single memory region of that type.
-/// For example, shared is singleton here ({T_SHARED}) even though multiple
-/// shared regions can exist. In contrast, TypeGroup::mem is not singleton
-/// because it maps to {T_PACKET, T_STACK, T_SHARED}.
-bool is_singleton_type(const TypeGroup t) {
+/// This is about how messages put it: `r1.type == shared`, but `r1.type in {stack, packet, shared}`. It holds of the
+/// groups of one TypeEncoding, and of TypeGroup::socket: a socket is one kind of thing to the reader, although it has
+/// three types. It does not say whether there is a single memory region of that type.
+bool has_single_name(const TypeGroup t) {
     switch (t) {
     case TypeGroup::number:
     case TypeGroup::map_fd:
@@ -275,12 +283,12 @@ std::ostream& operator<<(std::ostream& os, const TypeGroup ts) {
         {TypeGroup::stack, S_STACK},
         {TypeGroup::stack_or_num, typeset_to_string({T_NUM, T_STACK})},
         {TypeGroup::shared, S_SHARED},
-        {TypeGroup::socket, S_SOCKET},
+        {TypeGroup::socket, "socket"},
         {TypeGroup::btf_id, S_BTF_ID},
         {TypeGroup::alloc_mem, S_ALLOC_MEM},
         {TypeGroup::func, S_FUNC},
         {TypeGroup::mem, typeset_to_string({T_STACK, T_PACKET, T_SHARED})},
-        {TypeGroup::dereferenceable, typeset_to_string({T_CTX, T_STACK, T_PACKET, T_SHARED, T_SOCKET, T_ALLOC_MEM})},
+        {TypeGroup::dereferenceable, "{ctx, stack, packet, shared, socket, alloc_mem}"},
         {TypeGroup::pointer, typeset_to_string({T_CTX, T_STACK, T_PACKET, T_SHARED})},
         {TypeGroup::ptr_or_num, typeset_to_string({T_NUM, T_CTX, T_STACK, T_PACKET, T_SHARED})},
         {TypeGroup::stack_or_packet, typeset_to_string({T_STACK, T_PACKET})},

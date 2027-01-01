@@ -312,26 +312,102 @@ TEST_CASE("Linux __sk_buff contexts admit the loads of their program type", "[co
     }
 }
 
-// A socket pointer is accessed by the fields of bpf_sock, as a context of that struct is. Linux matches
-// family, state and some others by their offset alone (bpf_sock_is_valid_access()), so it narrows a load of
-// one of them at its first byte only.
-TEST_CASE("Linux socket pointer admits a narrow load at the start of a field only", "[context][platform]") {
-    const auto accepts_socket_load = [](const std::string& load) {
-        // bpf_skc_lookup_tcp(ctx, &tuple, sizeof(tuple), netns, flags), then the load through its result.
-        return accepts_context_program(g_ebpf_platform_linux,
+namespace {
+
+/// Whether a program passes that makes one access through the non-null result r0 of a helper that returns a socket:
+/// a lookup, or, called with the result of bpf_skc_lookup_tcp, another helper.
+bool accepts_socket_access(const int helper, const std::string& access) {
+    const bool is_lookup = helper == 84 || helper == 85 || helper == 99;
+    std::vector<std::string> lines{
+        "*(u64 *)(r10 - 16) = 0",
+        "*(u64 *)(r10 - 8) = 0",
+        "r2 = r10",
+        "r2 += -16",
+        "r3 = 12",
+        "r4 = 0",
+        "r5 = 0",
+        "call " + std::to_string(is_lookup ? helper : 99),
+        "assume r0 != 0",
+    };
+    if (!is_lookup) {
+        lines.insert(lines.end(), {"r1 = r0", "call " + std::to_string(helper), "assume r0 != 0"});
+    }
+    lines.push_back(access);
+    return accepts_context_program(g_ebpf_platform_linux, lines, "classifier");
+}
+
+/// The loads that the result of a helper admits, among every load of 1, 2, 4 or 8 bytes at an offset in [0, 120).
+std::set<std::pair<int, int>> admitted_socket_loads(const int helper) {
+    std::set<std::pair<int, int>> result;
+    for (int offset = 0; offset < 120; ++offset) {
+        for (const int width : {1, 2, 4, 8}) {
+            if (accepts_socket_access(helper, "r3 = *(u" + std::to_string(width * 8) + " *)(r0 + " +
+                                                  std::to_string(offset) + ")")) {
+                result.emplace(offset, width);
+            }
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+// Linux decides by the kind of the pointer (check_sock_access()) which structure the program sees through it, and
+// matches family, state and some other fields of bpf_sock by their offset alone (bpf_sock_is_valid_access()), so it
+// narrows a load of one of them at its first byte only.
+TEST_CASE("Linux socket pointers admit the loads of their kind", "[context][platform]") {
+    // family; src_ip4 and src_ip6; src_port; dst_port as 16 or 32 bits; dst_ip4 and dst_ip6; state; rx_queue_mapping,
+    // but not its 16 bits. bound_dev_if is read whole.
+    const auto of_any_socket = all_of({
+        whole(4, {0, 4, 44, 48, 72, 76}),
+        whole(2, {4, 44, 72}),
+        whole(1, {4, 44, 72, 76}),
+        aligned_loads(24, 44, 4),
+        aligned_loads(48, 50, 2),
+        aligned_loads(52, 72, 4),
+    });
+    // type and protocol, narrowed at their start; mark and priority, whole.
+    const auto of_full_socket =
+        all_of({of_any_socket, whole(4, {8, 12, 16, 20}), whole(2, {8, 12}), whole(1, {8, 12})});
+    // bytes_received and bytes_acked have 64 bits, and the other fields 32. None can be narrowed.
+    std::set<std::pair<int, int>> of_tcp_socket = whole(8, {80, 88});
+    for (int offset = 0; offset < 112; offset += 4) {
+        if (offset < 80 || offset >= 96) {
+            of_tcp_socket.emplace(offset, 4);
+        }
+    }
+    SECTION("sock_common") {
+        CHECK(admitted_socket_loads(99) == of_any_socket); // skc_lookup_tcp
+    }
+    SECTION("sock") {
+        CHECK(admitted_socket_loads(84) == of_full_socket); // sk_lookup_tcp
+        CHECK(admitted_socket_loads(95) == of_full_socket); // sk_fullsock
+        CHECK(admitted_socket_loads(98) == of_full_socket); // get_listener_sock
+    }
+    SECTION("tcp_sock") {
+        CHECK(admitted_socket_loads(96) == of_tcp_socket); // tcp_sock
+    }
+    SECTION("no stores") {
+        for (const int helper : {84, 96, 99}) {
+            CAPTURE(helper);
+            CHECK_FALSE(accepts_socket_access(helper, "*(u32 *)(r0 + 4) = 0"));
+            CHECK_FALSE(accepts_socket_access(helper, "*(u64 *)(r0 + 80) = 0"));
+        }
+    }
+}
+
+TEST_CASE("A platform without the layout of a kind of socket admits no load from it", "[context][platform]") {
+    auto platform = g_ebpf_platform_linux;
+    platform.tcp_sock_layout = nullptr;
+    const auto accepts_load_after = [&](const std::string& helper) {
+        return accepts_context_program(platform,
                                        {"*(u64 *)(r10 - 16) = 0", "*(u64 *)(r10 - 8) = 0", "r2 = r10", "r2 += -16",
-                                        "r3 = 12", "r4 = 0", "r5 = 0", "call 99", "assume r0 != 0", load},
+                                        "r3 = 12", "r4 = 0", "r5 = 0", "call 99", "assume r0 != 0", "r1 = r0",
+                                        "call " + helper, "assume r0 != 0", "r3 = *(u32 *)(r0 + 4)"},
                                        "classifier");
     };
-    CHECK(accepts_socket_load("r1 = *(u32 *)(r0 + 4)")); // family
-    CHECK(accepts_socket_load("r1 = *(u16 *)(r0 + 4)"));
-    CHECK(accepts_socket_load("r1 = *(u8 *)(r0 + 4)"));
-    CHECK(accepts_socket_load("r1 = *(u8 *)(r0 + 72)")); // state
-    CHECK_FALSE(accepts_socket_load("r1 = *(u16 *)(r0 + 6)"));
-    CHECK_FALSE(accepts_socket_load("r1 = *(u8 *)(r0 + 5)"));
-    CHECK(accepts_socket_load("r1 = *(u32 *)(r0 + 76)")); // rx_queue_mapping
-    CHECK(accepts_socket_load("r1 = *(u8 *)(r0 + 76)"));
-    CHECK_FALSE(accepts_socket_load("r1 = *(u16 *)(r0 + 76)"));
+    CHECK(accepts_load_after("95"));
+    CHECK_FALSE(accepts_load_after("96"));
 }
 
 TEST_CASE("Linux cgroup_sock context admits what a socket being created has", "[context][platform]") {

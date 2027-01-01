@@ -355,7 +355,9 @@ TEST_CASE("Pointers into possibly different regions are not compared by offset",
     } regions[] = {
         {T_SHARED, reg_pack(1).shared_offset, reg_pack(2).shared_offset},
         {T_ALLOC_MEM, reg_pack(1).alloc_mem_offset, reg_pack(2).alloc_mem_offset},
-        {T_SOCKET, reg_pack(1).socket_offset, reg_pack(2).socket_offset},
+        {T_SOCK_COMMON, reg_pack(1).sock_common_offset, reg_pack(2).sock_common_offset},
+        {T_SOCK, reg_pack(1).sock_offset, reg_pack(2).sock_offset},
+        {T_TCP_SOCK, reg_pack(1).tcp_sock_offset, reg_pack(2).tcp_sock_offset},
         {T_BTF_ID, reg_pack(1).btf_id_offset, reg_pack(2).btf_id_offset},
     };
     for (const auto& [type, left, right] : regions) {
@@ -392,6 +394,20 @@ TEST_CASE("Maps are not compared by descriptor", "[assume][pointer]") {
         same_type_pointers(T_MAP_PROGRAMS, reg_pack(1).map_fd_programs, reg_pack(2).map_fd_programs, 1, 2);
     CHECK(is_feasible(program_maps, reg_cond(Op::EQ, 1, 2)));
     CHECK(is_feasible(program_maps, reg_cond(Op::NE, 1, 2)));
+}
+
+TEST_CASE("Pointers to a socket as two structures may be equal", "[assume][pointer]") {
+    using Op = Condition::Op;
+    // bpf_tcp_sock(sk) returns sk, or null: the type says which fields the program sees, not which object it is.
+    for (const TypeEncoding left : TS_SOCKET.to_vector()) {
+        for (const TypeEncoding right : TS_SOCKET.to_vector()) {
+            CAPTURE(left, right);
+            const EbpfDomain pre =
+                EbpfDomain::from_constraints({{Reg{1}, TypeSet{left}}, {Reg{2}, TypeSet{right}}}, {});
+            CHECK(is_feasible(pre, reg_cond(Op::EQ, 1, 2)));
+            CHECK(is_feasible(pre, reg_cond(Op::NE, 1, 2)));
+        }
+    }
 }
 
 TEST_CASE("Pointers of different types keep both branches", "[assume][pointer]") {

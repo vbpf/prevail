@@ -19,7 +19,7 @@ enforcement, tracked in [lifetime.md](lifetime.md).
 
 ## Blocked by pointer type classes
 
-- [ ] **Socket lookup family** — `sk_lookup_tcp` (84), `sk_lookup_udp` (85), `skc_lookup_tcp` (99), `sk_fullsock` (95), `tcp_sock` (96), `get_listener_sock` (98). Type propagation to `T_SOCKET` works; blocked on `PTR_TO_SOCK_COMMON` argument subtyping + reference tracking.
+- [ ] **Socket lookup family** — `sk_lookup_tcp` (84), `sk_lookup_udp` (85), `skc_lookup_tcp` (99), `sk_fullsock` (95), `tcp_sock` (96), `get_listener_sock` (98). Each result has the type of socket that it has in Linux; blocked on reference tracking.
 - [ ] **Socket casting family** — `skc_to_tcp6_sock` (136), `skc_to_tcp_sock` (137), `skc_to_tcp_timewait_sock` (138), `skc_to_tcp_request_sock` (139), `skc_to_udp6_sock` (140), `sock_from_file` (162), `skc_to_mptcp_sock` (196). Requires BTF-ID-level socket subtype discrimination in return types.
 - [ ] **BTF object helpers** — `get_current_task_btf` (158), `task_pt_regs` (175), `per_cpu_ptr` (153), `this_cpu_ptr` (154). Requires `PTR_TO_BTF_ID` subtype compatibility and `PTR_TO_PERCPU_BTF_ID`.
 - [ ] **Storage helpers** — task/inode/cgroup/sk storage `get`/`delete` families. Requires `PTR_TO_BTF_ID` argument class.

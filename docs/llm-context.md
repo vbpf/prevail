@@ -149,7 +149,9 @@ Where:
 | `shared` | Pointer to shared memory (e.g., map values) |
 | `map_fd` | Map file descriptor (not directly dereferenceable) |
 | `map_fd_programs` | Program array map FD |
-| `socket` | Pointer to a socket structure |
+| `sock_common` | Pointer to a socket of which only the fields that every socket has can be read (`bpf_skc_lookup_tcp`) |
+| `sock` | Pointer to a full socket, a `struct bpf_sock` (`bpf_sk_lookup_tcp`, `bpf_sk_fullsock`) |
+| `tcp_sock` | Pointer to a `struct bpf_tcp_sock` (`bpf_tcp_sock`) |
 | `btf_id` | Pointer to a kernel object that BTF describes |
 | `alloc_mem` | Pointer to memory that a helper allocated, such as a ring buffer record |
 | `func` | Address of a function of the program |
@@ -166,6 +168,7 @@ Where:
 | `stack_or_shared_or_num` | number, stack, shared |
 | `plain_mem` | stack, packet, shared, alloc_mem (base of an atomic where the runtime lowers context accesses) |
 | `ptr_or_num` | number, ctx, stack, packet, shared (excluding map FD types) |
+| `socket` | sock_common, sock, tcp_sock |
 
 ### Common Assertions
 
@@ -195,7 +198,7 @@ Where:
 | `Possible null argument` | Pointer passed to a helper might be NULL |
 | `Possible null pointer` | Context pointer that a helper or a legacy packet load (`skb[...]`) needs might be NULL |
 | `Nonzero context offset` | Context pointer was modified before passing to helper |
-| `Same instruction cannot be used with base pointers of types {...}` | A load or store has the context (or a socket) as its base on one path or call site and another region on another |
+| `Same instruction cannot be used with base pointers of types {...}` | A load or store has the context (or a socket) as its base on one path or call site, and another region or another kind of socket on another |
 
 ---
 

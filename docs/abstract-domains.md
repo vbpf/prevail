@@ -175,18 +175,19 @@ disjoint-set union (DSU) with per-class type set annotations.
 enum class TypeEncoding {
     T_UNINIT = 0, T_MAP_PROGRAMS = 1, T_MAP = 2, T_NUM = 3,
     T_CTX = 4, T_PACKET = 5, T_STACK = 6, T_SHARED = 7,
-    T_SOCKET = 8, T_BTF_ID = 9, T_ALLOC_MEM = 10, T_FUNC = 11,
+    T_SOCK_COMMON = 8, T_SOCK = 9, T_TCP_SOCK = 10,
+    T_BTF_ID = 11, T_ALLOC_MEM = 12, T_FUNC = 13,
 };
 ```
 
 ### Representation
 
 Each type variable maps to a DSU element. The DSU partitions variables into equivalence
-classes (must-equal groups). Each class has a `TypeSet` -- a `std::bitset<12>` recording
+classes (must-equal groups). Each class has a `TypeSet` -- a `std::bitset<14>` recording
 the set of types that the class might have.
 
 ```text
-Top:    each variable is its own class, TypeSet = all 12 types
+Top:    each variable is its own class, TypeSet = all 14 types
 Bottom: state_ == nullptr (contradiction detected)
 ```
 

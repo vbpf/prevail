@@ -14,7 +14,7 @@ apart, and lists what an access to each of them requires.
 | Context | `T_CTX` | `r1` at entry | known to be packet pointers or numbers, by field |
 | Packet | `T_PACKET` | fields of the context | unknown numbers |
 | Map values and other shared memory | `T_SHARED` | helpers, addresses of global variables | unknown numbers |
-| Socket | `T_SOCKET` | helpers | unknown numbers |
+| Socket | `T_SOCK_COMMON`, `T_SOCK`, `T_TCP_SOCK` | helpers | unknown numbers |
 | Memory allocated by a helper | `T_ALLOC_MEM` | helpers | unknown numbers |
 
 A pointer is a type and an offset into its region. The offset is a variable of the numeric domain, so it may be an

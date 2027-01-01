@@ -89,6 +89,32 @@ std::vector<std::string> load_through_socket_or_stack() {
     };
 }
 
+// Loads the family through r6, which is the socket that the lookup helper found or, if it is a full socket, the result
+// of bpf_sk_fullsock. Both are the same socket.
+std::vector<std::string> load_through_socket_or_full_socket(const std::string& lookup) {
+    return {
+        "*(u64 *)(r10 - 8) = 0",
+        "*(u64 *)(r10 - 16) = 0",
+        "r2 = r10",
+        "r2 += -16",
+        "r3 = 12",
+        "r4 = 0",
+        "r5 = 0",
+        "call " + lookup,
+        "if r0 == 0 goto <out>",
+        "r6 = r0",
+        "r1 = r0",
+        "call 95",
+        "if r0 == 0 goto <access>",
+        "r6 = r0",
+        "<access>:",
+        "r3 = *(u32 *)(r6 + 4)",
+        "<out>:",
+        "r0 = 0",
+        "exit",
+    };
+}
+
 // A subprogram that loads through r1, called with the context or a pointer to 16 zeroed stack bytes in r1.
 std::vector<std::string> load_in_subprogram(const bool first_is_ctx, const bool second_is_ctx) {
     std::vector<std::string> lines{"r6 = r1", "*(u64 *)(r10 - 8) = 0", "*(u64 *)(r10 - 16) = 0"};
@@ -182,6 +208,11 @@ TEST_CASE("Linux context accesses require a context base in every state", "[cont
             accepts_program(platform, through_ctx_or("r5", "lock *(u32 *)(r2 + 8) += r3"), writable_ctx_section));
     }
     SECTION("load through socket or stack") { CHECK(rejects_mixed_bases(platform, load_through_socket_or_stack())); }
+    SECTION("load through two kinds of socket") {
+        // bpf_skc_lookup_tcp returns a sock_common, and bpf_sk_lookup_udp a full socket, as bpf_sk_fullsock does.
+        CHECK(rejects_mixed_bases(platform, load_through_socket_or_full_socket("99"), "classifier"));
+        CHECK(accepts_program(platform, load_through_socket_or_full_socket("85"), "classifier"));
+    }
     SECTION("one load in a subprogram called with context and with stack") {
         // Each inlined copy of the load has a single base type; the instruction has two.
         CHECK(rejects_mixed_bases(platform, load_in_subprogram(false, true)));
