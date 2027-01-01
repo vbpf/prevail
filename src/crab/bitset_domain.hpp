@@ -134,9 +134,6 @@ class BitsetDomain final {
     // Test whether all values in the range [lb,ub) are numerical.
     [[nodiscard]]
     bool all_num(int32_t lb, int32_t ub) const noexcept {
-        if (lb == ub) {
-            return true;
-        }
         if (lb > ub || lb < 0 || ub > gsl::narrow_cast<int32_t>(non_numerical_bytes.size())) {
             return false;
         }

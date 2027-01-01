@@ -210,7 +210,11 @@ TEST_CASE("BitsetDomain::all_num fails closed on negative or reversed or out-of-
     BitsetDomain bs(512);
     bs.reset(0, 64);
     REQUIRE(bs.all_num(0, 64));
+    REQUIRE(bs.all_num(0, 0));
     REQUIRE(bs.all_num(10, 10));
+    REQUIRE(bs.all_num(512, 512));
+    REQUIRE_FALSE(bs.all_num(-1, -1));
+    REQUIRE_FALSE(bs.all_num(513, 513));
     REQUIRE_FALSE(bs.all_num(600, 608));
     REQUIRE_FALSE(bs.all_num(-10, -5));
     REQUIRE_FALSE(bs.all_num(20, 10));
